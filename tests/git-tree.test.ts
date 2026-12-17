@@ -1,0 +1,133 @@
+/**
+ * The git panel's directory tree.
+ *
+ * Pure grouping logic: changes in, nested collapsible tree out. The panel's
+ * rendering is covered elsewhere; here the pin is the structure — directory
+ * order, subtree counts, and what collapsing hides.
+ */
+import { describe, expect, it } from "vitest";
+
+import type { GitChange } from "../src/shared/protocol/types";
+import {
+	buildGitTree,
+	changeTotals,
+	collectDirPaths,
+	flattenGitTree,
+	orderedGitChanges,
+} from "../src/renderer/src/features/workspace/lib/git-tree";
+
+const change = (path: string, over: Partial<GitChange> = {}): GitChange => ({
+	path,
+	staged: false,
+	unstaged: true,
+	status: "modified",
+	...over,
+});
+
+describe("buildGitTree", () => {
+	it("groups changes into nested directories", () => {
+		const root = buildGitTree([change("web/src/app.ts"), change("web/src/lib/util.ts"), change("README.md")]);
+
+		expect(root.children.map((child) => child.kind)).toEqual(["dir", "file"]);
+		const web = root.children[0];
+		expect(web.kind === "dir" && web.path).toBe("web/");
+		// Inside web/: the src directory first (dirs before files), and inside
+		// src/: its own lib directory before the app.ts file.
+		expect(web.kind === "dir" && web.children.map((child) => child.name)).toEqual(["src"]);
+		const src = web.kind === "dir" ? web.children[0] : null;
+		expect(src?.kind === "dir" && src.children.map((child) => child.name)).toEqual(["lib", "app.ts"]);
+	});
+
+	it("sorts directories before files, each alphabetically", () => {
+		const root = buildGitTree([change("zeta.ts"), change("alpha/b.ts"), change("beta/a.ts"), change("alpha/a.ts")]);
+
+		expect(root.children.map((child) => child.name)).toEqual(["alpha", "beta", "zeta.ts"]);
+	});
+
+	it("counts the changes under every directory", () => {
+		const root = buildGitTree([change("a/b/c/one.ts"), change("a/b/two.ts"), change("a/three.ts")]);
+
+		const a = root.children[0];
+		const b = a.kind === "dir" ? a.children[0] : null;
+		expect(a.kind === "dir" && a.count).toBe(3);
+		expect(b?.kind === "dir" && b.count).toBe(2);
+	});
+
+	it("locates a rename by its new path", () => {
+		const root = buildGitTree([change("new/place/renamed.ts", { status: "renamed", oldPath: "old/renamed.ts" })]);
+
+		// Every directory level is a path of its own, ancestors included.
+		expect(collectDirPaths(root)).toEqual(["new/", "new/place/"]);
+	});
+
+	it("accepts an empty change list", () => {
+		const root = buildGitTree([]);
+		expect(root.children).toEqual([]);
+		expect(flattenGitTree(root, new Set())).toEqual([]);
+	});
+});
+
+describe("flattenGitTree", () => {
+	const root = buildGitTree([change("src/lib/a.ts"), change("src/lib/deep/b.ts"), change("src/main.ts")]);
+	const allOpen = new Set(collectDirPaths(root));
+	it("flattens fully expanded trees with depths", () => {
+		const rows = flattenGitTree(root, allOpen);
+		expect(rows.map(({ node, depth }) => `${depth}:${node.name}`)).toEqual([
+			"0:src",
+			"1:lib",
+			"2:deep",
+			"3:b.ts",
+			"2:a.ts",
+			"1:main.ts",
+		]);
+	});
+
+	it("keeps a collapsed directory's row but hides its children", () => {
+		// Collapsing src/ collapses only the lib/ branch below it: src's own row
+		// stays, main.ts under src stays visible, but lib and deeper do not.
+		const rows = flattenGitTree(root, new Set(["src/"]));
+		expect(rows.map(({ node, depth }) => `${depth}:${node.kind}:${node.name}`)).toEqual([
+			"0:dir:src",
+			"1:dir:lib",
+			"1:file:main.ts",
+		]);
+	});
+
+	it("collects every directory path for the all-open default", () => {
+		expect(collectDirPaths(root)).toEqual(["src/", "src/lib/", "src/lib/deep/"]);
+	});
+});
+
+describe("orderedGitChanges", () => {
+	it("follows the fully open tree, not the plain path order", () => {
+		const ordered = orderedGitChanges([change("zeta.ts"), change("alpha/b.ts"), change("alpha/a.ts")]);
+
+		// Directories come before files at every level, which path sorting alone
+		// would only get right by accident.
+		expect(ordered.map((entry) => entry.path)).toEqual(["alpha/a.ts", "alpha/b.ts", "zeta.ts"]);
+	});
+
+	it("keeps a directory's files after its subdirectories, as the panel shows them", () => {
+		const ordered = orderedGitChanges([change("src/main.ts"), change("src/lib/deep/b.ts"), change("README.md")]);
+
+		expect(ordered.map((entry) => entry.path)).toEqual(["src/lib/deep/b.ts", "src/main.ts", "README.md"]);
+	});
+});
+
+describe("changeTotals", () => {
+	it("adds up the readable counts and shrugs off the files without any", () => {
+		const totals = changeTotals([
+			change("a.ts", { additions: 12, deletions: 3 }),
+			change("new.ts", { status: "untracked", additions: 7, deletions: 0 }),
+			// Binary and unreadable files have no count; they must not make the
+			// whole summary unknown.
+			change("blob.bin"),
+		]);
+
+		expect(totals).toEqual({ additions: 19, deletions: 3 });
+	});
+
+	it("answers zero for an empty tree", () => {
+		expect(changeTotals([])).toEqual({ additions: 0, deletions: 0 });
+	});
+});

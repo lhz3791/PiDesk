@@ -1,0 +1,59 @@
+import type { GitCommit, GitStatus, OpenWorkspace, SessionSummary } from "@shared/protocol/types";
+
+/** Pure workspace tree helpers and the per-workspace view the store keeps. */
+export * from "./lib/git-tree";
+
+/**
+ * What a workspace keeps while another one is on screen.
+ *
+ * The store mirrors the active workspace's fields flat, because most of the UI
+ * reads one workspace at a time; the map here is what lets a switch restore the
+ * listing, the archive view, and the open session of the folder being
+ * brought back. Transcripts are not part of it: those live in the chat buffers,
+ * which snapshot per session key.
+ */
+export interface WorkspaceView {
+	/** Registry key, which is the folder's path in this app run. */
+	key: string;
+	cwd: string;
+	/** Disambiguated folder name the switcher shows. */
+	label: string;
+	/** Session file this workspace was showing when it was left. */
+	activePath?: string;
+	/** The untouched new session this workspace reserved, if any. */
+	blankSessionPath?: string;
+	sessions: SessionSummary[];
+	archivedSessions: SessionSummary[];
+	archiveOpen: boolean;
+	selection: string[] | null;
+	selectionAnchor: string | null;
+	gitStatus: GitStatus | null;
+	gitUnavailable: boolean;
+	gitCommits: GitCommit[];
+}
+
+/** A view for a folder just opened, before anything about it has been read. */
+export function emptyWorkspaceView(
+	entry: Pick<OpenWorkspace, "key" | "cwd" | "label">,
+	sessions: SessionSummary[] = [],
+	archivedSessions: SessionSummary[] = [],
+): WorkspaceView {
+	return {
+		key: entry.key,
+		cwd: entry.cwd,
+		label: entry.label,
+		sessions,
+		archivedSessions,
+		archiveOpen: false,
+		selection: null,
+		selectionAnchor: null,
+		gitStatus: null,
+		gitUnavailable: false,
+		gitCommits: [],
+	};
+}
+
+/** The open folder a path names, for answers that carry only a cwd. */
+export function keyForCwd(views: Record<string, WorkspaceView>, cwd: string): string | undefined {
+	return Object.keys(views).find((key) => views[key]?.cwd === cwd);
+}

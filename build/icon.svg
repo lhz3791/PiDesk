@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100" role="img" aria-label="PiDesk">
+	<defs>
+		<linearGradient id="graphite" x1="25%" y1="0%" x2="75%" y2="100%">
+			<stop stop-color="#34373e" />
+			<stop offset="1" stop-color="#111216" />
+		</linearGradient>
+		<linearGradient id="rim" x1="0%" y1="0%" x2="0%" y2="100%">
+			<stop stop-color="#676a70" />
+			<stop offset=".5" stop-color="#3f4248" />
+			<stop offset="1" stop-color="#303238" />
+		</linearGradient>
+	</defs>
+	<path
+		d="M50 3 C68 3 77 3 84 7.5 Q89.5 11 92.5 16 C97 23 97 32 97 50
+		   S97 77 92.5 84 Q89 89.5 84 92.5 C77 97 68 97 50 97
+		   S23 97 16 92.5 Q10.5 89 7.5 84 C3 77 3 68 3 50
+		   S3 23 7.5 16 Q11 10.5 16 7.5 C23 3 32 3 50 3Z"
+		fill="url(#graphite)"
+		stroke="url(#rim)"
+		stroke-width="1.1"
+	/>
+	<g fill="none" stroke-width="11" stroke-linecap="round">
+		<path d="M22 39 Q26 31 36 31 H77 M41 32 L37 56 Q35 67 29 72 M63 32 L59 55" stroke="#fafafa" />
+		<path d="M56 72 H74" stroke="#6bb6ff" />
+	</g>
+</svg>

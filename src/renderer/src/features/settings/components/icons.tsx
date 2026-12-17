@@ -1,0 +1,67 @@
+import { Icon } from "../../../shared/ui";
+
+export function DefaultCheckIcon({ size = 14, checked = false }: { size?: number; checked?: boolean }) {
+	return (
+		<Icon size={size}>
+			<circle cx="12" cy="12" r="9" className={checked ? "icon-surface" : undefined} />
+			{checked ? <path d="m8 12 2.8 2.8 5.4-5.6" /> : null}
+		</Icon>
+	);
+}
+
+export function ProviderIcon() {
+	return (
+		<Icon>
+			<path
+				className="icon-surface"
+				d="M10 3q2-1 4 0l6 3.5q1 .6 1 2v7q0 1.4-1 2L14 21q-2 1-4 0l-6-3.5q-1-.6-1-2v-7q0-1.4 1-2Z"
+			/>
+			<path d="m3.5 7.5 8.5 4.7 8.5-4.7M12 12.2v9" />
+		</Icon>
+	);
+}
+
+export function McpIcon() {
+	return (
+		<Icon>
+			<path className="icon-surface" d="M5 9h14v2a7 7 0 0 1-14 0Z" />
+			<path d="M8.5 3v6m7-6v6M12 18v3" />
+		</Icon>
+	);
+}
+
+export function GlobeIcon() {
+	return (
+		<Icon>
+			<circle cx="12" cy="12" r="9.5" />
+			<ellipse cx="12" cy="12" rx="4" ry="9.5" />
+			<path d="M3 12h18" />
+		</Icon>
+	);
+}
+
+export function ContrastIcon() {
+	return (
+		<Icon>
+			<circle cx="12" cy="12" r="9.5" />
+			<path d="M12 2.5a9.5 9.5 0 0 1 0 19Z" fill="currentColor" stroke="none" />
+		</Icon>
+	);
+}
+
+export function SunIcon() {
+	return (
+		<Icon size={14}>
+			<circle className="icon-surface" cx="12" cy="12" r="4" />
+			<path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+		</Icon>
+	);
+}
+
+export function MoonIcon() {
+	return (
+		<Icon size={14}>
+			<path className="icon-surface" d="M21 14a9.2 9.2 0 1 1-11-11 8 8 0 0 0 11 11Z" />
+		</Icon>
+	);
+}

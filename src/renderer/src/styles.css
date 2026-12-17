@@ -1,0 +1,7590 @@
+:root {
+	/* Light theme is the default. `html[data-theme="dark"]` overrides the palette.
+	   Neutral achromatic surfaces (R = G = B) avoid the purple cast of blue-heavy
+	   grays, paired with crisp blue accents and understated neutral thinking chrome. */
+	--bg: #fafafa;
+	--bg-elevated: #ffffff;
+	--bg-sunken: #f3f3f3;
+	--bg-shell: #f8f8f8;
+	--border: #e3e3e3;
+	--border-strong: #c7c7c7;
+	--text: #1f1f1f;
+	--text-muted: #5f6368;
+	--text-faint: #747775;
+	--accent: #1a73e8;
+	--accent-soft: rgba(26, 115, 232, 0.08);
+	--accent-soft-weak: rgba(26, 115, 232, 0.05);
+	--accent-border: rgba(26, 115, 232, 0.26);
+	--accent-border-strong: rgba(26, 115, 232, 0.65);
+	--success: #137333;
+	--success-border: rgba(19, 115, 51, 0.38);
+	--warning: #b06000;
+	--warning-border: rgba(176, 96, 0, 0.4);
+	--warning-soft: rgba(176, 96, 0, 0.09);
+	--warning-soft-strong: rgba(176, 96, 0, 0.16);
+	/* Between yellow and red: slower than ordinary, not yet a stall. */
+	--alert: #c55100;
+	--alert-border: rgba(197, 81, 0, 0.42);
+	--danger: #d93025;
+	--danger-soft: rgba(217, 48, 37, 0.09);
+	--danger-soft-strong: rgba(217, 48, 37, 0.16);
+	--danger-border: rgba(217, 48, 37, 0.38);
+	--danger-border-strong: rgba(217, 48, 37, 0.68);
+	--danger-text: #b3261e;
+	--danger-text-strong: #8c1d18;
+	--thinking: #5f6368;
+	--thinking-bg: rgba(0, 0, 0, 0.03);
+	--thinking-text: #444746;
+	--tool: #007b83;
+	/* Token-kind colours for the usage mix: one hue per billed kind, shared by the
+	   token bar, the cost bar and a model's own breakdown. */
+	--usage-input: #1a73e8;
+	--usage-output: #007b83;
+	--usage-cache-read: #1e8e3e;
+	--usage-cache-write: #e37400;
+	/* Translucent overlays are variables so both themes keep the same contrast. */
+	--hover: rgba(0, 0, 0, 0.045);
+	--hover-subtle: rgba(0, 0, 0, 0.025);
+	--hover-strong: rgba(0, 0, 0, 0.075);
+	--sheen: rgba(0, 0, 0, 0.015);
+	--popover: rgba(255, 255, 255, 0.98);
+	--shadow: rgba(0, 0, 0, 0.12);
+	--shadow-strong: rgba(0, 0, 0, 0.2);
+	--scrim: rgba(0, 0, 0, 0.32);
+	/* Darker than the dialog scrim: a lightbox dims the app so the picture reads as
+	   the only thing on screen, not as one card among many. */
+	--lightbox-scrim: rgba(0, 0, 0, 0.82);
+	--on-accent: #ffffff;
+	--scrollbar-hover: #bdbdbd;
+	--code-bg: rgba(0, 0, 0, 0.05);
+	--pre-text: #1f1f1f;
+	--gradient-accent: linear-gradient(135deg, #1a73e8, #1967d2);
+	/* highlight.js token colors (the theme CSS is not imported) */
+	--hl-text: #1f1f1f;
+	--hl-comment: #5f6368;
+	--hl-keyword: #c5221f;
+	--hl-string: #0a3069;
+	--hl-number: #1967d2;
+	--hl-title: #7627bb;
+	--hl-attr: #a05a00;
+	--hl-type: #007b83;
+	--hl-addition: #137333;
+	--hl-deletion: #a50e0e;
+	/* Diff line backgrounds for the git comparison view; the text colours reuse
+	   the addition/deletion tokens above. */
+	--diff-add-bg: rgba(19, 115, 51, 0.11);
+	--diff-del-bg: rgba(217, 48, 37, 0.1);
+	/* Frameless windows intercept presses at the edge before the renderer sees
+	   them. Leave room for the scaled resize border outside the full grab area. */
+	--resize-inset: 6px;
+	--scrollbar-size: 14px;
+	/* Side rail widths: the rail and the body inside it read the same token, so
+	   the body can keep its full width while the rail animates its fold. */
+	--sidebar-width: 288px;
+	--rightbar-width: 264px;
+	/* The transcript and workspace panel share a header band. */
+	--panel-header-height: 48px;
+	/* Dense controls and longer passages need different reading sizes. */
+	--font-caption: 11px;
+	--font-ui: 12px;
+	--font-body: 13px;
+	/* On Ubuntu, WebKitGTK may resolve an absent face to proportional Noto Sans
+	   before trying the next family, even when the list ends in monospace. */
+	--mono:
+		"Ubuntu Sans Mono", "Noto Sans Mono", "JetBrains Mono", "SF Mono", "Cascadia Code", Menlo, Consolas,
+		"Noto Sans Mono CJK SC", monospace;
+	/* A QR code is scannable or it is not: it keeps its own ink and paper in
+	   both themes, because an inverted code is read by some camera apps and
+	   not others. */
+	color-scheme: light;
+}
+
+html[data-theme="dark"] {
+	--bg: #131314;
+	--bg-elevated: #1e1f20;
+	--bg-sunken: #0e0e0f;
+	--bg-shell: var(--bg);
+	--border: #2c2d2f;
+	--border-strong: #3c4043;
+	--text: #e3e3e3;
+	--text-muted: #9aa0a6;
+	--text-faint: #747775;
+	--accent: #8ab4f8;
+	--accent-soft: rgba(138, 180, 248, 0.14);
+	--accent-soft-weak: rgba(138, 180, 248, 0.08);
+	--accent-border: rgba(138, 180, 248, 0.28);
+	--accent-border-strong: rgba(138, 180, 248, 0.65);
+	--success: #81c995;
+	--success-border: rgba(129, 201, 149, 0.4);
+	--warning: #fdd663;
+	--warning-border: rgba(253, 214, 99, 0.45);
+	--warning-soft: rgba(253, 214, 99, 0.12);
+	--warning-soft-strong: rgba(253, 214, 99, 0.2);
+	--alert: #fcad70;
+	--alert-border: rgba(252, 173, 112, 0.45);
+	--danger: #f28b82;
+	--danger-soft: rgba(242, 139, 130, 0.12);
+	--danger-soft-strong: rgba(242, 139, 130, 0.2);
+	--danger-border: rgba(242, 139, 130, 0.42);
+	--danger-border-strong: rgba(242, 139, 130, 0.7);
+	--danger-text: #f6aea9;
+	--danger-text-strong: #fad2cf;
+	--thinking: #9aa0a6;
+	--thinking-bg: rgba(255, 255, 255, 0.04);
+	--thinking-text: #bdc1c6;
+	--tool: #78d9ec;
+	--usage-input: #8ab4f8;
+	--usage-output: #78d9ec;
+	--usage-cache-read: #81c995;
+	--usage-cache-write: #fdd663;
+	--hover: rgba(255, 255, 255, 0.05);
+	--hover-subtle: rgba(255, 255, 255, 0.03);
+	--hover-strong: rgba(255, 255, 255, 0.08);
+	--sheen: rgba(255, 255, 255, 0.02);
+	--popover: rgba(30, 31, 32, 0.98);
+	--shadow: rgba(0, 0, 0, 0.48);
+	--shadow-strong: rgba(0, 0, 0, 0.6);
+	--scrim: rgba(0, 0, 0, 0.6);
+	--lightbox-scrim: rgba(0, 0, 0, 0.88);
+	--on-accent: #131314;
+	--scrollbar-hover: #5f6368;
+	--code-bg: rgba(255, 255, 255, 0.07);
+	--pre-text: #d2d5d9;
+	--gradient-accent: linear-gradient(135deg, #8ab4f8, #669df6);
+	--hl-text: #e3e3e3;
+	--hl-comment: #9aa0a6;
+	--hl-keyword: #f28b82;
+	--hl-string: #a8c7fa;
+	--hl-number: #8ab4f8;
+	--hl-title: #d7aefb;
+	--hl-attr: #fcad70;
+	--hl-type: #78d9ec;
+	--hl-addition: #a8dab5;
+	--hl-deletion: #fad2cf;
+	--diff-add-bg: rgba(129, 201, 149, 0.12);
+	--diff-del-bg: rgba(242, 139, 130, 0.12);
+	/* The same ink on purpose: see the light palette. */
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+	height: 100%;
+	margin: 0;
+}
+
+body {
+	background: var(--bg);
+	color: var(--text);
+	font-family:
+		"Ubuntu Sans",
+		"Inter",
+		"Noto Sans",
+		"Noto Sans CJK SC",
+		-apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		"PingFang SC",
+		"Microsoft YaHei",
+		sans-serif;
+	font-size: var(--font-body);
+	line-height: 1.6;
+	-webkit-font-smoothing: antialiased;
+	text-rendering: optimizeLegibility;
+	overflow: hidden;
+}
+
+button {
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: none;
+	cursor: pointer;
+}
+
+input,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+::-webkit-scrollbar {
+	width: var(--scrollbar-size);
+	height: var(--scrollbar-size);
+}
+
+::-webkit-scrollbar-thumb {
+	/* Invisible until the user scrolls this container: streaming output moves the
+	   transcript thumb every frame, and permanent chrome for something the reader
+	   did not do was noise. `lib/scroll-reveal.ts` adds `.is-scrolling` on user
+	   gestures only. The gutter keeps its width, so nothing shifts when the thumb
+	   appears. */
+	background-color: transparent;
+	background-clip: padding-box;
+	border-radius: 8px;
+	/* Transparent borders, not a background-coloured ring: the panels scroll on
+	   `--bg-shell`, so a `--bg` border drew a permanent pale stripe down their
+	   gutter even while the thumb itself was hidden. Clipping the fill to the
+	   padding box keeps the full gutter grabbable around the visible thumb. */
+	border: 5px solid transparent;
+	/* Chromium sizes the thumb from the scrolled/visible ratio and only floors it
+	   at ~16px, so a long session turned the transcript's thumb into a sliver that
+	   was hard to grab. Keep the hit area constant no matter how much was said. */
+	min-height: 40px;
+	min-width: 40px;
+}
+
+.is-scrolling::-webkit-scrollbar-thumb {
+	/* `background-color`, not the shorthand: `background` would reset the
+	   `background-clip` above and paint over the transparent borders. */
+	background-color: var(--border-strong);
+}
+
+/* Last, so hovering a revealed thumb still brightens it. */
+::-webkit-scrollbar-thumb:hover {
+	background-color: var(--scrollbar-hover);
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+/* ---------- interface icons ---------- */
+
+.ui-icon {
+	display: block;
+	flex: none;
+}
+
+.icon-surface {
+	fill: currentColor;
+	fill-opacity: 0.08;
+}
+
+/* Accent the new session action. Secondary controls
+   pick up the accent when the user interacts with them. */
+.sidebar-link[data-new-session] .icon-detail,
+button:enabled:is(:hover, :focus-visible, [aria-expanded="true"], [aria-pressed="true"]) .icon-detail {
+	stroke: var(--accent);
+}
+
+/* ---------- layout ---------- */
+
+.app {
+	display: grid;
+	/* The outer columns follow the animated panel widths down to zero. */
+	grid-template-columns: auto 1fr auto;
+	/* The first row is the renderer-drawn title bar; `minmax(0, 1fr)` instead of
+	   the implicit `auto` row keeps the content row pinned to the viewport,
+	   otherwise tall content stretches it and the page never scrolls. */
+	grid-template-rows: 38px minmax(0, 1fr);
+	height: 100%;
+	overflow: hidden;
+	/* Match the titlebar and panels even where the rounded workspace exposes the frame. */
+	background: var(--bg-shell);
+}
+
+/* Tauri's undecorated GTK border is five pixels times the GTK scale factor.
+   Internal dividers and maximized windows have no resize border at all. */
+@media (min-resolution: 1.5dppx) {
+	.app[data-tauri] {
+		--resize-inset: 10px;
+	}
+}
+
+.app:has(> .titlebar > .window-controls[data-maximized="true"]),
+.main:has(+ .rightbar[data-collapsed="false"]),
+.split-grid[data-panes="4"] > .split-pane:nth-child(odd),
+.split-grid:not([data-panes="4"]) > .split-pane:not(:last-child) {
+	--resize-inset: 0px;
+}
+
+/* The free space between the action groups is the native window drag target. */
+.titlebar {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 0 0 0 8px;
+	background: var(--bg-shell);
+	color: color-mix(in srgb, var(--text) 50%, var(--text-muted));
+	-webkit-app-region: drag;
+	user-select: none;
+}
+
+.titlebar-logo {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	margin: 0 2px 0 4px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 9;
+	stroke-linecap: round;
+	pointer-events: none;
+}
+
+.window-controls {
+	display: flex;
+	align-self: stretch;
+	flex: none;
+}
+
+.window-controls button {
+	-webkit-app-region: no-drag;
+	display: grid;
+	place-items: center;
+	width: 32px;
+	padding: 0;
+	border-radius: 0;
+	color: inherit;
+	background: transparent;
+	outline-offset: -2px;
+	cursor: default;
+}
+
+.window-controls .ui-icon {
+	stroke-linecap: butt;
+	stroke-linejoin: miter;
+}
+
+.window-controls button:hover {
+	background: var(--hover-strong);
+}
+
+.window-controls button:last-child:hover {
+	color: var(--danger-text);
+	background: var(--danger-soft-strong);
+}
+
+/* Leave room for the macOS traffic lights, which sit in the same corner. */
+html[data-platform="darwin"] .titlebar {
+	padding-left: 82px;
+}
+
+/* Native Overlay traffic lights replace the custom min/max/close cluster on macOS. */
+html[data-platform="darwin"] .window-controls {
+	display: none;
+}
+
+.titlebar-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	-webkit-app-region: no-drag;
+}
+
+.titlebar-end {
+	flex: none;
+	margin-left: auto;
+}
+
+.titlebar-button {
+	-webkit-app-region: no-drag;
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 7px;
+	color: inherit;
+}
+
+.titlebar-button:hover:not(:disabled) {
+	background: var(--hover-strong);
+}
+
+.titlebar-button:disabled {
+	opacity: 0.48;
+	cursor: default;
+}
+
+/* ---------- session search ---------- */
+
+.session-search {
+	width: min(680px, calc(100vw - 28px));
+	max-width: none;
+	max-height: calc(100vh - 32px);
+	margin: max(16px, calc(40vh - 157px)) auto auto;
+	padding: 0;
+	border: 0;
+	border-radius: 12px;
+	background: var(--bg-elevated);
+	color: var(--text);
+	box-shadow:
+		0 0 0 1px var(--shadow),
+		0 12px 36px var(--shadow-strong);
+	overflow: hidden;
+}
+
+.session-search::backdrop {
+	background: var(--scrim);
+}
+
+.session-search-field {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 41px;
+	padding: 0 13px;
+	border-bottom: 1px solid var(--border);
+	color: var(--text-faint);
+	cursor: text;
+}
+
+.session-search-field input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	padding: 0 0 1px;
+	font-size: var(--font-body);
+	line-height: normal;
+	background: transparent;
+	color: var(--text);
+	border: 0;
+	outline: none;
+}
+
+.session-search-field input::placeholder {
+	color: var(--text-faint);
+}
+
+.session-results {
+	max-height: min(352px, calc(100vh - 73px));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 6px;
+	scroll-padding: 6px;
+}
+
+.session-results:empty {
+	display: none;
+}
+
+.session-result {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	height: 32px;
+	margin: 1px 0;
+	padding: 0 7px 0 8px;
+	border-radius: 6px;
+	font-size: var(--font-body);
+	cursor: pointer;
+	user-select: none;
+}
+
+.session-result + .session-result {
+	margin-top: 2px;
+}
+
+.session-result[aria-selected="true"] {
+	background: var(--hover);
+}
+
+.session-result[aria-current="true"]::before {
+	content: "";
+	position: absolute;
+	left: 2px;
+	width: 2px;
+	height: 12px;
+	border-radius: 2px;
+	background: var(--border-strong);
+}
+
+.session-result-icon {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	border-radius: 4px;
+	background: linear-gradient(var(--text-faint), var(--text-muted));
+	box-shadow: inset 0 0 0 1px var(--shadow-strong);
+	color: var(--bg-elevated);
+	font-weight: 500;
+	font-size: var(--font-caption);
+	line-height: 1;
+}
+
+.session-result-title,
+.session-result-project {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.session-result-project {
+	flex: 0 0 auto;
+	max-width: 28%;
+	color: var(--text-faint);
+}
+
+.session-result time {
+	flex: none;
+	margin-left: auto;
+	font-size: var(--font-caption);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.session-search-empty {
+	padding: 24px;
+	color: var(--text-muted);
+	text-align: center;
+}
+
+/* The scrim that dims the transcript behind an open drawer is part of the
+   compact layout; the desktop rails are columns, so they have nothing to dim. */
+.drawer-scrim {
+	display: none;
+}
+
+/* Keep a usable chat column even if both saved panel widths are large. */
+.app {
+	--panel-limit: min(520px, 100vw - 360px);
+}
+
+.app:has(> .sidebar[data-collapsed="false"]):has(> .rightbar[data-collapsed="false"]) {
+	--panel-limit: min(520px, 50vw - 180px);
+}
+
+.sidebar,
+.sidebar-body,
+.rightbar,
+.rightbar-body {
+	max-width: var(--panel-limit);
+}
+
+.panel-resizer {
+	position: absolute;
+	top: 0;
+	bottom: 8px;
+	width: 8px;
+	z-index: 3;
+	cursor: col-resize;
+	touch-action: none;
+	user-select: none;
+	outline: none;
+}
+
+.sidebar > .panel-resizer {
+	right: -6px;
+}
+
+.rightbar > .panel-resizer {
+	left: -6px;
+}
+
+[data-collapsed="true"] > .panel-resizer {
+	display: none;
+}
+
+.panel-resizer::after {
+	content: "";
+	position: absolute;
+	inset: 6px 3px;
+	border-radius: 2px;
+	background: var(--accent);
+	opacity: 0;
+	transition: opacity 0.12s;
+}
+
+.panel-resizer:is(:hover, :focus-visible, [data-dragging])::after {
+	opacity: 0.55;
+}
+
+aside:has(> .panel-resizer[data-dragging]) {
+	transition: none;
+}
+
+.sidebar {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: var(--sidebar-width);
+	min-width: 0;
+	min-height: 0;
+	background: var(--bg-shell);
+	border-right: 0 solid transparent;
+	transition:
+		width 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+		/* The border closes with the width: a kept pixel of it would still
+		   reserve a column after the fold. */
+		border-right-width 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+		background 0.18s ease,
+		border-color 0.18s ease;
+}
+
+.sidebar-body {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	/* A fixed width, not a percentage: the rail narrows underneath it, so the
+	   rows slide out instead of re-wrapping on every frame of the fold. */
+	width: var(--sidebar-width);
+	min-height: 0;
+	transition:
+		opacity 0.18s ease,
+		transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Clip the full-width body as the outer rail folds. */
+.sidebar-clip {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	/* Reserve the resize border once, at the outer edge of each rail. */
+	padding: 1px 0 max(8px, var(--resize-inset));
+	overflow: hidden;
+}
+
+.sidebar[data-collapsed="true"] {
+	width: 0;
+	border-right-width: 0;
+	background: transparent;
+	border-right-color: transparent;
+}
+
+.sidebar[data-collapsed="true"] .sidebar-body {
+	opacity: 0;
+	transform: translateX(-24px);
+	pointer-events: none;
+}
+
+/* ---------- right sidebar ---------- */
+
+.rightbar {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: var(--rightbar-width);
+	min-width: 0;
+	min-height: 0;
+	background: var(--bg-shell);
+	border-left: 0 solid transparent;
+	transition:
+		width 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+		border-left-width 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+		background 0.18s ease,
+		border-color 0.18s ease;
+}
+
+.rightbar-body {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	/* Same fixed width as the `.sidebar-body`: the panel keeps its geometry
+	   while the rail narrows, and is simply clipped by it. */
+	width: var(--rightbar-width);
+	min-height: 0;
+	overflow: hidden;
+	transition:
+		opacity 0.18s ease,
+		transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.rightbar-clip {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	padding: 1px 0 max(8px, var(--resize-inset));
+	overflow: hidden;
+}
+
+.rightbar[data-collapsed="true"] {
+	width: 0;
+	border-left-width: 0;
+	background: transparent;
+	border-left-color: transparent;
+}
+
+.rightbar[data-collapsed="true"] .rightbar-body {
+	opacity: 0;
+	transform: translateX(24px);
+	pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sidebar,
+	.sidebar-body,
+	.rightbar,
+	.rightbar-body {
+		transition: none;
+	}
+}
+
+.workspace-mount {
+	/* The keyed remount wrapper around the workspace section: it generates no
+	   box, so the section stays a flex item of the right sidebar's body. */
+	display: contents;
+}
+
+.workspace-section {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: var(--panel-header-height) minmax(0, 1fr);
+	/* The panel is the right sidebar's only content: it fills the column and
+	   its scrolling trees absorb the height instead of capping it. */
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+/* The header band owns the top of the column: the section's own top border and
+   padding would draw a second rule right under the titlebar, one band above the
+   transcript's, so the rightbar's divider crossed a line of its own instead of
+   the shared header line. The doubled class is what lets these win over
+   `.sidebar-section`, which supplies the inset and the rule and comes later.
+   The band below takes both back. */
+.sidebar-section.workspace-section {
+	padding-top: 0;
+	padding-bottom: 0;
+	border-top: none;
+}
+
+/* The band aligns with the transcript header and stays fixed as the trees grow. */
+.workspace-section > .panel-head {
+	margin: 0 -14px;
+	padding: 0 10px;
+	border-bottom: 1px solid var(--border);
+}
+
+.workspace-tabs {
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	width: 100%;
+	height: 100%;
+	align-items: center;
+}
+
+.workspace-tab {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	padding: 0;
+	height: 32px;
+	border-radius: 8px;
+	font-size: var(--font-ui);
+	font-weight: 500;
+	color: var(--text-muted);
+}
+
+/* Move one tab width without recalculating layout during the transition. */
+.workspace-indicator {
+	position: absolute;
+	bottom: -1px;
+	left: 0;
+	width: 50%;
+	pointer-events: none;
+}
+
+.workspace-indicator::after {
+	content: "";
+	display: block;
+	margin: 0 auto;
+	width: 70%;
+	max-width: 72px;
+	height: 2px;
+	background: var(--accent);
+	border-radius: 2px;
+}
+
+.workspace-tabs[data-tab="git"] .workspace-indicator {
+	transform: translateX(100%);
+}
+
+.workspace-toolbar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	min-height: 40px;
+}
+
+.workspace-toolbar .head-actions {
+	flex: none;
+	margin-left: auto;
+	gap: 3px;
+}
+
+.workspace-toolbar .icon-button {
+	color: var(--text-muted);
+}
+
+@container (max-width: 200px) {
+	.workspace-toolbar .git-branch > .ui-icon:first-child {
+		display: none;
+	}
+}
+
+.sidebar-section {
+	padding: 10px 14px;
+	border-top: 1px solid var(--border);
+}
+
+/* ---------- sidebar navigation ---------- */
+
+.sidebar-shortcuts,
+.sidebar-footer {
+	flex: none;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px 8px 12px;
+}
+
+.sidebar-link {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 36px;
+	border-radius: 9px;
+	padding: 0 10px;
+	font-size: var(--font-ui);
+	transition: background 0.12s ease;
+}
+
+.sidebar-link svg {
+	width: 18px;
+	height: 18px;
+	flex: none;
+}
+
+.sidebar-link:hover,
+.sidebar-link[data-open="true"] {
+	background: var(--hover);
+}
+
+.sidebar-link kbd {
+	margin-left: auto;
+	font: inherit;
+	font-size: var(--font-caption);
+	color: var(--text-faint);
+}
+
+.sidebar-body > .sidebar-section.sessions-head {
+	flex: none;
+	padding: 0 14px 2px 18px;
+	border-top: none;
+}
+
+.sessions-head h2 {
+	margin: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui);
+	font-weight: 500;
+}
+
+.sessions-head > .sidebar-section-head {
+	min-height: 32px;
+	margin-bottom: 0;
+}
+
+.sessions-head .head-actions {
+	gap: 3px;
+}
+
+.sessions-head .icon-button svg {
+	width: 17px;
+	height: 17px;
+}
+
+/* ---------- project tree ---------- */
+
+.project-group {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+}
+
+.project-group[data-expanded="true"] + .project-group {
+	margin-top: 6px;
+}
+
+.project-head {
+	display: flex;
+	align-items: center;
+	padding-right: 4px;
+	border-radius: 9px;
+}
+
+.project-head:has(.project-toggle:enabled:hover) {
+	background: var(--hover);
+}
+
+.project-toggle {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 0 0 10px;
+	min-height: 34px;
+	text-align: left;
+	color: var(--text-muted);
+	font-size: var(--font-body);
+}
+
+.project-toggle:disabled {
+	cursor: default;
+}
+
+.project-toggle > svg {
+	flex: none;
+	stroke-width: 1.55;
+}
+
+.project-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.project-group[data-active="true"] .project-toggle,
+.project-toggle:enabled:hover {
+	color: var(--text);
+}
+
+/* The row is only its mark, name and these actions: no session count and no run
+   state, so the tree stays quiet while work happens in the rows below. */
+.project-actions {
+	flex: none;
+	display: flex;
+	gap: 2px;
+	/* Collapsed to nothing until the row is hovered: holding the slot of a hidden
+	   button open left a blank band at the row's right end on every project, and
+	   the name paid for buttons nobody could press. The 76px cap is the widest
+	   trio — three 24px squares and their gaps — so a pair's reveal just finishes
+	   its travel early. */
+	max-width: 0;
+	overflow: hidden;
+	transition: max-width 0.12s ease;
+}
+
+/* Buttons like the heading's, not bare glyphs: a rounded square that fills on
+   hover. A project's actions belong to it alone, so they stay out of the way
+   until their own row is hovered. */
+.project-action {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	/* Same square and radius as the heading's icon-button: the two rows read as
+	   one rail of equally shaped controls. */
+	width: 24px;
+	height: 24px;
+	border-radius: 5px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	transition:
+		color 0.12s ease,
+		background 0.12s ease,
+		opacity 0.12s ease;
+	/* The faintest text tone: these icons are secondary to the project name. */
+	color: var(--text-faint);
+	opacity: 0;
+}
+
+/* Hovering one project bar brings up just that bar's pair; keyboard focus
+   reveals the same way, so the buttons stay reachable without a pointer. */
+.project-head:hover .project-action,
+.project-head:focus-within .project-action,
+.project-action:focus-visible {
+	opacity: 1;
+}
+
+/* The name gives the room back as the buttons fade in, the way a session row
+   indents for its menu: the indent belongs to a button that is on screen. */
+.project-head:hover .project-actions,
+.project-head:focus-within .project-actions {
+	max-width: 76px;
+}
+
+/* Hover fills the square like the heading's actions do, and lifts the tone one
+   step. Accent stays the open session's cue, so these never light up in it. */
+.project-action:hover {
+	background: var(--hover);
+	color: var(--text-muted);
+}
+
+/* The fold is a grid row, not a mount/unmount: a folder that opens or closes
+   moves its body between 1fr and 0fr, so the change reads as one motion instead
+   of a jump. The body stays mounted and inert while folded, which also keeps the
+   row state (and its menus) alive across a fold. */
+.project-fold-region {
+	display: grid;
+	/* The one column has to shrink below the rows' own intrinsic width: a nowrap
+	   title holds an auto track at the full text width, so in a narrow drawer the
+	   row keeps its desktop width and its right end — the row-menu zone — is
+	   clipped by the drawer's edge instead of the title ellipsizing. */
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: 1fr;
+	transition: grid-template-rows 170ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+.project-fold-region[data-expanded="false"] {
+	grid-template-rows: 0fr;
+}
+
+/* Clipped while folded or moving; visible at rest, so a row menu can hang past
+   the body's last row the way it did before the animation existed. */
+.project-fold-region[data-expanded="false"],
+.project-fold-region[data-animating="true"] {
+	overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	/* Near-zero rather than none: the fold's `transitionend` is what restores the
+	   body's clip, so the event has to still fire. */
+	.project-fold-region {
+		transition-duration: 0.01ms;
+	}
+}
+
+/* The folder label and its sessions start on the same column. Keep the
+   highlight inset so the session belongs visually to its folder. */
+.project-body {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-height: 0;
+	padding-left: 28px;
+}
+
+.project-body .project-empty {
+	padding: 6px 10px;
+	font: inherit;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+}
+
+.sessions-section {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	padding: 0 8px;
+	border-top: none;
+}
+
+/* Keep both trees laid out in the same cell. Rebuilding the hidden tree's
+   layout on the first click can consume the whole transition in WebKitGTK. */
+.workspace-body {
+	grid-area: 2 / 1;
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+
+.workspace-body[data-active="false"] {
+	opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.workspace-indicator {
+		transition: transform 230ms cubic-bezier(0.4, 0, 0.25, 1);
+	}
+
+	.workspace-body {
+		transition:
+			opacity 210ms ease-in-out,
+			transform 230ms ease-in-out;
+	}
+
+	.workspace-body[data-active="false"] {
+		transform: translateX(-8px);
+	}
+
+	.workspace-body[data-active="false"]:last-child {
+		transform: translateX(8px);
+	}
+}
+
+/* Segmented controls used in settings. */
+.panel-tabs {
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	border-radius: 999px;
+	background: var(--hover);
+}
+
+.panel-tab {
+	padding: 3px 11px;
+	border-radius: 999px;
+	font-size: 11.5px;
+	font-weight: 500;
+	color: var(--text-faint);
+	white-space: nowrap;
+	transition:
+		color 0.12s ease,
+		background 0.12s ease,
+		box-shadow 0.12s ease;
+}
+
+.panel-tab:hover {
+	color: var(--text);
+}
+
+.panel-tab[data-active="true"] {
+	color: var(--text);
+	background: var(--bg-elevated);
+	box-shadow: 0 1px 2px var(--shadow);
+}
+
+.session-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	overflow-y: auto;
+	flex: 1;
+	min-height: 0;
+	margin: 0 -8px;
+	/* WebKitGTK uses overlay scrollbars. Keep the highlight clear of the
+	   transcript even when the scrollbar gutter occupies no space. */
+	padding: 0 8px;
+	scrollbar-gutter: stable;
+}
+
+.sidebar-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 20px;
+	margin-bottom: 6px;
+}
+
+.head-actions {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+}
+
+/* Heading actions are icon-only: compact square hit areas holding a drawn glyph.
+   The glyph is drawn rather than typed so size and baselines stay consistent. */
+.head-actions .icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 8px;
+	transition:
+		color 0.12s ease,
+		background 0.12s ease;
+}
+
+.head-actions .icon-button svg {
+	display: block;
+}
+
+.head-actions .icon-button:hover:not(:disabled) {
+	background: var(--hover);
+}
+
+.head-actions .icon-button:disabled {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
+
+.archive-button[data-active="true"] {
+	background: var(--hover-strong);
+}
+
+.link-button {
+	font-size: 10.5px;
+	font-family: var(--mono);
+	color: var(--text-faint);
+	padding: 0;
+	white-space: nowrap;
+	transition: color 0.12s ease;
+}
+
+.link-button:hover:not(:disabled) {
+	color: var(--text);
+}
+
+.link-button:disabled {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
+
+/* ---------- session rows ---------- */
+
+/* The row is only the painted surface: the frame and padding live on the open
+   target below. With them here, the highlight was wider than the button it
+   wrapped, so its edge band swallowed clicks instead of opening the session. */
+.session-row {
+	position: relative;
+	display: flex;
+	width: 100%;
+	border-radius: 10px;
+	/* The row is the target, not just the title inside it: a click on the indent of
+	   a fork or on the strip beside the menu lands on the same session. */
+	cursor: pointer;
+	text-align: left;
+	transition:
+		background 0.12s ease,
+		border-color 0.12s ease;
+}
+
+.session-row:hover {
+	background: var(--hover);
+}
+
+.session-row[data-dragging="true"] {
+	opacity: 0.55;
+}
+
+.session-row[data-active="true"] {
+	background: var(--hover-strong);
+}
+
+/* Keep keyboard focus rings inside the scrollable list. */
+.session-open:focus-visible,
+.session-list[data-selecting="true"] .session-row:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+/* Selection mode rows are single toggle buttons, so the padding sits on the
+   row itself: the button and the painted surface are the same box. */
+.session-list[data-selecting="true"] .session-row {
+	align-items: center;
+	gap: 8px;
+	min-height: 32px;
+	padding: 4px 9px 4px calc(9px + var(--fork-indent, 0px));
+	border: 1px solid transparent;
+	cursor: pointer;
+}
+
+.session-list[data-selecting="true"] .session-row[data-selected="true"] {
+	background: var(--danger-soft);
+}
+
+/* Archived rows are history, but not inaccessible: the title opens a read-only
+   preview of the conversation. While selecting, the row menu steps aside and
+   the row itself is the selection toggle, exactly like a live row. */
+.session-row[data-archived="true"] .session-open {
+	opacity: 0.85;
+}
+
+/* The previewed row is what the main column is showing, so it keeps the open
+   session's highlight and its full contrast. */
+.session-row[data-archived="true"][data-active="true"] .session-open {
+	opacity: 1;
+}
+
+.session-open {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+	min-height: 32px;
+	flex: 1;
+	text-align: left;
+	border: 1px solid transparent;
+	padding: 4px 9px 4px calc(9px + var(--fork-indent, 0px));
+	border-radius: inherit;
+}
+
+/* The age and menu share the trailing slot. */
+.session-row:has(.row-menu):hover .session-item-age,
+.session-row:has(.row-menu:focus-within) .session-item-age {
+	display: none;
+}
+
+/* Only a showing menu takes room: the row keeps its full width while the
+   trigger is invisible, and indents as it fades in. */
+.session-row:hover .session-open,
+.session-row:has(.row-menu:focus-within) .session-open {
+	padding-right: 38px;
+}
+
+/* Fork marker: the corner arrow rides the title line, so a family of sessions
+   reads at a glance without the rail needing a second column. */
+.session-fork-mark {
+	display: inline-block;
+	margin-right: 5px;
+	color: var(--text-faint);
+	vertical-align: -1px;
+}
+
+/* Pin marker: sits before the title like the fork arrow, in the faintest tone —
+   the pin's job is to explain an unusual row order, not to pull the eye. */
+.session-pin-mark {
+	display: inline-block;
+	margin-right: 5px;
+	color: var(--text-faint);
+	flex-shrink: 0;
+	vertical-align: -1px;
+}
+
+.session-row-text {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	flex: 1;
+}
+
+.session-item-title {
+	font-size: var(--font-ui);
+	line-height: 1.5;
+	color: var(--text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.session-item-age {
+	margin-left: auto;
+	flex: none;
+	font-size: var(--font-caption);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* The 17px folder starts at 10px and the row at 28px. Centre both
+   indicators on the folder, outside the highlight and the fork indent. */
+.session-mark {
+	position: absolute;
+	left: -9.5px;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	display: grid;
+	color: var(--warning);
+	pointer-events: none;
+}
+
+/* The selection button adds a 1px border to the containing block. */
+.session-list[data-selecting="true"] .session-mark {
+	left: -10.5px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.sidebar[data-collapsed="false"] .project-fold-region[data-expanded="true"] .session-mark svg {
+		animation: session-spin 1s linear infinite;
+	}
+}
+
+@keyframes session-spin {
+	to {
+		transform: rotate(1turn);
+	}
+}
+
+/* While running, the mark carries the same speed bands as the throughput
+   reading, so the colour says how fast the run is generating. Amber stays the
+   default until a rate has been measured. */
+.session-mark[data-tone="good"] {
+	color: var(--success);
+}
+
+.session-mark[data-tone="slow"] {
+	color: var(--warning);
+}
+
+.session-mark[data-tone="alert"] {
+	color: var(--alert);
+}
+
+.session-mark[data-tone="bad"] {
+	color: var(--danger);
+}
+
+/* A steady green mark means a background run finished unseen. */
+.session-mark[data-state="finished"] {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--success);
+}
+
+.selection-mark circle {
+	fill: transparent;
+	stroke: var(--border-strong);
+	transition:
+		fill 0.12s ease,
+		stroke 0.12s ease;
+}
+
+.session-row:hover .selection-mark circle {
+	stroke: var(--text-faint);
+}
+
+.session-row[data-selected="true"] .selection-mark circle {
+	fill: var(--danger);
+	stroke: var(--danger);
+}
+
+.selection-mark path {
+	stroke: var(--on-accent);
+}
+
+/* ---------- per-row menu ---------- */
+
+/* A quiet text control after the folded rows: the fold above it is the rail's
+   read, so the control stays plain — no border, no box — and only reaches the
+   name's tone on hover, like the row chrome it extends. */
+.session-more {
+	display: block;
+	width: 100%;
+	padding: 6px 10px;
+	border-radius: 8px;
+	border: none;
+	background: none;
+	color: var(--text-muted);
+	font-size: var(--font-caption);
+	text-align: left;
+	cursor: pointer;
+}
+
+.session-more:hover {
+	color: var(--text);
+	background: var(--hover);
+}
+
+/* Fixed to the row's right end instead of holding a column in the row: a
+   trigger in the flow left the gap and the right padding outside the open
+   target, so the row looked clickable where it was not. */
+.row-menu {
+	position: absolute;
+	right: 8px;
+	top: 50%;
+	transform: translateY(-50%);
+	flex: none;
+	/* The popover escapes this element's own stacking context only if the box
+	   holding it is lifted too: the transform above traps its children, and the
+	   rows below are positioned, so they painted over the open menu. */
+	z-index: 30;
+	opacity: 0;
+	/* An invisible trigger would still swallow the click that should open the
+	   row; it only takes the pointer while it is shown. */
+	pointer-events: none;
+	transition: opacity 0.12s ease;
+}
+
+.session-row:hover .row-menu,
+.row-menu:focus-within {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.row-menu-trigger {
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--text-muted);
+	font-size: 14px;
+	line-height: 1;
+}
+
+/* Three dots drawn as a horizontal flex row: a glyph like "⋯" sits on the text
+   baseline, which pushes it visually above the button's centre. */
+.row-menu-dots {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	width: 100%;
+	height: 100%;
+}
+
+.row-menu-dots i {
+	width: 3px;
+	height: 3px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.row-menu-trigger:hover {
+	background: var(--hover-strong);
+	color: var(--text);
+}
+
+.row-menu-popover {
+	position: absolute;
+	right: 0;
+	top: 26px;
+	z-index: 30;
+	/* Size to the widest label instead of a fixed 150px: a short item like
+	   "Rename" would otherwise leave ~75px of dead space on the right. */
+	width: max-content;
+	min-width: 0;
+	max-width: 260px;
+	padding: 5px;
+	border-radius: 12px;
+	border: 1px solid var(--border-strong);
+	background: var(--popover);
+	box-shadow: 0 12px 32px var(--shadow);
+	backdrop-filter: blur(6px);
+}
+
+.row-menu-item {
+	display: block;
+	padding: 6px 10px;
+	border-radius: 8px;
+	text-align: left;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.row-menu-item:hover:not(:disabled) {
+	background: var(--hover-strong);
+	color: var(--text);
+}
+
+.row-menu-item[data-destructive="true"]:hover:not(:disabled) {
+	background: var(--danger-soft);
+	color: var(--danger);
+}
+
+.row-menu-item:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+/* Inline rename: replaces the title line inside the row, so the age-and-count
+   line below it stays put and the row never collapses into a shorter one-line
+   shape. The field's border and padding are paid back by the negative vertical
+   margin, which keeps its box exactly as tall as the title text it replaced. */
+.rename-field {
+	width: 100%;
+	min-width: 0;
+	margin: -1px 0;
+	padding: 0 4px;
+	border-radius: 4px;
+	border: 1px solid var(--accent-border-strong);
+	background: var(--bg);
+	color: var(--text);
+	font-family: inherit;
+	font-size: var(--font-ui);
+	line-height: inherit;
+	outline: none;
+}
+
+/* Menus and popovers share one open animation. */
+@keyframes menu-in {
+	from {
+		opacity: 0;
+		transform: scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+/* ---------- selection bar ---------- */
+
+.selection-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-top: 8px;
+	padding: 8px 10px;
+	border-radius: 9px;
+	border: 1px solid var(--border);
+	background: var(--bg-elevated);
+	animation: selection-bar-in 0.14s ease-out;
+}
+
+@keyframes selection-bar-in {
+	from {
+		opacity: 0;
+		transform: translateY(3px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.selection-count {
+	font-size: 11.5px;
+	font-family: var(--mono);
+	color: var(--text-muted);
+	/* The count gives way first when the rail is narrow; the row's two buttons
+	   must never wrap out of reach. */
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The two batch actions stay together and never shrink. */
+.selection-actions {
+	display: grid;
+	grid-template-columns: repeat(2, 1fr);
+	flex: none;
+	gap: 6px;
+}
+
+.selection-actions button {
+	display: grid;
+	place-items: center;
+	min-height: 28px;
+	padding: 0 12px;
+	border-radius: 999px;
+	border: 1px solid;
+	font-size: 11.5px;
+	font-weight: 500;
+	white-space: nowrap;
+	transition:
+		background 0.12s ease,
+		border-color 0.12s ease,
+		color 0.12s ease;
+}
+
+.selection-actions button:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.selection-actions .secondary-button {
+	border-color: var(--border-strong);
+	background: var(--bg-elevated);
+	color: var(--text-muted);
+}
+
+.secondary-button:hover:not(:disabled) {
+	background: var(--hover-strong);
+	border-color: var(--accent-border-strong);
+	color: var(--text);
+}
+
+.selection-actions .danger-button {
+	border-color: var(--danger-border);
+	background: var(--danger-soft);
+	color: var(--danger-text);
+}
+
+.danger-button:hover:not(:disabled) {
+	background: var(--danger-soft-strong);
+	border-color: var(--danger-border-strong);
+	color: var(--danger-text-strong);
+}
+
+/* ---------- sidebar footer ---------- */
+
+.sidebar-footer {
+	margin-top: auto;
+	padding: 8px 8px 0;
+}
+
+.settings-menu {
+	position: relative;
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.footer-settings {
+	flex: 1 0 auto;
+}
+
+.settings-gear {
+	position: relative;
+	flex: none;
+}
+
+.settings-update-dot {
+	position: absolute;
+	top: -1px;
+	right: -2px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--success);
+	box-shadow: 0 0 0 2px var(--bg-shell);
+}
+
+.rail-popover {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: calc(100% + 8px);
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 12px;
+	border-radius: 14px;
+	border: 1px solid var(--border-strong);
+	background: var(--popover);
+	box-shadow: 0 14px 38px var(--shadow-strong);
+	backdrop-filter: blur(8px);
+	animation: menu-in 0.1s ease-out;
+}
+
+.settings-popover {
+	gap: 8px;
+	padding-bottom: 8px;
+	background: var(--bg-elevated);
+	backdrop-filter: none;
+}
+
+.settings-version {
+	display: grid;
+	/* Keep both columns stable when the action briefly displays a result. */
+	grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+	align-items: center;
+	column-gap: 6px;
+	border-top: 1px solid var(--border);
+	padding: 8px 0 0 8px;
+	font-size: var(--font-caption);
+	color: var(--text-muted);
+}
+
+.settings-version-label {
+	font-variant-numeric: tabular-nums;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.settings-update {
+	justify-self: end;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding: 5px 8px;
+	border-radius: 8px;
+	color: var(--accent);
+	font-weight: 500;
+}
+
+.settings-update:hover:not(:disabled) {
+	background: var(--accent-soft);
+}
+
+.settings-update:disabled {
+	/* WebKit can clip a longer result to the preceding label's paint area. */
+	justify-self: stretch;
+	text-align: right;
+	color: var(--text-muted);
+	cursor: default;
+}
+
+.settings-update[aria-busy="true"] {
+	cursor: progress;
+}
+
+/* Segmented control: the track marks the pair as one choice, the selected half
+   keeps a raised surface, so the current setting is readable without hovering
+   either button. */
+.settings-choices {
+	display: flex;
+	gap: 2px;
+	padding: 3px;
+	border-radius: 999px;
+	background: var(--hover);
+}
+
+.settings-choices button {
+	flex: 1;
+	padding: 4px 0;
+	border-radius: 999px;
+	font-size: 11.5px;
+	color: var(--text-faint);
+	white-space: nowrap;
+	transition:
+		color 0.12s ease,
+		background 0.12s ease;
+}
+
+.settings-choices button:hover {
+	color: var(--text);
+}
+
+.settings-choices button[data-active="true"] {
+	color: var(--text);
+	background: var(--bg-elevated);
+	box-shadow: 0 1px 2px var(--shadow);
+}
+
+/* The managers are doors into dialogs, not settings shown here: quiet
+   icon-led menu rows, one rounded hover target each. A bordered card with
+   hairlines around them read as a table inside the popover — three chrome
+   layers (border, fill, dividers) for three words — and its bottom edge
+   doubled the appearance zone's hairline. The glyphs alone group the rows. */
+.settings-links {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.settings-link {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	width: 100%;
+	padding: 6px 8px;
+	border-radius: 8px;
+	text-align: left;
+	font-size: 11.5px;
+	color: var(--text);
+	transition:
+		color 0.12s ease,
+		background 0.12s ease;
+}
+
+.settings-link:hover {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.settings-link-icon {
+	display: flex;
+	flex: none;
+	color: var(--text-faint);
+}
+
+.settings-link:hover .settings-link-icon {
+	color: var(--accent);
+}
+
+.settings-link .settings-link-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.settings-link svg {
+	flex: none;
+	color: var(--text-faint);
+}
+
+.settings-link:hover svg {
+	color: var(--accent);
+}
+
+.settings-appearance {
+	border-top: 1px solid var(--border);
+	padding-top: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+/* A preference row is a manager row with a segment where the chevron sits:
+   same padding, gap and glyph slot, so names and trailing controls land on the
+   same vertical lines as the doors above. Bare label-left rows were a second
+   alignment system in the same box — the panel read as two UIs glued together.
+   The row itself is not a button (the segment is), so it has no hover fill. */
+.settings-pref {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 6px 8px;
+	border-radius: 8px;
+}
+
+.settings-pref-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11.5px;
+	color: var(--text);
+}
+
+/* The trailing segment is content-sized rather than full-width: the name owns
+   the leading edge, and each half keeps a real click target without stretching
+   across the panel. The theme halves carry the sun/moon pair. */
+.settings-pref .settings-choices {
+	flex: none;
+}
+
+.settings-pref .settings-choices button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	flex: none;
+	padding: 3px 10px;
+	font-size: 11px;
+}
+
+.settings-pref .settings-choices button svg {
+	flex: none;
+}
+
+/* ---------- main column ---------- */
+
+.main {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--bg);
+	/* Float the main workspace inside the sunken chrome frame so the seams
+	   between titlebar, side rails and conversation turn into soft rounded edges. */
+	margin: 0 6px 6px;
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	box-shadow: 0 1px 4px var(--sheen);
+}
+
+.sidebar[data-collapsed="true"] + .main {
+	margin-left: 8px;
+}
+
+.main:has(+ .rightbar[data-collapsed="true"]) {
+	margin-right: 8px;
+}
+
+.topbar {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	/* Fixed rather than padding-driven: the header's tallest control keeps
+	   changing size, and the shared height is what lines its rule up with the
+	   sidebar's. Centring the row makes a taller control grow both insets. */
+	height: var(--panel-header-height);
+	padding: 0 18px;
+	border-bottom: 1px solid var(--border);
+	background: transparent;
+}
+
+.topbar-title {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	min-width: 0;
+	flex: 1;
+}
+
+.topbar-title h1 {
+	margin: 0;
+	font-size: var(--font-body);
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.topbar-subtitle {
+	font-size: 11.5px;
+	color: var(--text-faint);
+	font-family: var(--mono);
+	white-space: nowrap;
+}
+
+.topbar-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 10px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	background: var(--bg-elevated);
+	font-size: 11.5px;
+	font-weight: 500;
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.pill[data-tone="live"] {
+	border-color: var(--success-border);
+	color: var(--success);
+}
+
+.pill[data-tone="busy"] {
+	border-color: var(--warning-border);
+	color: var(--warning);
+}
+
+.pill[data-tone="error"] {
+	border-color: var(--danger-border);
+	color: var(--danger);
+}
+
+.dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.dot[data-pulse="true"] {
+	animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* While a run streams, the pill takes the same speed band as the dot and the
+   throughput reading, so border, label and light move together. A run without a
+   measured rate keeps the pill's own colour until one arrives. */
+.pill[data-rate="good"] {
+	border-color: var(--success-border);
+	color: var(--success);
+}
+
+.pill[data-rate="slow"] {
+	border-color: var(--warning-border);
+	color: var(--warning);
+}
+
+.pill[data-rate="alert"] {
+	border-color: var(--alert-border);
+	color: var(--alert);
+}
+
+.pill[data-rate="bad"] {
+	border-color: var(--danger-border);
+	color: var(--danger);
+}
+
+@keyframes pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.25;
+	}
+}
+
+.text-button {
+	padding: 4px 11px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	background: var(--bg-elevated);
+	color: var(--text-muted);
+	font-size: 11.5px;
+}
+
+/* Circular icon button matching the status pill and window controls beside it. */
+.text-button.icon-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 50%;
+}
+
+.text-button.icon-toggle svg {
+	display: block;
+}
+
+.text-button:hover:not(:disabled) {
+	color: var(--text);
+	border-color: var(--border-strong);
+}
+
+.text-button:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.text-button[data-variant="danger"]:hover:not(:disabled) {
+	color: var(--danger);
+	border-color: var(--danger-border);
+}
+
+.text-button[data-variant="danger"]:not(:disabled) {
+	color: var(--danger-text);
+}
+
+/* The header's session button carries the context gauge (see `contextArcPath`). The
+   track is always drawn and the arc is a real path, so the ring has no dash lengths
+   that a tiny circle can distort. It stays accent-coloured until the window is
+   worth acting on, because a session that is still filling up should not compete
+   with the states that need attention. */
+.insights-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.compact-ring {
+	width: 15px;
+	height: 15px;
+	flex: none;
+}
+
+.compact-ring circle,
+.compact-ring path {
+	fill: none;
+	stroke-width: 1.75;
+	stroke-linecap: round;
+}
+
+.compact-ring-track {
+	stroke: var(--border-strong);
+}
+
+/* pi only learns the post-compaction size from the next reply, so the track goes
+   dashed while the number is missing: an empty solid ring would read as 0% used. */
+.compact-ring[data-state="unknown"] .compact-ring-track {
+	stroke-dasharray: 2.2 2.2;
+}
+
+.compact-ring-fill {
+	stroke: var(--accent);
+	stroke-linecap: round;
+}
+
+.insights-button[data-tone="warn"] .compact-ring-fill {
+	stroke: var(--warning);
+}
+
+.insights-button[data-tone="danger"] .compact-ring-fill {
+	stroke: var(--danger);
+}
+
+/* One compact card behind each header button — the context gauge and the outline.
+   They open below the header row without changing its height; content determines
+   a card's height until a long report or outline needs its own scroll area. */
+.header-card-control {
+	position: relative;
+	display: inline-flex;
+}
+
+.header-card {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	width: min(410px, calc(100vw - 24px));
+	max-height: min(500px, calc(100vh - 120px));
+	border-radius: 16px;
+	border: 1px solid var(--border-strong);
+	background: var(--popover);
+	box-shadow: 0 16px 42px var(--shadow-strong);
+	backdrop-filter: blur(8px);
+	animation: menu-in 0.1s ease-out;
+	overflow: hidden;
+}
+
+/* The card grows with its contents, then uses one scroll area for unusually long
+   reports and outlines. This keeps empty states from stretching into blank space. */
+.header-card-body {
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 14px 16px 12px;
+	overflow-y: auto;
+}
+
+.insights-context {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.insights-context-usage {
+	flex: none;
+	font-size: 12px;
+	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	color: var(--text);
+}
+
+.insights-meter {
+	flex: 1;
+	min-width: 96px;
+	height: 8px;
+	border-radius: 4px;
+	background: var(--border);
+	overflow: hidden;
+}
+
+.insights-meter-fill {
+	display: block;
+	height: 100%;
+	border-radius: 4px;
+	background: var(--accent);
+	transition: width 0.2s ease;
+}
+
+.insights-context[data-tone="warn"] .insights-meter-fill {
+	background: var(--warning);
+}
+
+.insights-context[data-tone="danger"] .insights-meter-fill {
+	background: var(--danger);
+}
+
+.insights-context[data-state="unknown"] .insights-meter {
+	background: repeating-linear-gradient(45deg, var(--border) 0 3px, transparent 3px 6px);
+}
+
+/* The button takes the same tone as the meter beside it: accent while the window
+   has room, warning and then danger as it fills. Red is reserved for danger, so
+   a comfortable session never shows a red action. It owns its whole look rather
+   than borrowing `.danger-button`, which would pin it red in every state. */
+.insights-compact {
+	flex: none;
+	padding: 5px 10px;
+	border-radius: 7px;
+	border: 1px solid var(--accent-border);
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 11px;
+	font-weight: 600;
+	white-space: nowrap;
+	transition:
+		background 0.12s ease,
+		border-color 0.12s ease,
+		color 0.12s ease;
+}
+
+.insights-compact:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.insights-compact:hover:not(:disabled) {
+	border-color: var(--accent-border-strong);
+	background: var(--accent-soft-weak);
+	color: var(--accent);
+}
+
+.insights-context[data-tone="warn"] .insights-compact {
+	border-color: var(--warning-border);
+	background: var(--warning-soft);
+	color: var(--warning);
+}
+
+.insights-context[data-tone="warn"] .insights-compact:hover:not(:disabled) {
+	border-color: var(--warning);
+	background: var(--warning-soft-strong);
+	color: var(--warning);
+}
+
+.insights-context[data-tone="danger"] .insights-compact {
+	border-color: var(--danger-border);
+	background: var(--danger-soft);
+	color: var(--danger-text);
+}
+
+.insights-context[data-tone="danger"] .insights-compact:hover:not(:disabled) {
+	border-color: var(--danger-border-strong);
+	background: var(--danger-soft-strong);
+	color: var(--danger-text-strong);
+}
+
+/* Empty states stay legible without making a sparse session look unfinished. */
+.header-card-body .usage-empty,
+.header-card-body .history-empty {
+	justify-content: center;
+	min-height: 42px;
+	padding: 8px 12px;
+	border-radius: 8px;
+	background: var(--bg-sunken);
+	font-size: 11px;
+}
+
+/* A card's trigger keeps the pressed look while its card is up, so the button and
+   the card it owns read as one open control. */
+.header-card-control [data-open="true"] {
+	color: var(--text);
+	background: var(--hover-strong);
+}
+
+/* ---------- transcript ---------- */
+
+/* Chat column: the transcript scrolls in the space above the composer, which
+   takes its own row below it. The composer used to float over the transcript so
+   its scrollbar could reach the bottom, but the newest lines then sat hidden
+   behind the input box and jumped into view only at the very bottom.
+   `position: relative` anchors the jump-to-latest shortcut above the composer. */
+.transcript-area {
+	/* Size upward-opening pickers
+	   against the space that is actually left above the composer controls. */
+	container-type: size;
+	--transcript-gutter: max(16px, var(--resize-inset) + var(--scrollbar-size));
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+/* While the viewer is open the chat is not on screen, so the composer would only
+   take a row from the file. It is hidden rather than unmounted: the draft text and
+   the attached images live in its state and must be there when the pane closes. */
+.transcript-area[data-viewer="true"] .composer {
+	display: none;
+}
+
+/* Same for the archived preview: its conversation is over, so the draft in the
+   composer belongs to the open session and is only out of the way, not lost. */
+.transcript-area[data-preview="true"] .composer {
+	display: none;
+}
+
+/* Split view: the active column plus up to three panes. The grid owns the height
+   the single transcript had; each cell scrolls on its own, so a long answer in
+   one session cannot push another pane out of the window. */
+.split-grid {
+	display: grid;
+	flex: 1 1 0;
+	min-height: 0;
+	gap: 1px;
+	background: var(--border);
+}
+
+.split-grid[data-panes="2"] {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.split-grid[data-panes="3"] {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* Four sessions read better as a square than as four narrow strips. */
+.split-grid[data-panes="4"] {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.split-pane {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	background: var(--bg);
+}
+
+.split-pane-head {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 34px;
+	padding: 0 6px 0 12px;
+	border-bottom: 1px solid var(--border);
+	background: var(--bg);
+	min-width: 0;
+}
+
+/* The title band is the pane's handle: dragging it moves the whole cell. The
+   grabbed cell fades and the cell under the pointer grows an accent edge on the
+   side the pane will land, so the drop reads as an insertion, not a swap. */
+.split-pane-head[draggable="true"] {
+	cursor: grab;
+}
+
+.split-pane-head[data-dragging="true"] {
+	opacity: 0.45;
+}
+
+.split-pane-head[data-drop] {
+	box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.split-pane-head[data-drop="after"] {
+	box-shadow: inset -2px 0 0 var(--accent);
+}
+
+/* The main column's band speaks the session rail's language for its open row:
+   the same quiet tint under the same 2px accent bar on the left edge, so "this is
+   the one" is one cue in both places. The bar is drawn on the band rather than
+   around the cell: a ring drew the eye to the transcript instead of the session.
+   The tint is also a claim about where typing goes, so it steps down as soon as
+   the user turns away from the column to one of the rails, which belong to the
+   same window but are not where typing goes. Either way the column is only
+   another pane until the user comes back, and the grid reads as four equal
+   cells. */
+.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-head {
+	position: relative;
+	background: var(--accent-soft-weak);
+}
+
+.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-head::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 8px;
+	bottom: 8px;
+	width: 2px;
+	border-radius: 2px;
+	background: var(--accent);
+	/* The bar lies over the band's left edge, so it must not swallow the drag or
+	   the clicks the header handles. */
+	pointer-events: none;
+}
+
+.split-pane-title {
+	display: flex;
+	align-items: baseline;
+	gap: 7px;
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+}
+
+button.split-pane-title {
+	cursor: pointer;
+}
+
+button.split-pane-title:hover .split-pane-name {
+	color: var(--accent);
+}
+
+.split-pane-name {
+	font-size: var(--font-ui);
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.split-pane-status {
+	flex: none;
+	font-size: 10.5px;
+	color: var(--text-faint);
+	font-family: var(--mono);
+	white-space: nowrap;
+}
+
+.split-pane-status[data-tone="live"] {
+	color: var(--success);
+}
+
+.split-pane-status[data-tone="error"] {
+	color: var(--danger-text);
+}
+
+.split-pane-close {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 5px;
+	background: none;
+	color: var(--text-faint);
+	cursor: pointer;
+}
+
+.split-pane-close:hover {
+	background: var(--hover-strong);
+	color: var(--text);
+}
+
+/* The topbar's session actions move into the active pane header when split view
+   hides the topbar. They keep the same glyphs at a smaller size so four panes
+   still leave the title room to breathe. */
+.split-pane-head .topbar-actions {
+	flex: none;
+	gap: 2px;
+}
+
+.split-pane-head .topbar-actions .text-button.icon-toggle {
+	width: 24px;
+	height: 24px;
+}
+
+.split-pane-body {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+.split-pane-body > .transcript {
+	flex: 1 1 0;
+	min-height: 0;
+}
+
+.split-pane .transcript-inner {
+	padding: 0 var(--transcript-gutter) 0 16px;
+}
+
+/* The single-column jumping chip is positioned above a composer that is now
+   outside the cell, so inside a pane it sits just above the pane's bottom edge. */
+.split-pane .jump-to-bottom {
+	bottom: 12px;
+}
+
+/* The floating speed badge, in every cell of the grid.
+   The composer reports the active session, but a watching user reads a cell's
+   throughput where the cell is. Every pane carries its own number, measured from
+   its own stream (`PaneView.rate`), so four cells can show four different speeds
+   without borrowing the active session's. */
+.split-pane-rate {
+	position: absolute;
+	right: var(--transcript-gutter);
+	bottom: 8px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--bg-elevated);
+	border: 1px solid var(--border);
+	color: var(--text-faint);
+	font-size: 10px;
+	font-family: var(--mono);
+	pointer-events: none;
+}
+
+/* Sidebar drag: the whole chat column is the target, and the hint floats above
+   it without taking pointer events away from the drop itself. */
+.transcript-area[data-split-over="true"] {
+	cursor: copy;
+}
+
+.split-drop-hint {
+	position: absolute;
+	inset: 8px;
+	z-index: 40;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: 1.5px dashed var(--accent-border-strong);
+	border-radius: 10px;
+	background: var(--accent-soft-weak);
+	pointer-events: none;
+}
+
+.transcript {
+	/* `min-height: 0` is required: a flex item defaults to `min-height: auto`, so a long
+	   transcript would grow past the viewport instead of scrolling, pushing the composer out of the window. */
+	flex: 1 1 0;
+	min-height: 0;
+	overflow-y: auto;
+	/* `overflow-y: auto` alone makes the computed `overflow-x` `auto` too, so one
+	   element wider than the column (a wide table, a long unbreakable token) put a
+	   horizontal scrollbar across the transcript. The transcript is a vertical
+	   scroller only: anything too wide is clipped instead of scrolling the app. */
+	overflow-x: hidden;
+	/* Chromium's scroll anchoring moves the scroll position on its own when
+	   content above the viewport changes size, which fired scroll events that
+	   paused following. The transcript decides its own position instead. */
+	overflow-anchor: none;
+	/* The native scrollbar is hidden: it would stop at the composer's top edge.
+	   The custom track next to the transcript runs to the bottom edge, and the
+	   transcript keeps scrolling natively (wheel, keys, touch). */
+	scrollbar-width: none;
+	/* The viewport ends at the composer, so the scroll range maps onto the visible
+	   chat area one to one: the end of the track is the last message on screen,
+	   never a block hidden under the input box. */
+	padding: 22px 0 12px;
+}
+
+.transcript::-webkit-scrollbar {
+	display: none;
+}
+
+/* These viewports already clip overflow. Keep damage from streaming output
+   and large file/diff views inside them without promoting every row to its own GPU surface. */
+.app[data-tauri] :is(.transcript, .viewer-body) {
+	contain: layout paint;
+}
+
+/* Keep frequently changing numbers and the external scroll thumb in small
+   paint bounds. No layer per message or fixed-size transcript texture. */
+.app[data-tauri] :is(.status-metrics, .transcript-scrollbar) {
+	contain: layout paint;
+	font-variant-numeric: tabular-nums;
+}
+
+/* On Linux WebKitGTK, live backdrop-filter blur forces expensive readbacks
+   over actively mutating transcripts and full-viewport dialogs at any DPI. */
+.app[data-tauri]
+	:is(.notice, .header-card, .row-menu-popover, .rail-popover, .session-config-popover, .dialog-backdrop) {
+	backdrop-filter: none;
+}
+
+/* Folded pages keep their measured block height. Use the same flex layout
+   and spacing as the original continuous list, even across page boundaries. */
+.history-page {
+	display: flex;
+	flex-direction: column;
+	flex: none;
+}
+
+.history-page > * + * {
+	margin-top: 18px;
+}
+
+.history-page[data-last="assistant"] + .history-page[data-first="assistant"],
+.history-page[data-last="assistant"] + .message[data-kind="assistant"] {
+	margin-top: 6px;
+}
+
+/* The track runs down the whole chat column, past the composer to the bottom
+   of the main card, while the transcript's viewport ends at the composer. The
+   thumb geometry (`lib/scrollbar.ts`) maps one onto the other: the ends of the
+   track are the ends of the chat, so dragging to the bottom shows the newest
+   line. Inset the track ends so the thumb stays clear of the header divider
+   and `.main`'s 14px rounded bottom corner (`overflow: hidden`). */
+.transcript-scrollbar {
+	position: absolute;
+	top: 6px;
+	right: var(--resize-inset);
+	bottom: 14px;
+	width: var(--scrollbar-size);
+	z-index: 4;
+	/* Only the thumb takes the pointer: the empty track must not swallow wheel
+	   and clicks meant for the transcript underneath it. */
+	pointer-events: none;
+	touch-action: none;
+	user-select: none;
+}
+
+.transcript-scrollbar-thumb {
+	position: absolute;
+	left: 0;
+	right: 0;
+	/* Keep the entire gutter interactive, even while the narrow pill is hidden. */
+	color: var(--border-strong);
+	opacity: 0;
+	transition: opacity 0.15s ease;
+	pointer-events: auto;
+	cursor: grab;
+	will-change: transform;
+}
+
+.transcript-scrollbar-thumb::before {
+	content: "";
+	position: absolute;
+	inset: 0 2px 0 auto;
+	width: 5px;
+	border-radius: 999px;
+	background: currentColor;
+}
+
+/* The browser can sample the thumb on the same scroll timeline as the text,
+   without waiting for scroll events on the main thread. Scope each split pane
+   separately so scrolling one conversation never moves another's thumb. */
+@supports (timeline-scope: --chat) and (animation-timeline: --chat) {
+	.transcript-area,
+	.split-pane-body {
+		timeline-scope: --chat;
+	}
+
+	.transcript {
+		scroll-timeline: --chat block;
+	}
+
+	.transcript-scrollbar-thumb {
+		animation: follow-chat auto linear both;
+		animation-timeline: --chat;
+	}
+}
+
+@keyframes follow-chat {
+	from {
+		transform: translateY(0);
+	}
+	to {
+		transform: translateY(var(--thumb-travel));
+	}
+}
+
+.transcript-scrollbar[data-dragging="true"] {
+	cursor: grabbing;
+}
+
+.transcript.is-scrolling ~ .transcript-scrollbar .transcript-scrollbar-thumb,
+.transcript-scrollbar-thumb:hover,
+.transcript-scrollbar[data-dragging="true"] .transcript-scrollbar-thumb {
+	opacity: 1;
+	transition: none;
+}
+
+.transcript-scrollbar-thumb:hover,
+.transcript-scrollbar[data-dragging="true"] .transcript-scrollbar-thumb {
+	color: var(--scrollbar-hover);
+}
+
+.transcript-inner {
+	width: min(920px, 100%);
+	margin: 0 auto;
+	padding: 0 26px;
+	display: flex;
+	flex-direction: column;
+	/* Space between entries is set below with margins, because adjacent assistant
+	   messages need a different value than everything else. */
+	gap: 0;
+}
+
+.transcript-inner > * + * {
+	margin-top: 18px;
+}
+
+/* One turn can produce several assistant messages (text, tool call, more text).
+   They belong together, so a smaller gap keeps them reading as one answer
+   instead of separate messages with a blank row in between. */
+.message[data-kind="assistant"] + .message[data-kind="assistant"] {
+	margin-top: 6px;
+}
+
+/* A trailing paragraph margin would double the gap before the next entry. */
+.message .markdown > :last-child {
+	margin-bottom: 0;
+}
+
+.empty-state {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	height: 100%;
+	color: var(--text-faint);
+	text-align: center;
+	padding: 0 40px;
+}
+
+.empty-state h2 {
+	margin: 0;
+	font-size: 16px;
+	color: var(--text);
+	font-weight: 500;
+}
+
+.empty-state p {
+	margin: 0;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+	max-width: 460px;
+	line-height: 1.7;
+}
+
+/* A jump from the history outline lands on this item and tints it briefly: the
+   message the reader picked is easy to lose among similar replies otherwise.
+   Two slow breaths, not one fade: the eye has to travel the whole transcript, and
+   a single 1.6s fade was over before it got there. 1.8s per breath is slow enough
+   to read as breathing rather than blinking. The wash lives on a pseudo element so
+   it can fade by opacity, which is smooth at every step; a rectangle of tint with
+   edges of its own was what made the mark feel like a box. */
+.transcript [data-item-id].is-focused {
+	position: relative;
+	border-radius: 10px;
+}
+
+.transcript [data-item-id].is-focused::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	/* Above the message, not behind it: a message is mostly cards and code blocks
+	   with backgrounds of their own, and a wash underneath them shows only in the
+	   gaps. It takes no clicks either way. */
+	z-index: 1;
+	pointer-events: none;
+	/* A hairline that fades out towards both ends, plus a glow that thins away from
+	   the left edge: a wash across the whole message reads as a highlighter smear,
+	   while this keeps the mark on the edge where the message starts. */
+	background:
+		linear-gradient(180deg, transparent, var(--accent-border) 18%, var(--accent-border) 82%, transparent) left center /
+			2px 100% no-repeat,
+		radial-gradient(60% 120% at 0% 50%, var(--accent-soft), transparent 70%);
+	opacity: 0;
+	will-change: opacity;
+	/* Four half cycles, two breaths: the peak is where the cycles meet, so the
+	   motion never stops dead at a plateau the way keyframe stops made it do. */
+	animation: transcript-focus 900ms ease-in-out 4 alternate;
+}
+
+/* A user message is a right-aligned bubble, so tinting the full-width row would
+   light up empty space on both sides of it. The mark moves onto the bubble itself
+   and shows as a ring, because the bubble already carries the accent tint. */
+.transcript [data-item-id].is-focused[data-kind="user"] {
+	animation: none;
+}
+
+/* A bubble is the message, so the row behind it stays completely flat. */
+.transcript [data-item-id].is-focused[data-kind="user"]::after {
+	content: none;
+}
+
+.transcript [data-item-id].is-focused[data-kind="user"] .message-body {
+	position: relative;
+	border-color: var(--accent);
+}
+
+/* Paint the halo once on a pseudo-element and animate only opacity so WebKitGTK
+   never rasterizes a blurred box-shadow on every frame. */
+.transcript [data-item-id].is-focused[data-kind="user"] .message-body::after {
+	content: "";
+	position: absolute;
+	inset: -1px;
+	border-radius: inherit;
+	pointer-events: none;
+	box-shadow: 0 1px 18px -2px var(--accent-border);
+	opacity: 0;
+	animation: transcript-focus-bubble 900ms ease-in-out 4 alternate;
+}
+
+/* The two ends of one breath; animating opacity alone stays on the compositor. */
+@keyframes transcript-focus-bubble {
+	from {
+		opacity: 0;
+	}
+
+	to {
+		opacity: 1;
+	}
+}
+
+/* Same three breaths for a message that has no chip of its own: the left bar is the
+   mark, so it stays readable where the row has no background. */
+@keyframes transcript-focus {
+	from {
+		opacity: 0.15;
+	}
+
+	to {
+		opacity: 1;
+	}
+}
+
+.message {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	position: relative;
+	/* Streaming re-renders one message at a time; keeping its layout work inside
+	   that message stops a long transcript from being laid out again on every
+	   token (and on every markdown re-parse). */
+	contain: layout style;
+}
+
+.message-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 11px;
+	color: var(--text-faint);
+	font-family: var(--mono);
+}
+
+/* Footer under a settled assistant message: time, the question's length and stop
+   reason. Positioned out of flow so it never reserves a row between messages; it
+   is hover-only metadata, not content. */
+.message-footer {
+	position: absolute;
+	right: 0;
+	bottom: -7px;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 1px 6px;
+	border-radius: 5px;
+	background: var(--bg);
+	font-size: 11px;
+	font-family: var(--mono);
+	color: var(--text-faint);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.12s ease;
+}
+
+.message:hover .message-footer {
+	opacity: 1;
+}
+
+.footer-meta[data-tone="error"] {
+	color: var(--danger);
+}
+
+/* The question's length is the reading the footer exists for, so it keeps the
+   plain text colour while the clock beside it stays faint. */
+.footer-meta[data-role="elapsed"] {
+	color: var(--text-muted);
+}
+
+.message[data-kind="user"] .message-body {
+	align-self: flex-end;
+	max-width: 84%;
+	padding: 10px 15px;
+	border-radius: 16px 16px 6px 16px;
+	background: var(--accent-soft);
+	border: 1px solid var(--accent-border);
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.message[data-kind="user"] .message-header {
+	justify-content: flex-end;
+}
+
+/* When the question was sent. A line of its own inside the bubble added a row to
+   every prompt, so the clock lives in the hover row beside the bubble, baseline
+   on the bubble's first line. It keeps its width while invisible: a hover must
+   not shift the bubble sideways. */
+.message-time {
+	flex: none;
+	align-self: flex-start;
+	margin-top: 14px;
+	font-size: 10.5px;
+	font-family: var(--mono);
+	line-height: 1.4;
+	color: var(--text-faint);
+	white-space: nowrap;
+	opacity: 0;
+	transition: opacity 0.12s ease;
+	user-select: none;
+}
+
+.message:hover .message-time {
+	opacity: 1;
+}
+
+/* "Fork from here" and the sent clock on a user bubble. The row keeps the
+   buttons glued to the bubble's left edge (the bubble is right-aligned and its
+   width varies), and hover-only discovery keeps the transcript clean until the
+   row is pointed at. */
+.message-row {
+	display: flex;
+	align-items: flex-start;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+.message-action {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	margin-top: 3px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 8px;
+	background: var(--bg-elevated);
+	color: var(--text-faint);
+	opacity: 0;
+	transition: opacity 0.12s ease;
+	cursor: pointer;
+}
+
+.message:hover .message-action:not(:disabled) {
+	opacity: 1;
+}
+
+.message-action:hover:not(:disabled) {
+	border-color: var(--border-strong);
+	color: var(--text);
+}
+
+.message-action:disabled {
+	opacity: 0;
+	cursor: default;
+}
+
+.message-body {
+	min-width: 0;
+}
+
+.message-body > :first-child {
+	margin-top: 0;
+}
+
+.message-body > :last-child {
+	margin-bottom: 0;
+}
+
+.images {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+/* Thumbnails, not full size: a pasted screenshot must never widen the message
+   bubble. `min()` keeps the cap meaningful when the bubble itself is narrow. */
+.images img {
+	display: block;
+	max-width: min(220px, 100%);
+	max-height: 180px;
+	border-radius: 8px;
+	border: 1px solid var(--border-strong);
+}
+
+/* The wrapper must not grow past the capped picture inside it, or the cap would
+   only apply after the button had already widened the row. */
+.images .zoomable-image {
+	max-width: min(220px, 100%);
+	max-height: 180px;
+}
+
+.thinking {
+	border: 1px solid var(--border);
+	background: var(--thinking-bg);
+	border-radius: 12px;
+	padding: 9px 13px;
+	font-size: var(--font-ui);
+	color: var(--thinking-text);
+}
+
+.thinking summary {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+	color: var(--thinking);
+	font-size: 11px;
+	font-family: var(--mono);
+	list-style: none;
+	user-select: none;
+}
+
+.thinking summary::-webkit-details-marker {
+	display: none;
+}
+
+.thinking-body {
+	margin-top: 6px;
+	white-space: pre-wrap;
+	word-break: break-word;
+	font-style: italic;
+}
+
+/* ---------- markdown ---------- */
+
+.markdown {
+	font-size: var(--font-body);
+	word-break: break-word;
+}
+
+.markdown p {
+	margin: 0 0 10px;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+	margin: 16px 0 6px;
+	font-weight: 500;
+	line-height: 1.45;
+}
+
+.markdown strong,
+.markdown th {
+	font-weight: 500;
+}
+
+.markdown h1 {
+	font-size: 17px;
+}
+
+.markdown h2 {
+	font-size: 15px;
+}
+
+.markdown h3 {
+	font-size: 14px;
+}
+
+.markdown ul,
+.markdown ol {
+	margin: 0 0 10px;
+	padding-left: 22px;
+}
+
+.markdown li {
+	margin: 3px 0;
+}
+
+.markdown a {
+	color: var(--accent);
+	text-decoration: none;
+}
+
+.markdown a:hover {
+	text-decoration: underline;
+}
+
+.markdown code {
+	font-family: var(--mono);
+	font-size: 12px;
+	background: var(--code-bg);
+	border: 1px solid var(--border);
+	border-radius: 5px;
+	padding: 1px 5px;
+}
+
+.markdown pre {
+	margin: 10px 0;
+	padding: 12px 14px;
+	background: var(--bg-sunken);
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	overflow-x: auto;
+}
+
+.markdown pre code {
+	background: none;
+	border: none;
+	padding: 0;
+	font-size: 12.25px;
+	line-height: 1.6;
+}
+
+.markdown blockquote {
+	margin: 10px 0;
+	padding: 2px 0 2px 12px;
+	border-left: 3px solid var(--border-strong);
+	color: var(--text-muted);
+}
+
+.markdown table {
+	border-collapse: collapse;
+	margin: 10px 0;
+	font-size: var(--font-ui);
+	width: 100%;
+}
+
+.markdown th,
+.markdown td {
+	border: 1px solid var(--border);
+	padding: 6px 10px;
+	text-align: left;
+	/* A cell full of one long token (`averylongidentifier`) forced the table's
+	   min-content width past the column; allowing breaks there keeps wide tables
+	   inside the transcript instead of being clipped by it. */
+	overflow-wrap: anywhere;
+}
+
+.markdown th {
+	background: var(--bg-elevated);
+}
+
+.markdown hr {
+	border: none;
+	border-top: 1px solid var(--border);
+	margin: 16px 0;
+}
+
+/* Markdown images (`![…](…)`: a screenshot the model links to, a badge in a
+   README) render at their intrinsic size unless capped, which made a large one
+   overflow the chat column and stretch the transcript horizontally. Bound them
+   on both axes, keep the aspect ratio; the transcript scrolls vertically. */
+.markdown img {
+	max-width: 100%;
+	max-height: 70vh;
+	height: auto;
+	border-radius: 8px;
+	border: 1px solid var(--border-strong);
+	vertical-align: middle;
+}
+
+/* ---------- tool chips ---------- */
+
+.tool-chip {
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--bg-elevated);
+	overflow: hidden;
+}
+
+.tool-chip[data-status="error"] {
+	border-color: var(--danger-border);
+}
+
+.tool-chip-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 7px 11px;
+	text-align: left;
+	font-family: var(--mono);
+	font-size: 11.5px;
+	color: var(--text-muted);
+}
+
+.tool-chip-header:hover {
+	background: var(--hover-subtle);
+}
+
+.tool-name {
+	/* The name and the status are fixed labels, not the row's slack: a squeezed
+	   heading (a narrow split pane) must ellipsize the summary, never break
+	   "成功" across two lines between two CJK characters. */
+	flex: none;
+	white-space: nowrap;
+	color: var(--tool);
+	font-weight: 600;
+}
+
+.tool-summary {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-faint);
+}
+
+/* The duration is a fixed trailing stat: sharing `.tool-summary`'s `flex: 1`
+   would hand it half the row and cut the command short. */
+.tool-duration {
+	flex: none;
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+/* An edit names its file in the heading and tallies the changed lines right after
+   it; when the path is long it ellipsizes and the tally lands at the line's end. */
+.tool-chip[data-diffstat="true"] .tool-summary {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.tool-diffstat {
+	display: inline-flex;
+	flex: none;
+	gap: 6px;
+	margin-right: auto;
+	font-variant-numeric: tabular-nums;
+}
+
+.tool-diffstat-added {
+	color: var(--success);
+}
+
+.tool-diffstat-removed {
+	color: var(--danger);
+}
+
+.tool-status {
+	flex: none;
+	white-space: nowrap;
+	font-size: 10px;
+	text-transform: uppercase;
+	letter-spacing: 0.6px;
+}
+
+.tool-status[data-status="running"] {
+	color: var(--warning);
+}
+
+.tool-status[data-status="success"] {
+	color: var(--success);
+}
+
+.tool-status[data-status="error"] {
+	color: var(--danger);
+}
+
+.tool-chip-body {
+	border-top: 1px solid var(--border);
+	padding: 10px 12px;
+	background: var(--bg-sunken);
+}
+
+/* Arguments open the body without a caption; the divider keeps them apart from
+   the result that follows. */
+.tool-arguments {
+	margin-bottom: 10px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--border);
+}
+
+/* The heading is one ellipsized line, so a command that did not fit is printed
+   in full here: a long script wraps and scrolls instead of disappearing behind
+   the header. */
+.tool-command {
+	margin-bottom: 10px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--border);
+}
+
+.tool-pre {
+	margin: 0;
+	font-family: var(--mono);
+	font-size: 11.75px;
+	line-height: 1.55;
+	white-space: pre-wrap;
+	word-break: break-word;
+	max-height: 340px;
+	overflow: auto;
+	color: var(--pre-text);
+}
+
+/* The edit tool's patch reuses the diff viewer's line grammar; inside a chip it
+   gets its own scroll box so a long edit cannot stretch the transcript. */
+.tool-diff {
+	max-height: 340px;
+	overflow: auto;
+}
+
+/* A diff fills the chip's body instead of sitting in a second rounded box: its
+   two columns get the full width and the split divider stays centred. */
+.tool-chip-body.tool-chip-diff {
+	padding: 0;
+}
+
+/* The newest edit shows its whole patch: it is the change under review, and a
+   height-capped preview read as "only a little of it". Older chips expanded on
+   demand keep the scroll box, so history cannot stretch the transcript. */
+.tool-chip[data-latest="true"] .tool-diff {
+	max-height: none;
+}
+
+/* Collapsed chips show a bounded result preview; clicking it expands the chip. */
+.tool-chip-preview {
+	cursor: pointer;
+}
+.tool-chip-preview:hover .tool-preview-hint {
+	color: var(--text-muted);
+}
+
+/* Images returned by a tool (read on a picture, MCP image results) stay visible
+   while the chip is collapsed; clicking toggles thumbnail and full size. */
+.tool-images {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 10px 12px;
+	border-top: 1px solid var(--border);
+}
+
+.tool-image {
+	padding: 0;
+	border: 1px solid var(--border-strong);
+	border-radius: 8px;
+	background: none;
+	line-height: 0;
+	cursor: zoom-in;
+	overflow: hidden;
+	/* The chip clips (`overflow: hidden`), so a button sized by the image's
+	   intrinsic width would be cut off instead of scrolling. Capping the button
+	   gives the `max-width: 100%` below a definite width to resolve against. */
+	max-width: 100%;
+}
+
+.tool-image img {
+	display: block;
+	max-width: 240px;
+	max-height: 200px;
+}
+
+.tool-image[data-zoom="true"] {
+	cursor: zoom-out;
+}
+
+.tool-image[data-zoom="true"] img {
+	max-width: 100%;
+	max-height: 70vh;
+}
+
+.tool-preview-hint {
+	margin-top: 6px;
+	font-family: var(--mono);
+	font-size: 10.5px;
+	color: var(--text-faint);
+	user-select: none;
+}
+
+/* ---------- notices / composer ---------- */
+
+.notice-stack {
+	position: absolute;
+	top: 42px;
+	right: 4px;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 8px;
+	z-index: 20;
+	max-width: min(384px, calc(100% - 8px));
+	max-height: calc(100% - 42px);
+	padding: 12px;
+	overflow-y: auto;
+	pointer-events: none;
+}
+
+.notice {
+	display: flex;
+	flex: none;
+	max-width: 100%;
+	gap: 8px;
+	align-items: flex-start;
+	padding: 9px 8px 9px 12px;
+	border-radius: 12px;
+	border: 1px solid var(--border);
+	background: var(--bg-elevated);
+	box-shadow: 0 3px 12px var(--shadow);
+	font-size: var(--font-body);
+	line-height: 20px;
+	pointer-events: auto;
+}
+
+.notice-symbol {
+	margin-top: 2px;
+	color: var(--accent);
+}
+
+.notice[data-level="success"] .notice-symbol {
+	color: var(--success);
+}
+
+.notice[data-level="warning"] .notice-symbol {
+	color: var(--warning);
+}
+
+.notice[data-level="error"] .notice-symbol {
+	color: var(--danger-text);
+}
+
+.notice-body {
+	flex: 1;
+	min-width: 0;
+	/* Upstream failures arrive as one raw provider string (a 524 is a whole JSON
+	   document with a long unbreakable URL). Without this the line grows past the
+	   card instead of wrapping inside it, and the transcript clips the rest. */
+	overflow-wrap: anywhere;
+}
+
+.notice-message {
+	font-weight: 500;
+}
+
+.notice[data-expanded="false"] .notice-message {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
+
+.notice[data-expanded="true"] .notice-body {
+	max-height: min(240px, 35vh);
+	overflow-y: auto;
+	white-space: pre-wrap;
+	user-select: text;
+}
+
+.trust-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.trust-actions .text-button {
+	padding: 4px 10px;
+	border: 1px solid var(--border-strong);
+	border-radius: 7px;
+	background: var(--bg-elevated);
+}
+
+.trust-actions .text-button:hover {
+	border-color: var(--accent-border-strong);
+}
+
+.notice-detail {
+	margin-top: 2px;
+	font-size: var(--font-ui);
+	line-height: 18px;
+	color: var(--text-muted);
+	white-space: pre-wrap;
+}
+
+.notice[data-expanded="false"] .notice-detail {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.notice:not([data-expanded]) .notice-detail {
+	max-height: 140px;
+	overflow: auto;
+}
+
+.notice-actions {
+	display: flex;
+	flex: none;
+	gap: 2px;
+}
+
+.notice-actions button,
+.notice-close {
+	display: grid;
+	place-items: center;
+	color: var(--text-faint);
+	padding: 0;
+	width: 20px;
+	height: 20px;
+	border-radius: 6px;
+}
+
+.notice-actions button:hover,
+.notice-close:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.composer {
+	/* A row of its own under the transcript: floating it over the list kept the
+	   scrollbar tall but put the input box on top of the newest lines. */
+	flex: none;
+	padding: 10px 0 6px;
+}
+
+.composer-inner {
+	position: relative;
+	width: min(920px, 100%);
+	margin: 0 auto;
+	padding: 0 26px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	/* Nothing is painted here, not even a fade: only the box is part of the
+	   composer, and any background on this column showed as a pale band beside it. */
+}
+
+/* The transcript's find bar, opened with ⌘/Ctrl+F. It floats over the
+   transcript's top edge — outside the scroller, so scrolling cannot move it —
+   and keeps to one compact row so it reads as an overlay, not a toolbar. */
+.search-bar {
+	position: absolute;
+	top: 10px;
+	right: var(--transcript-gutter);
+	z-index: 6;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 5px 8px;
+	border-radius: 999px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-elevated);
+	box-shadow: 0 6px 18px var(--shadow);
+}
+
+.search-bar-input {
+	width: 190px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+	color: var(--text);
+	font-size: 12px;
+}
+
+.search-bar-input:focus {
+	outline: none;
+	border-color: var(--accent-border);
+}
+
+.search-bar-count {
+	min-width: 52px;
+	text-align: center;
+	font-size: 11px;
+	color: var(--text-muted);
+	/* Reserve the widest "99 / 999" reading so the arrows do not shift when
+	   the counter goes from two digits to none and back. */
+	font-variant-numeric: tabular-nums;
+}
+
+.search-bar-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	border: none;
+	background: none;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.search-bar-button:hover {
+	color: var(--text);
+	background: var(--accent-soft-weak);
+}
+
+/* The matches themselves, painted by the CSS Custom Highlight API from
+   lib/search-dom.ts over the rendered text (no transcript component wraps
+   anything in marks). The API accepts only a few properties, so this is a
+   plain fill; the active occurrence takes the accent so the eye lands on
+   the exact words a jump was for. */
+::highlight(transcript-search-match) {
+	background-color: var(--accent-soft);
+}
+
+::highlight(transcript-search-active) {
+	background-color: var(--accent);
+	color: var(--on-accent);
+}
+
+/* Shortcut back to the newest message, shown while the user reads older output.
+   It floats above the composer rather than taking a row from the transcript, and
+   is centred over the content column so the scrollbar stays reachable.
+   `--composer-height` is published by App.tsx from the composer's real box. */
+.jump-to-bottom {
+	position: absolute;
+	left: 50%;
+	bottom: calc(var(--composer-height, 120px) + 10px);
+	transform: translateX(-50%);
+	z-index: 5;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 13px;
+	border-radius: 999px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-elevated);
+	color: var(--text-muted);
+	font-size: 12px;
+	box-shadow: 0 6px 18px var(--shadow);
+	animation: jump-to-bottom-in 0.16s ease-out;
+}
+
+.jump-to-bottom:hover {
+	color: var(--text);
+	border-color: var(--accent-border);
+}
+
+.jump-to-bottom:active {
+	transform: translateX(-50%) translateY(1px);
+}
+
+@keyframes jump-to-bottom-in {
+	from {
+		opacity: 0;
+		transform: translateX(-50%) translateY(4px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateX(-50%) translateY(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.jump-to-bottom {
+		animation: none;
+	}
+}
+
+/* The composer card: the context row and the input share one sunken panel, so
+   the project, the branch and the new-chat shortcut belong to the composer while
+   the white box keeps its single clean line. Outer radius = inner (14px) +
+   padding (6px) so the nested corners curve concentrically. */
+.composer-card {
+	container-type: inline-size;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 6px;
+	border-radius: 20px;
+	background: var(--bg-sunken);
+}
+
+.composer-strip {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-height: 26px;
+	padding: 0 3px;
+}
+
+/* The branch chip on this row wears the same button as the project beside it,
+   so the two dropdowns cannot drift apart. Only the popover still turns: it
+   opens away from the input the composer sits on. */
+.composer-strip .git-branch-wrap {
+	display: flex;
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.composer-strip .git-branch-menu {
+	top: auto;
+	bottom: calc(100% + 6px);
+	left: 0;
+	right: auto;
+}
+
+.strip-wrap {
+	position: relative;
+	flex: none;
+	max-width: 25%;
+	display: flex;
+	min-width: 0;
+}
+
+.strip-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	max-width: 260px;
+	padding: 3px 8px;
+	border: none;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--text-muted);
+	font-family: inherit;
+	font-size: var(--font-ui);
+	line-height: 1.4;
+	cursor: pointer;
+}
+
+.strip-button:hover,
+.strip-button[data-open="true"] {
+	background: var(--hover-strong);
+	color: var(--text);
+}
+
+.strip-button svg {
+	flex: none;
+	opacity: 0.8;
+}
+
+.strip-name {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.strip-action {
+	flex: none;
+	padding: 3px 5px;
+}
+
+/* A popover, not a dialog: switching project is one click away from the input
+   the prompt is about to land in. It opens upward — the composer sits on the
+   window's bottom edge, so downward would land on the input box. */
+.strip-menu {
+	position: absolute;
+	bottom: calc(100% + 6px);
+	left: 0;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	min-width: 220px;
+	max-width: 320px;
+	padding: 5px;
+	border: 1px solid var(--border-strong);
+	border-radius: 14px;
+	background: var(--bg-elevated);
+	box-shadow: 0 10px 26px var(--shadow-strong);
+}
+
+.strip-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 10px;
+	border: none;
+	border-radius: 9px;
+	background: transparent;
+	color: var(--text-muted);
+	font-family: inherit;
+	font-size: var(--font-ui);
+	text-align: left;
+	cursor: pointer;
+}
+
+.strip-menu-item:hover {
+	background: var(--hover-strong);
+	color: var(--text);
+}
+
+.strip-menu-item[data-current="true"] {
+	color: var(--text);
+}
+
+.strip-menu-name {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.composer-box {
+	position: relative;
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	background: var(--bg-elevated);
+	box-shadow: 0 1px 3px var(--sheen);
+	padding: 10px 12px;
+	transition:
+		border-color 0.15s ease,
+		box-shadow 0.15s ease;
+}
+
+.composer-box:focus-within {
+	border-color: var(--accent-border-strong);
+}
+
+.composer-box textarea {
+	width: 100%;
+	min-height: 46px;
+	max-height: 260px;
+	resize: none;
+	border: none;
+	outline: none;
+	background: transparent;
+	font-size: var(--font-body);
+	line-height: 1.6;
+}
+
+.composer-box textarea::placeholder {
+	color: var(--text-faint);
+}
+
+.composer-box[data-dragging="true"] {
+	border-color: var(--accent);
+}
+
+/* Covers the box while a file hovers the window: the drop target is the whole
+   app, so the hint has to say where the images will land. */
+.composer-drop-hint {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	border-radius: 14px;
+	border: 1px dashed var(--accent);
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: var(--font-ui);
+	font-weight: 500;
+	pointer-events: none;
+	z-index: 2;
+}
+
+/* Everything the draft carries, images and files alike, as one row of one chip
+   shape. They used to be 56px tiles and text pills in two separate rows, so a
+   draft with both read as two features stacked on each other; the only visible
+   difference now is the leading box — a picture for an image, a glyph for a
+   file — which is exactly the difference worth showing. */
+.composer-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 9px;
+}
+
+.composer-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 220px;
+	height: 32px;
+	padding: 0 4px 0 3px;
+	border-radius: 8px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-sunken);
+	color: var(--text-muted);
+	font-size: 12px;
+	line-height: 1.5;
+}
+
+/* A fixed box on the left so a thumbnail and a glyph sit on the same grid and
+   every chip is the same height. */
+.composer-chip-lead {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 26px;
+	height: 26px;
+	overflow: hidden;
+	border-radius: 5px;
+	color: var(--text-faint);
+}
+
+.composer-chip-lead img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+/* The zoom button fills the lead box instead of keeping the picture's own size,
+   so a tall screenshot and a wide one occupy the same square. */
+.composer-chip-lead .zoomable-image {
+	width: 100%;
+	height: 100%;
+	border-radius: 0;
+}
+
+/* A long name ellipses instead of widening the chip, which would push the
+   remove button out of reach on a deeply nested file. Both kinds of chip name a
+   file, so both take the mono face rather than only the ones without a picture. */
+.composer-chip-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--mono);
+}
+
+.composer-chip-remove {
+	position: relative;
+	/* Above the zoom button that fills the lead box, so a click removes instead of
+	   enlarging the picture. */
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	/* A button's default `1px 6px` padding is wider than the cross, and grid
+	   centring then clamps the glyph to one side instead of centring it. */
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--text-faint);
+	font-size: 11px;
+	line-height: 1;
+}
+
+.composer-chip:hover .composer-chip-remove,
+.composer-chip:focus-within .composer-chip-remove {
+	color: var(--text-muted);
+}
+
+.composer-chip-remove:hover {
+	color: var(--danger-text);
+	background: var(--bg-elevated);
+}
+
+.attach-button {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--border);
+	background: var(--bg-elevated);
+	color: var(--text-muted);
+}
+
+.attach-button:hover {
+	color: var(--text);
+	border-color: var(--border-strong);
+}
+
+.composer-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.composer-submit {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-left: auto;
+	min-width: 0;
+}
+
+.composer-submit .send-button {
+	flex: none;
+	margin-left: 6px;
+}
+
+/* Stop needs its own sweep angle so the ring can roll without rotating its box:
+   a rotated rounded square visibly tilts at the corners, while a conic gradient
+   that only changes its start angle keeps the outline in place. */
+@property --stop-sweep {
+	syntax: "<angle>";
+	inherits: false;
+	initial-value: 0deg;
+}
+
+/* Icon-only stop: a word switched width between locales and ate the row, while
+   the square glyph reads the same in any language. Round and smaller than the
+   28px rail it sits on, so it reads as "halt this" next to the larger send. The
+   ring rolling around it says the turn it would end is still running. */
+.stop-button {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--danger-border);
+	background: var(--bg-elevated);
+	color: var(--danger-text);
+}
+
+.stop-button svg {
+	display: block;
+}
+
+.stop-button:hover {
+	background: var(--danger-soft);
+	color: var(--danger);
+	border-color: var(--danger-border-strong);
+}
+
+/* The sweep is masked into a 2px band so it follows the button's circular border
+   instead of painting a ring or a disc over the glyph. */
+.stop-button::before {
+	content: "";
+	position: absolute;
+	inset: -2px;
+	padding: 2px;
+	border-radius: 50%;
+	background: conic-gradient(from var(--stop-sweep), var(--danger) 0deg 100deg, transparent 180deg 360deg);
+	mask:
+		linear-gradient(black 0 0) content-box,
+		linear-gradient(black 0 0);
+	mask-composite: exclude;
+	animation: stop-sweep-roll 1.3s linear infinite;
+	pointer-events: none;
+}
+
+@keyframes stop-sweep-roll {
+	to {
+		--stop-sweep: 360deg;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.stop-button::before {
+		animation: none;
+	}
+}
+
+/* Limit continuous WebKitGTK animations to the visible session spinner. */
+.app[data-tauri] :is(.dot[data-pulse="true"], .icon-button[data-busy="true"] svg),
+.app[data-tauri] .stop-button::before {
+	animation: none;
+}
+
+/* Send sits on the same 28px rail as the attach and stop buttons. */
+.composer-row .text-button {
+	flex: none;
+	white-space: nowrap;
+	display: inline-flex;
+	align-items: center;
+	height: 28px;
+	padding: 0 12px;
+	font-size: 12px;
+}
+
+.send-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 28px;
+	padding: 0 9px 0 12px;
+	border-radius: 999px;
+	background: var(--gradient-accent);
+	color: var(--on-accent);
+	font-weight: 500;
+	font-size: var(--font-ui);
+}
+
+.send-button:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+
+.send-button:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.hint {
+	font-size: 10.5px;
+	color: var(--text-faint);
+	font-family: var(--mono);
+}
+
+/* A failed turn's automatic continuation is visible before it happens: the
+   strip names the wait and keeps the one action that stops it reachable, so an
+   automatic turn never appears in the transcript as if the user typed it. */
+.auto-continue-strip {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 3px 3px 3px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--warning-border);
+	background: var(--bg-elevated);
+	color: var(--warning);
+	font-size: 11px;
+}
+
+.auto-continue-strip span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.auto-continue-strip .text-button {
+	flex: none;
+	margin-left: auto;
+}
+
+.queue-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+/* A queued prompt is a chip the user can still act on: the text takes the
+   shrinking role, the two actions keep their size in one tight group. */
+.queue-badge {
+	display: inline-flex;
+	align-items: center;
+	/* One gap, between the text and the action group; the two buttons are spaced
+	   by their own group instead, so the pair reads as one control. */
+	gap: 4px;
+	font-size: 10.5px;
+	font-family: var(--mono);
+	padding: 2px 3px 2px 8px;
+	border-radius: 999px;
+	border: 1px dashed var(--border-strong);
+	/* Opaque per badge: the composer column paints nothing, so the chip has to
+	   carry its own surface to stay legible over the transcript. */
+	background: var(--bg-elevated);
+	color: var(--text-muted);
+	max-width: 320px;
+	overflow: hidden;
+}
+
+.queue-badge-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.queue-badge-kind {
+	color: var(--text-faint);
+}
+
+/* The pair hugs the chip's right edge: the two buttons sit a pixel apart and a
+   short hairline sets them off from the text, so they read as one small control
+   instead of two chips spaced by the badge's own gap. The rule is drawn inside
+   the group rather than as a border so it stays 10px tall: a full-height border
+   closed against the chip's dashed outline and read as a box, not a divider. */
+.queue-badge-actions {
+	position: relative;
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 1px;
+	padding-left: 6px;
+}
+
+.queue-badge-actions::before {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 50%;
+	width: 1px;
+	height: 10px;
+	transform: translateY(-50%);
+	background: var(--border);
+}
+
+.queue-action {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 16px;
+	height: 16px;
+	padding: 0;
+	border: none;
+	/* Rounded square rather than a circle: at this size circles left the two
+	   glyphs looking like separate controls. */
+	border-radius: 5px;
+	background: none;
+	color: var(--text-muted);
+	line-height: 1;
+	cursor: pointer;
+	transition:
+		background-color 0.12s ease,
+		color 0.12s ease;
+}
+
+.queue-action:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.queue-remove:hover {
+	color: var(--danger);
+}
+
+/* ---------- image lightbox ---------- */
+
+/* Thumbnails are buttons so a click (or Enter) enlarges them; the reset keeps
+   them looking like the picture they wrap instead of like a control. */
+.zoomable-image {
+	display: block;
+	padding: 0;
+	border: none;
+	border-radius: 8px;
+	background: none;
+	line-height: 0;
+	cursor: zoom-in;
+}
+
+.zoomable-image img {
+	display: block;
+}
+
+.image-lightbox {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	padding: 32px;
+	background: var(--lightbox-scrim);
+	/* Above the dialogs (60): the enlarged picture is the topmost surface. */
+	z-index: 80;
+	cursor: zoom-out;
+}
+
+/* Bounded by the viewport in both directions and never upscaled: a small
+   screenshot stays legible, a large one is scaled down to fit. */
+.image-lightbox img {
+	max-width: 100%;
+	max-height: 100%;
+	border-radius: 8px;
+	box-shadow: 0 24px 60px var(--shadow-strong);
+}
+
+.image-lightbox-close {
+	position: absolute;
+	top: 16px;
+	right: 16px;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-elevated);
+	color: var(--text-muted);
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.image-lightbox-close:hover {
+	color: var(--text);
+}
+
+/* ---------- dialog ---------- */
+
+.dialog-backdrop {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	background: var(--scrim);
+	backdrop-filter: blur(2px);
+	z-index: 60;
+}
+
+.dialog {
+	width: min(480px, 90vw);
+	border-radius: 16px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-elevated);
+	box-shadow: 0 24px 60px var(--shadow-strong);
+	overflow: hidden;
+}
+
+.dialog-header {
+	padding: 14px 16px 6px;
+	font-weight: 500;
+	font-size: var(--font-body);
+}
+
+.dialog-body {
+	padding: 0 16px 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	color: var(--text-muted);
+	font-size: var(--font-ui);
+}
+
+.dialog-body textarea,
+.dialog-body input {
+	width: 100%;
+	padding: 8px 11px;
+	border-radius: 10px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-sunken);
+	outline: none;
+	font-size: var(--font-body);
+}
+
+.dialog-body textarea:focus,
+.dialog-body input:focus {
+	border-color: var(--accent-border-strong);
+}
+
+.dialog-options {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	max-height: 320px;
+	overflow-y: auto;
+}
+
+.dialog-option {
+	text-align: left;
+	padding: 7px 11px;
+	border-radius: 10px;
+	border: 1px solid var(--border);
+	background: var(--bg-sunken);
+	font-size: var(--font-ui);
+}
+
+.dialog-option:hover {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.dialog-footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 10px 16px;
+	border-top: 1px solid var(--border);
+	background: var(--bg-sunken);
+}
+
+/* ---------- session history tree ---------- */
+
+/* The outline is the card behind the header's history button (see `.header-card`).
+   It claims the card's widest width because a row carries a marker, a preview, a
+   step count, a time and an action on one line, and a wrapped preview would hide
+   the shape of the outline. */
+
+/* The counts are the outline's own head; the card supplies the padding, so the
+   head draws no separator of its own. */
+.history-head {
+	flex: none;
+	padding: 0;
+}
+
+.history-summary {
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--text-muted);
+}
+
+/* A long session has more rows than the card can show, so the outline keeps its
+   own bounded viewport: the card opens on the figures above it and the section
+   starts at the live end instead of dragging the whole card down. The wheel
+   chains to the card's scroll once these rows end.
+   The card's body already pads the head and the rows, so the list adds nothing of
+   its own: a second inset made every row narrower than the context card's blocks
+   beside it, and the row's own padding is what keeps the hover off its text. */
+.history-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: 320px;
+	overflow-y: auto;
+	padding: 0;
+	font-size: var(--font-ui);
+}
+
+.history-entry {
+	position: relative;
+}
+
+/* Each row carries its own segment of the trunk, so the line is continuous
+   from the first entry to the last without a background on the list. */
+.history-row {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 30px;
+	/* The card supplies the outer inset; this is only the hover's own breathing
+	   room, the same 6px the context card's rows keep beside their figures. */
+	padding: 4px 6px;
+	border-radius: 7px;
+	color: var(--text);
+}
+
+.history-row::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: calc(15px + var(--lane, 0) * 16px);
+	width: 1px;
+	background: var(--border);
+}
+
+/* A lane is one contiguous run of rows, so the rail starts at the first node of
+   the run and ends at the last instead of running on into the next branch. */
+.history-row[data-lane-top="false"]::before {
+	top: 50%;
+}
+
+.history-row[data-lane-bottom="false"]::before {
+	bottom: 50%;
+}
+
+/* An unfolded turn keeps its rail down to the step list, which continues it. */
+.history-row[data-steps-open="true"]::before {
+	bottom: 0;
+}
+
+/* The node sits on the rail; its colour is the kind, and the active branch is
+   drawn in accent so the path pi is standing on is one line to follow. */
+.history-node {
+	position: absolute;
+	top: 50%;
+	left: calc(11px + var(--lane, 0) * 16px);
+	width: 9px;
+	height: 9px;
+	margin-top: -4.5px;
+	border-radius: 50%;
+	background: var(--text-faint);
+}
+
+.history-row[data-active="true"]::before {
+	background: var(--accent-border);
+}
+
+.history-row[data-kind="user"] .history-node {
+	background: var(--accent);
+}
+
+.history-row[data-kind="assistant"] .history-node {
+	background: var(--success);
+}
+
+.history-row[data-kind="compaction"] .history-node {
+	background: var(--thinking);
+}
+
+.history-row[data-kind="branch"] .history-node {
+	background: var(--warning);
+}
+
+.history-row[data-kind="custom"] .history-node {
+	background: var(--tool);
+}
+
+.history-row:not([data-active="true"]) .history-node {
+	opacity: 0.45;
+}
+
+.history-row[data-current="true"] .history-node {
+	box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.history-row:hover {
+	background: var(--hover);
+}
+
+.history-row[data-current="true"] {
+	background: var(--accent-soft-weak);
+}
+
+/* A row the transcript can scroll to is a target, not just a label. */
+.history-row[data-jumpable="true"] {
+	cursor: pointer;
+}
+
+/* The preview is what the pointer lands on, so the hover the cursor promises has
+   to show up there rather than on the row's padding. */
+.history-row[data-jumpable="true"]:hover {
+	background: var(--hover);
+}
+
+.history-row[data-jumpable="true"]:hover .history-text {
+	color: var(--text);
+}
+
+/* A question starts a turn, so it carries the weight and the breathing room. */
+.history-row[data-kind="user"] {
+	margin-top: 4px;
+}
+
+.history-list > .history-entry:first-child .history-row {
+	margin-top: 0;
+}
+
+.history-row[data-kind="user"] .history-text {
+	font-weight: 500;
+}
+
+.history-kind {
+	flex: none;
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+.history-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--text);
+}
+
+/* Off the active path the conversation is history, not the current state. */
+.history-row:not([data-active="true"]) .history-text,
+.history-row[data-kind="assistant"] .history-text {
+	color: var(--text-muted);
+}
+
+.history-label {
+	flex: none;
+	padding: 0 6px;
+	border: 1px solid var(--warning-border);
+	border-radius: 99px;
+	font-size: 10.5px;
+	color: var(--warning);
+}
+
+.history-branch {
+	flex: none;
+	padding: 0 6px;
+	border: 1px solid var(--warning-border);
+	border-radius: 99px;
+	font-size: 10px;
+	color: var(--warning);
+}
+
+.history-steps-trigger {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 7px;
+	border: 1px solid var(--border);
+	border-radius: 99px;
+	background: transparent;
+	font: inherit;
+	font-size: 10.5px;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.history-steps-trigger:hover {
+	border-color: var(--border-strong);
+	color: var(--text);
+}
+
+.history-steps-trigger[aria-expanded="true"] {
+	border-color: var(--accent-border);
+	color: var(--accent);
+}
+
+.history-time {
+	flex: none;
+	font-size: 10.5px;
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.history-current {
+	flex: none;
+	padding: 0 6px;
+	border-radius: 99px;
+	background: var(--accent-soft);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	color: var(--accent);
+}
+
+/* The fork is a glyph, not a word: a row already carries a time and a step count,
+   and a third small button with text turned the outline into a wall of them. It
+   sits before the time, so the timestamp stays the row's right edge and no empty
+   column is reserved on rows that cannot fork. */
+.history-fork {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: none;
+	color: var(--text-faint);
+	opacity: 0;
+	cursor: pointer;
+	transition:
+		opacity 0.12s ease,
+		color 0.12s ease,
+		border-color 0.12s ease;
+}
+
+.history-row:hover .history-fork,
+.history-row:focus-within .history-fork {
+	opacity: 1;
+}
+
+.history-fork:hover {
+	border-color: var(--border-strong);
+	color: var(--text);
+}
+
+/* A turn's calls hang under it on a fainter rail, aligned with the node they
+   belong to, so unfolding one does not move the conversation. */
+.history-step-list {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding-bottom: 4px;
+}
+
+.history-step-list::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: calc(15px + var(--lane, 0) * 16px);
+	width: 1px;
+	background: var(--border);
+}
+
+.history-step {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 2px 8px;
+	border-radius: 5px;
+	font-size: 11.5px;
+	color: var(--text-muted);
+}
+
+.history-step:hover {
+	background: var(--hover);
+}
+
+.history-step-name {
+	flex: none;
+	min-width: 54px;
+	font-family: var(--mono);
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+
+.history-step-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-family: var(--mono);
+	font-size: 11px;
+}
+
+.history-step-more {
+	padding: 2px 8px;
+	font-size: 11px;
+	color: var(--text-faint);
+}
+
+.history-empty {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 22px 16px;
+	text-align: center;
+	color: var(--text-muted);
+}
+
+.history-empty[data-tone="error"] {
+	color: var(--danger-text);
+}
+
+.history-detail {
+	font-size: 11.5px;
+	color: var(--text-muted);
+	word-break: break-word;
+}
+
+/* ---------- model usage ---------- */
+
+/* The report fills the card behind the context button (see `.header-card`). Its
+   pane scrolls as a whole, so a long model list cannot push the card past the
+   window. */
+
+.usage-content {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	/* One column grid and one body size for every block in the card. The kind table,
+	   the model list and each model's split read these same widths, so a figure sits
+	   under the same edge wherever it appears, and phones keep the same columns. */
+	--usage-col-tokens: 88px;
+	--usage-col-cost: 88px;
+	font-size: 11px;
+}
+
+/* The session's three totals, once: the cost leads because it is the number
+   the card is opened for; the tokens and replies trail it. The old report
+   printed these figures in two section heads and again in a table total row. */
+.usage-headline {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	padding-bottom: 6px;
+	border-bottom: 1px solid var(--border);
+}
+
+.usage-headline-cost {
+	flex: none;
+	font-variant-numeric: tabular-nums;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.usage-headline-meta {
+	flex: none;
+	font-variant-numeric: tabular-nums;
+	font-size: 11px;
+	text-align: right;
+	white-space: nowrap;
+	color: var(--text-muted);
+}
+
+/* A single-model session names its model on the cost's line, so the model is
+   stated once and no row repeats it; a long name gives way before the figures. */
+.usage-single {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-muted);
+}
+
+/* One labelled bar for the token mix: a single stacked whole, not four meters to
+   compare. The cost distribution is read from the kind table's cost column, so a
+   second bar over the same kinds would only repeat it. */
+.usage-kinds {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.usage-bar {
+	display: flex;
+	height: 8px;
+	border-radius: 4px;
+	overflow: hidden;
+	background: var(--border);
+}
+
+.usage-bar > span {
+	min-width: 2px;
+	background: var(--text-faint);
+}
+
+.usage-bar > span + span {
+	margin-left: 1px;
+}
+
+/* One table for both halves of the bill: each kind's tokens and cost share a
+   line, so the two legends the report used to stack are a single read. */
+.usage-kind-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--usage-col-tokens) var(--usage-col-cost);
+	align-items: center;
+	gap: 2px 10px;
+}
+
+/* A provider that reports no per-kind cost drops the column instead of
+   filling it with dashes; the meta line says why. */
+.usage-kind-grid[data-cost="false"] {
+	grid-template-columns: minmax(0, 1fr) var(--usage-col-tokens);
+}
+
+.usage-kind-head {
+	font-size: 10px;
+	letter-spacing: 0.4px;
+	text-align: right;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+.usage-kind-name {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	color: var(--text-muted);
+}
+
+.usage-kind-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.usage-swatch {
+	width: 8px;
+	height: 8px;
+	flex: none;
+	border-radius: 2px;
+	background: var(--text-faint);
+}
+
+.usage-kind-amount {
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	white-space: nowrap;
+	color: var(--text);
+}
+
+/* The trailing share, in kind cells and model rows alike. */
+.usage-share {
+	margin-left: 6px;
+	color: var(--text-faint);
+}
+
+/* The kind hues are categorical, not severity: a mix bar is a ratio, so none of
+   its segments may read as a warning. */
+.usage-bar > span[data-kind="input"],
+.usage-swatch[data-kind="input"] {
+	background: var(--usage-input);
+}
+
+.usage-bar > span[data-kind="output"],
+.usage-swatch[data-kind="output"] {
+	background: var(--usage-output);
+}
+
+.usage-bar > span[data-kind="cacheRead"],
+.usage-swatch[data-kind="cacheRead"] {
+	background: var(--usage-cache-read);
+}
+
+.usage-bar > span[data-kind="cacheWrite"],
+.usage-swatch[data-kind="cacheWrite"] {
+	background: var(--usage-cache-write);
+}
+
+.usage-meta {
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 10px;
+	line-height: 1.4;
+	color: var(--text-faint);
+}
+
+.usage-meta > span {
+	white-space: nowrap;
+}
+
+/* The dot trails the figure it follows, so a wrapped line never opens with a
+   lone separator stranded away from its text. */
+.usage-meta > span:not(:last-child)::after {
+	content: "·";
+	margin: 0 6px;
+	color: var(--border-strong);
+}
+
+.usage-list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.usage-model-block {
+	display: flex;
+	flex-direction: column;
+}
+
+/* Model, tokens, cost: each share rides inside its amount cell, so the list
+   keeps three columns in the card's width and the figures still line up down
+   the rows; only the model name gives way. */
+.usage-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) var(--usage-col-tokens) var(--usage-col-cost);
+	align-items: baseline;
+	gap: 8px;
+	padding: 4px 6px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	font: inherit;
+	font-size: 11px;
+	text-align: left;
+	color: var(--text);
+}
+
+button.usage-row {
+	cursor: pointer;
+}
+
+button.usage-row:hover {
+	background: var(--hover);
+}
+
+/* The header is a rule, not a row: it labels the list without competing with
+   the figures below it. There is no total row — the headline already carries
+   the totals, and a 100% share beside them said nothing. */
+.usage-row[data-head="true"] {
+	padding-bottom: 2px;
+	border-bottom: 1px solid var(--border);
+	border-radius: 0;
+	font-size: 10px;
+	letter-spacing: 0.4px;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+.usage-row[data-head="true"] .usage-model {
+	padding-left: 15px;
+}
+
+.usage-row[data-head="true"] .usage-tokens,
+.usage-row[data-head="true"] .usage-cost {
+	font-size: 10px;
+}
+
+/* Usage that belongs to no single answer (summaries, tool-reported calls) is
+   still listed, but as a note rather than one more model. */
+.usage-row[data-tools="true"] {
+	color: var(--text-muted);
+}
+
+.usage-model {
+	display: flex;
+	align-items: baseline;
+	gap: 5px;
+	min-width: 0;
+}
+
+/* The chevron is the row's affordance: it turns down when the model's own split
+   is open and points right while the row is just a line in the table. */
+.usage-model svg {
+	flex: none;
+	transform: translateY(1px);
+	color: var(--text-faint);
+	transition: transform 0.12s ease;
+}
+
+.usage-row[aria-expanded="true"] .usage-model svg {
+	transform: translateY(1px) rotate(90deg);
+}
+
+.usage-model-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.usage-tokens,
+.usage-cost {
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	white-space: nowrap;
+}
+
+.usage-cost {
+	color: var(--text-muted);
+}
+
+/* A model's own split, indented behind a rule so it reads as part of the row
+   above rather than as another model. Its kind columns narrow to fit the
+   indent; the session's bars above stay in view as the reference. */
+.usage-detail {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	/* Only the left edge is indented, by the rule; the right edge keeps the list's
+	   6px inset so the split's figures sit under the list's figures. */
+	margin: 0 0 4px;
+	padding: 6px 6px 8px 14px;
+	border-left: 2px solid var(--border);
+	color: var(--text-muted);
+}
+
+.usage-empty {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 18px 12px;
+	text-align: center;
+	font-size: 11px;
+	color: var(--text-muted);
+}
+
+.usage-empty[data-tone="error"] {
+	color: var(--danger-text);
+}
+
+.usage-error-detail {
+	font-size: 10px;
+	color: var(--text-muted);
+	word-break: break-word;
+}
+
+/* ---------- model / thinking picker ---------- */
+
+.session-config-control {
+	position: relative;
+	display: inline-flex;
+	min-width: 0;
+}
+
+.session-config-control[data-kind="thinking"] {
+	flex: none;
+}
+
+.session-config-control > button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 28px;
+	max-width: 240px;
+	min-width: 0;
+	padding: 0 7px;
+	border-radius: 999px;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+}
+
+.session-config-control > button span {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.session-config-control > button svg {
+	flex: none;
+	opacity: 0.8;
+}
+
+.session-config-control .status-model {
+	color: var(--text);
+	font-weight: 500;
+}
+
+.session-config-control > button:hover {
+	color: var(--text);
+	background: var(--hover);
+}
+
+.session-config-control > button[data-open="true"] {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.status-metrics {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	margin-left: auto;
+	padding: 0 8px;
+	font-family: var(--mono);
+	font-size: var(--font-caption);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	color: var(--text-muted);
+}
+
+.status-metrics > span + span::before {
+	content: "·";
+	margin: 0 6px;
+	color: var(--text-faint);
+}
+
+/* The center column can be narrow even on a wide screen with both rails open.
+   Anchor wide menus to the row in that case and keep the two live readings. */
+@container (max-width: 520px) {
+	.session-config-control {
+		position: static;
+	}
+
+	.status-metrics > :is([data-metric="run"], [data-metric="cache"]),
+	.status-metrics > [data-metric="ttft"]::before {
+		display: none;
+	}
+
+	.composer-strip .strip-button {
+		padding-inline: 5px;
+		gap: 3px;
+	}
+}
+
+@container (max-width: 390px) {
+	.composer-strip .strip-button > span + svg {
+		display: none;
+	}
+
+	.composer-row[data-busy="true"] {
+		flex-wrap: wrap;
+	}
+
+	.composer-row[data-busy="true"] .composer-submit {
+		flex-basis: 100%;
+		justify-content: flex-end;
+	}
+
+	.session-config-control > button {
+		padding-inline: 4px;
+		gap: 2px;
+	}
+
+	.status-metrics {
+		padding-inline: 3px;
+	}
+}
+
+@container (max-width: 320px) {
+	.composer-strip .git-branch-wrap {
+		flex: none;
+	}
+
+	.composer-strip :is(.strip-name, .git-branch-name) {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		clip-path: inset(50%);
+	}
+
+	.composer-submit .send-button svg {
+		display: none;
+	}
+
+	.composer-submit .send-button {
+		margin-left: 2px;
+		padding-inline: 9px;
+	}
+
+	.status-metrics > span + span::before {
+		margin-inline: 3px;
+	}
+}
+
+.session-config-popover {
+	position: absolute;
+	bottom: calc(100% + 8px);
+	right: 0;
+	max-width: calc(100cqi - 26px);
+	max-height: min(52vh, 380px, max(150px, 100cqh - 74px));
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 280px;
+	padding: 8px;
+	border-radius: 14px;
+	border: 1px solid var(--border-strong);
+	background: var(--popover);
+	box-shadow: 0 14px 38px var(--shadow-strong);
+	backdrop-filter: blur(8px);
+	animation: menu-in 0.1s ease-out;
+}
+
+.session-config-popover[data-kind="thinking"] {
+	width: 200px;
+}
+
+.session-config-popover input {
+	min-width: 0;
+	padding: 6px 10px;
+	border-radius: 9px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-sunken);
+	outline: none;
+	font-family: inherit;
+	font-size: 12px;
+	color: var(--text);
+}
+
+.session-config-popover input:focus {
+	border-color: var(--accent-border-strong);
+}
+
+.picker-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-height: min(42vh, 300px);
+	overflow-y: auto;
+	margin: 0 -4px;
+	padding: 2px 4px;
+}
+
+.picker-group + .picker-group {
+	margin-top: 6px;
+}
+
+.picker-group-label {
+	padding: 4px 8px 2px;
+	font-family: var(--mono);
+	font-size: 10px;
+	letter-spacing: 0.8px;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+.picker-option {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 7px 9px;
+	border-radius: 7px;
+	border: 1px solid transparent;
+	text-align: left;
+}
+
+.picker-option:hover,
+.picker-option[data-active="true"] {
+	background: var(--accent-soft);
+	border-color: var(--accent-border);
+}
+
+.picker-option-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-ui);
+	color: var(--text);
+}
+
+.picker-option[data-current="true"] .picker-option-label {
+	color: var(--accent);
+}
+
+.picker-option-meta {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 10px;
+	color: var(--text-faint);
+}
+
+.picker-empty {
+	padding: 14px;
+	text-align: center;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+
+.picker-hint {
+	padding: 0 2px 2px;
+	font-family: var(--mono);
+	font-size: 10px;
+	color: var(--text-faint);
+}
+
+.dialog-footer .primary {
+	padding: 5px 14px;
+	border-radius: 8px;
+	background: var(--accent);
+	color: var(--on-accent);
+	font-weight: 500;
+	font-size: 12px;
+}
+
+/* A switch, not a checkbox: the rows it sits in are lists of live state (MCP
+   servers, remote access) and the setting has to read at a glance. */
+.switch {
+	position: relative;
+	flex: none;
+	width: 30px;
+	height: 17px;
+	padding: 0;
+	border-radius: 999px;
+	background-color: var(--border-strong);
+	transition: background 0.12s ease;
+}
+
+.switch::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 13px;
+	height: 13px;
+	border-radius: 50%;
+	background: var(--bg-elevated);
+	transition: transform 0.12s ease;
+}
+
+.switch[aria-checked="true"] {
+	background: var(--accent);
+}
+
+.switch[aria-checked="true"]::after {
+	transform: translateX(13px);
+}
+
+.switch:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+/* ---------- MCP servers ---------- */
+
+.mcp-dialog {
+	width: min(620px, 92vw);
+}
+
+/* The form can be taller than a laptop viewport; its header and footer stay put
+   while the fields scroll between them. */
+.mcp-dialog .dialog-body {
+	max-height: min(66vh, 560px);
+	overflow-y: auto;
+}
+
+.mcp-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-height: 0;
+	max-height: min(46vh, 380px);
+	overflow-y: auto;
+}
+
+.mcp-server {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 7px 7px 7px 10px;
+	border-radius: 8px;
+	background: var(--hover-subtle);
+}
+
+.mcp-server[data-enabled="false"] .mcp-server-name,
+.mcp-server[data-enabled="false"] .mcp-server-detail {
+	color: var(--text-faint);
+}
+
+/* A server pi could not reach keeps its row — fixing or switching it off must stay
+   one click away — but the muted name and the dashed chip say it cannot serve tool
+   calls. The reason lives in the row's tooltip rather than in a startup toast. */
+.mcp-server[data-unavailable="true"] .mcp-server-name,
+.mcp-server[data-unavailable="true"] .mcp-server-detail {
+	color: var(--text-faint);
+}
+
+.mcp-server-kind[data-unavailable="true"] {
+	border-style: dashed;
+	color: var(--text-faint);
+}
+
+.mcp-server-main {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	flex: 1;
+	min-width: 0;
+}
+
+.mcp-server-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12.5px;
+	color: var(--text);
+}
+
+.mcp-server-detail {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--mono);
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+
+.mcp-server-kind {
+	flex: none;
+	padding: 1px 4px;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	font-family: var(--mono);
+	font-size: 9.5px;
+	letter-spacing: 0.4px;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+.mcp-server-kind[data-exposure="direct"] {
+	color: var(--accent);
+	border-color: var(--accent-border);
+}
+
+.mcp-server-kind[data-exposure="hidden"] {
+	opacity: 0.6;
+}
+
+.mcp-server-actions {
+	display: flex;
+	align-items: center;
+	gap: 1px;
+	flex: none;
+}
+
+.mcp-action {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--text-muted);
+}
+
+.mcp-action:hover:not(:disabled) {
+	color: var(--text);
+	background: var(--hover);
+}
+
+.mcp-action[data-variant="danger"] {
+	color: var(--danger);
+}
+
+.mcp-action[data-variant="danger"]:hover:not(:disabled) {
+	background: var(--danger-soft);
+}
+
+.mcp-action:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.mcp-empty {
+	padding: 18px 8px;
+	text-align: center;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+
+.mcp-form {
+	gap: 9px;
+}
+
+.mcp-field {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.mcp-field > span {
+	font-size: 11.5px;
+	color: var(--text-muted);
+}
+
+.mcp-field > .mcp-hint {
+	font-size: 10.5px;
+	line-height: 1.45;
+	color: var(--text-faint);
+}
+
+/* Four short modes fit one row; a 2x2 block would make the form taller for no
+   gain and read like two separate choices. */
+.mcp-exposure {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 4px;
+	padding: 3px;
+	border-radius: 8px;
+	background: var(--hover-subtle);
+}
+
+.mcp-exposure button {
+	padding: 5px 6px;
+	border-radius: 6px;
+	font-size: 11.5px;
+	color: var(--text-faint);
+	white-space: nowrap;
+	transition:
+		color 0.12s ease,
+		background 0.12s ease;
+}
+
+.mcp-exposure button:hover {
+	color: var(--text);
+}
+
+.mcp-exposure button[data-active="true"] {
+	color: var(--text);
+	background: var(--bg-elevated);
+	box-shadow: 0 1px 2px var(--shadow);
+}
+
+.mcp-hint {
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+
+.mcp-field input,
+.mcp-field textarea {
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+.mcp-field textarea {
+	resize: vertical;
+	min-height: 58px;
+}
+
+.mcp-note {
+	font-size: 11px;
+	color: var(--text-faint);
+}
+
+.mcp-dialog .dialog-footer .primary {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+
+/* ---------- model providers ---------- */
+
+/* The provider form is the tallest settings screen: an endpoint, a key and one
+   block per model. It scrolls its body between the header and the footer like
+   the MCP form, and keeps the rows narrow enough to read on a phone. */
+.provider-dialog {
+	display: flex;
+	flex-direction: column;
+	width: min(680px, 94vw);
+	max-height: min(86vh, 760px);
+}
+
+.provider-dialog .dialog-body {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+/* Custom endpoints (models.json) and built-in providers (pi auth) are two
+   different configurations; the tab strip separates them above the shared
+   default-model card and stretches both choices across the narrow dialog. */
+.provider-tabs {
+	flex: none;
+	margin: 0 16px 8px;
+}
+
+.provider-tabs .panel-tab {
+	flex: 1;
+	padding: 5px 10px;
+	font-size: 11.5px;
+	text-align: center;
+}
+
+/* The default model is stated once, above the endpoints: it lives in pi's
+   settings.json rather than in any one provider, and it may name a built-in
+   provider the list below does not describe at all. */
+.provider-default {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	flex: none;
+	gap: 10px;
+	padding: 9px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg-sunken);
+}
+
+.provider-default[data-set="true"] {
+	border-color: var(--accent-border);
+	background: var(--accent-soft-weak);
+}
+
+.provider-default-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 26px;
+	height: 26px;
+	border-radius: 7px;
+	color: var(--text-faint);
+	background: var(--hover-subtle);
+}
+
+.provider-default[data-set="true"] .provider-default-mark {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.provider-default-main {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	flex: 1;
+	min-width: 0;
+}
+
+.provider-default-label {
+	font-size: 9.5px;
+	letter-spacing: 0.4px;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+/* The provider rides on the label line so the value below is the model's own
+   name: on a phone that is the half a reader is looking for, and it gets the
+   full width instead of sharing it with an endpoint. */
+.provider-default-provider {
+	text-transform: none;
+	letter-spacing: 0;
+}
+
+.provider-default-value {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12.5px;
+	color: var(--text);
+}
+
+.provider-default-value[data-empty="true"] {
+	font-size: 11.5px;
+	color: var(--text-muted);
+}
+
+.provider-default-hint {
+	font-size: 10.5px;
+	line-height: 1.45;
+	color: var(--text-faint);
+}
+
+/* The award and the "already running it" note are the same pill: one says which
+   model pi starts with, the other that this session is already on it. */
+.provider-default-tag,
+.provider-default-now {
+	flex: none;
+	padding: 1px 7px;
+	border: 1px solid var(--accent-border);
+	border-radius: 999px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 9.5px;
+	line-height: 1.6;
+	white-space: nowrap;
+}
+
+.provider-default-now {
+	border-color: var(--border);
+	background: var(--bg-elevated);
+	color: var(--text-faint);
+}
+
+.provider-default .workspace-error {
+	flex: 1 0 100%;
+}
+
+/* One provider is a card with its models folded inside, so the open endpoint
+   reads as the parent of the rows under it rather than as one more list item.
+   The accordion keeps the list short enough to scan on a phone. */
+.provider-list {
+	gap: 6px;
+	max-height: min(42vh, 340px);
+}
+
+.provider-entry {
+	display: flex;
+	flex-direction: column;
+	border-radius: 8px;
+	background: var(--hover-subtle);
+}
+
+.provider-entry[data-expanded="true"] {
+	background: var(--hover);
+}
+
+.provider-entry .mcp-server {
+	background: none;
+}
+
+.provider-disclosure {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border-radius: 5px;
+	color: var(--text-faint);
+}
+
+.provider-disclosure:hover:not(:disabled) {
+	color: var(--text);
+	background: var(--hover-strong);
+}
+
+.provider-disclosure:disabled {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
+
+.provider-disclosure svg {
+	transition: transform 0.14s ease;
+}
+
+.provider-disclosure[aria-expanded="true"] svg {
+	transform: rotate(90deg);
+}
+
+/* The hairline is the fold's spine: it starts under the provider's name and
+   ends with the last model, so the rows belong to the endpoint above them. */
+.provider-model-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin: 0 8px 8px 20px;
+	padding-left: 8px;
+	border-left: 1px solid var(--border);
+}
+
+.provider-model-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 4px 6px;
+	border-radius: 6px;
+}
+
+.provider-model-row[data-default="true"] {
+	background: var(--accent-soft);
+}
+
+/* The check is the whole action: an empty ring offers the default, a checked
+   one holds it, and pressing it again gives it back. */
+.provider-default-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--text-faint);
+	transition:
+		color 0.12s ease,
+		background 0.12s ease;
+}
+
+.provider-default-toggle:hover:not(:disabled) {
+	color: var(--accent);
+	background: var(--hover-strong);
+}
+
+.provider-default-toggle[aria-checked="true"] {
+	color: var(--accent);
+}
+
+.provider-default-toggle:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.provider-model-info {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	flex: 1;
+	min-width: 0;
+}
+
+.provider-model-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 12px;
+	color: var(--text);
+}
+
+.provider-model-specs {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 2px 6px;
+	min-width: 0;
+	font-size: 10px;
+	color: var(--text-faint);
+}
+
+/* The specs are one sentence of facts, not a row of chips: a middot between
+   them keeps four short values on one line at phone width. */
+.provider-model-specs > span + span::before {
+	content: "·";
+	margin-right: 6px;
+	opacity: 0.7;
+}
+
+.provider-model-key {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 100%;
+	font-family: var(--mono);
+}
+
+.provider-identity {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px 12px;
+}
+
+/* Four protocol names are long; a 2x2 grid keeps them legible instead of
+   ellipsising "OpenAI Chat Completions" into nothing. */
+.provider-apis {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 4px;
+	padding: 3px;
+	border-radius: 8px;
+	background: var(--hover-subtle);
+}
+
+.provider-apis button {
+	padding: 5px 8px;
+	border-radius: 6px;
+	font-size: 11.5px;
+	color: var(--text-faint);
+	text-align: center;
+	transition:
+		color 0.12s ease,
+		background 0.12s ease;
+}
+
+.provider-apis button:hover {
+	color: var(--text);
+}
+
+.provider-apis button[data-active="true"] {
+	color: var(--text);
+	background: var(--bg-elevated);
+	box-shadow: 0 1px 2px var(--shadow);
+}
+
+.provider-models {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.provider-model {
+	display: flex;
+	flex-direction: column;
+	gap: 9px;
+	padding: 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--hover-subtle);
+}
+
+/* Keep the four text fields in a predictable 2x2 block; metadata and removal
+   actions live on their own line so labels never compete for the same grid cell. */
+.provider-model-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: end;
+	gap: 8px 10px;
+}
+
+.provider-model-meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+/* Where a fetched row's specs came from. A number the catalog supplied is worth
+   trusting; one pi defaulted needs a human, and the badge says which is which. */
+.provider-model-source {
+	flex: none;
+	margin-left: auto;
+	padding: 2px 8px;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--bg-elevated);
+	color: var(--text-faint);
+	font-size: 10px;
+	line-height: 1.5;
+	white-space: nowrap;
+}
+
+.provider-model-source[data-source="catalog"] {
+	border-color: var(--accent-border);
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+
+.provider-model-remove {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 28px;
+	height: 28px;
+	border-radius: 6px;
+	color: var(--text-faint);
+}
+
+.provider-model-remove:hover:not(:disabled) {
+	color: var(--danger);
+	background: var(--danger-soft);
+}
+
+.provider-model-remove:disabled {
+	opacity: 0.35;
+	cursor: not-allowed;
+}
+
+.provider-model-field {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.provider-model-field > span {
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+
+.provider-model-actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.provider-model-flags {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.provider-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11px;
+	color: var(--text-muted);
+}
+
+/* The dialog's text-input rule also matches checkboxes; restore their native
+   compact size so each option stays beside its own label. */
+.provider-check input {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	margin: 0;
+	padding: 0;
+	accent-color: var(--accent);
+}
+
+.mcp-server-kind[data-has-key="false"] {
+	opacity: 0.6;
+}
+
+@media (max-width: 540px) {
+	.provider-identity,
+	.provider-model-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.provider-model-meta {
+		align-items: flex-start;
+	}
+
+	/* The card's actions drop below the sentence instead of squeezing it, indented
+	   to the text column rather than to the mark. */
+	.provider-default {
+		align-items: flex-start;
+	}
+
+	.provider-default-main {
+		flex: 1 0 calc(100% - 36px);
+	}
+
+	.provider-default-main + * {
+		margin-left: 36px;
+	}
+
+	.provider-model-rows {
+		margin-left: 12px;
+	}
+}
+
+/* ---------- workspace switcher ---------- */
+
+.workspace-dialog {
+	width: min(560px, 92vw);
+}
+
+/* A deep path must scroll inside the field instead of widening the dialog. */
+.workspace-path-row {
+	display: flex;
+	align-items: stretch;
+	gap: 8px;
+}
+
+.workspace-path-row input {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--mono);
+	font-size: 12px;
+}
+
+.workspace-error {
+	color: var(--danger-text);
+}
+
+.workspace-note {
+	font-size: 11px;
+	color: var(--text-muted);
+}
+
+/* The browsable folders; a fixed height keeps the dialog from resizing as the
+   user walks into folders with more or fewer subfolders. */
+.workspace-folders {
+	display: flex;
+	flex-direction: column;
+	height: min(34vh, 260px);
+	margin: 0 -4px;
+	padding: 2px 4px;
+}
+
+/* The rows scroll inside the fixed box, so the hint below them stays put. */
+.workspace-folder-list {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 2px;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+/* The already-typed part of a completion is quiet; the rest is what Tab adds. */
+.workspace-folder-typed {
+	color: var(--text-faint);
+}
+
+/* The way up is chrome, not a folder to open, so it reads quieter than the rows. */
+.workspace-folder-up .workspace-folder-name {
+	color: var(--text-faint);
+}
+
+.workspace-hint {
+	flex: none;
+	padding: 4px 8px 0;
+	font-family: var(--mono);
+	font-size: 10px;
+	color: var(--text-faint);
+}
+
+.workspace-folder {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding: 5px 9px;
+	border-radius: 7px;
+	border: 1px solid transparent;
+	text-align: left;
+	font-size: var(--font-ui);
+	color: var(--text);
+}
+
+.workspace-folder:hover {
+	background: var(--accent-soft);
+	border-color: var(--accent-border);
+}
+
+.workspace-folder-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workspace-empty {
+	padding: 10px 8px;
+	font-size: 11.5px;
+	color: var(--text-faint);
+}
+
+/* Remembered folders are chips: a second vertical list would crowd the dialog.
+   The gaps leave room for each chip's delete badge, which sits outside its corner. */
+.workspace-recents {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 9px;
+	padding-top: 3px;
+}
+
+.workspace-recents-label {
+	margin-right: 2px;
+	font-family: var(--mono);
+	font-size: 10px;
+	letter-spacing: 0.8px;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+/* A chip carries the folder name and its ×, which have to stay separate buttons. */
+.workspace-recent {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	max-width: 180px;
+	padding: 1px;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	background: var(--bg-sunken);
+	font-size: 11.5px;
+	color: var(--text-muted);
+}
+
+.workspace-recent:hover {
+	color: var(--text);
+	border-color: var(--accent);
+	background: var(--accent-soft);
+}
+
+/* Accent like the path field above: the chip for the folder currently on screen. */
+.workspace-recent[data-current="true"] {
+	color: var(--accent);
+	border-color: var(--accent-border);
+}
+
+.workspace-recent-open {
+	min-width: 0;
+	padding: 2px 7px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* A delete badge on the chip's top-right corner, outside the pill: it is out of
+   flow, so revealing it never moves the chip or its neighbours. It stays in the
+   tab order and shows on `focus-within` as well, which is what keeps it reachable
+   from the keyboard. The padding reset is what keeps the drawn cross centred,
+   because grid centring clamps to the padding edge and a button's default
+   `1px 6px` is wider than the icon. */
+.workspace-recent-remove {
+	position: absolute;
+	top: -5px;
+	right: -5px;
+	display: grid;
+	place-items: center;
+	width: 17px;
+	height: 17px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-elevated);
+	box-shadow: 0 1px 4px var(--shadow);
+	color: var(--text-muted);
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 0.12s ease,
+		color 0.12s ease,
+		border-color 0.12s ease;
+}
+
+.workspace-recent:hover .workspace-recent-remove,
+.workspace-recent:focus-within .workspace-recent-remove {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.workspace-recent-remove svg {
+	display: block;
+}
+
+.workspace-recent-remove:hover {
+	color: var(--danger-text);
+	border-color: var(--danger-border);
+	background: var(--danger-soft-strong);
+}
+
+/* ---------- files tree ---------- */
+
+.file-root {
+	font-size: var(--font-body);
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.file-tree,
+.git-changes {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	overflow-y: auto;
+	flex: 1 1 auto;
+	min-height: 0;
+	margin: 0 calc(var(--resize-inset) - 14px) 0 -8px;
+	padding: 0 calc(14px - var(--resize-inset)) 0 0;
+}
+
+.tree-window {
+	display: flex;
+	flex-direction: column;
+	flex: none;
+	gap: inherit;
+	overflow-anchor: none;
+}
+
+.workspace-body .hint {
+	padding: 16px 8px;
+	font: inherit;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+	text-align: center;
+}
+
+.file-row,
+.git-row {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	padding: 5px 8px;
+	border-radius: 7px;
+	text-align: left;
+	font-family: inherit;
+	font-size: var(--font-ui);
+	line-height: 1.5;
+	color: var(--text);
+	transition:
+		background 0.12s ease,
+		color 0.12s ease;
+}
+
+.file-row:hover,
+.git-row:hover {
+	background: var(--hover);
+}
+
+.file-row[data-open="true"],
+.git-row[data-open="true"] {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.workspace-body :is(.file-row, .git-row) .ui-icon {
+	color: var(--text-muted);
+}
+
+/* Align file icons with the folder icons after the disclosure button. */
+.file-row[data-open] .ui-icon,
+.git-row[data-open] .ui-icon {
+	margin-left: 17px;
+}
+
+.workspace-body :is(.file-row, .git-row):is([data-open="true"], [aria-expanded="true"]) .ui-icon:last-of-type {
+	color: var(--accent);
+}
+
+.file-row-name,
+.git-row-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ---------- git panel ---------- */
+
+.git-branch-wrap {
+	position: relative;
+	flex: none;
+}
+
+.workspace-toolbar .git-branch-wrap {
+	flex: 1;
+	min-width: 0;
+}
+
+.git-branch {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 100%;
+	padding: 3px 4px;
+	border-radius: 6px;
+	font-family: var(--mono);
+	font-size: var(--font-ui);
+	color: var(--text);
+}
+
+.workspace-toolbar .git-quick-commit:focus-visible {
+	color: var(--text);
+	background: var(--hover);
+}
+
+.workspace-toolbar .git-quick-commit[aria-busy="true"] {
+	cursor: progress;
+}
+
+.git-branch:hover,
+.git-branch[data-open="true"] {
+	background: var(--hover-strong);
+	color: var(--text);
+}
+
+.git-branch-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.git-branch svg {
+	flex: none;
+}
+
+.git-branch-menu {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	z-index: 40;
+	min-width: 150px;
+	max-width: 240px;
+	max-height: 260px;
+	overflow-y: auto;
+	padding: 4px;
+	border: 1px solid var(--border-strong);
+	border-radius: 9px;
+	background: var(--popover);
+	box-shadow: 0 14px 38px var(--shadow-strong);
+	animation: menu-in 0.1s ease-out;
+}
+
+.git-branch-item {
+	display: block;
+	width: 100%;
+	padding: 5px 8px;
+	border-radius: 6px;
+	text-align: left;
+	font-family: var(--mono);
+	font-size: 11px;
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.git-branch-item:hover:not(:disabled) {
+	background: var(--hover-strong);
+	color: var(--text);
+}
+
+/* The checked-out branch reads as the label, not a choice to re-click. */
+.git-branch-item[data-current="true"] {
+	color: var(--text);
+	font-weight: 600;
+}
+
+.git-branch-note {
+	padding: 6px 8px;
+	font-size: 11px;
+	color: var(--text-faint);
+}
+
+.git-branch-error {
+	margin-top: 4px;
+	padding: 6px 8px;
+	border-top: 1px solid var(--border);
+	font-size: 10.5px;
+	color: var(--danger);
+	/* git's own failure text: keep the wrap so a long reason stays readable. */
+	white-space: normal;
+	word-break: break-word;
+}
+
+/* Anchor to the branch's left edge, leaving room for long names on narrow rails. */
+.workspace-toolbar .git-branch-menu {
+	left: 0;
+	right: auto;
+	width: min(100cqi, 320px);
+	max-width: none;
+}
+
+.git-summary {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 2px 6px;
+	font-family: var(--mono);
+	font-size: var(--font-caption);
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.git-summary-files {
+	margin-right: auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.git-summary-add {
+	color: var(--success);
+}
+
+.git-summary-del {
+	color: var(--danger);
+}
+
+/* A selected commit's header, in the slot the working tree's summary otherwise
+   holds: the subject says what is being read, the abbreviated hash keeps it
+   findable in the history below, and the arrow hands the tree back to the
+   working changes. */
+.git-commit-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: none;
+	padding: 0 8px 6px;
+	font-size: 10.5px;
+	color: var(--text-faint);
+	white-space: nowrap;
+}
+
+.git-commit-head-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--text);
+}
+
+.git-commit-head-hash {
+	flex: none;
+	font-family: var(--mono);
+	font-size: 10px;
+}
+
+.git-commit-head-back {
+	flex: none;
+	color: var(--text-faint);
+}
+
+.git-commit-head-back:hover {
+	color: var(--text);
+}
+
+.git-row > .git-row-name {
+	flex: 1;
+}
+
+.git-dir-count {
+	flex: none;
+	min-width: 15px;
+	padding: 0 5px;
+	border-radius: 999px;
+	background: var(--hover-subtle);
+	font-size: 10px;
+	line-height: 14px;
+	color: var(--text-faint);
+	text-align: center;
+}
+
+/* One status glyph per row, coloured by the change kind; the tooltip carries
+   the staged/worktree split the single glyph no longer spells out. */
+.git-row-letters {
+	flex: none;
+	width: 15px;
+	font-family: var(--mono);
+	font-size: var(--font-caption);
+	font-weight: 600;
+	color: var(--text-faint);
+	text-align: center;
+}
+
+.git-row[data-status="added"] .git-row-letters {
+	color: var(--success);
+}
+
+.git-row[data-status="modified"] .git-row-letters {
+	color: var(--warning);
+}
+
+.git-row[data-status="deleted"] .git-row-letters {
+	color: var(--danger-text);
+}
+
+.git-row[data-status="renamed"] .git-row-letters {
+	color: var(--accent);
+}
+
+.git-row[data-status="untracked"] .git-row-letters {
+	color: var(--text-faint);
+}
+
+.git-row[data-status="conflicted"] .git-row-letters {
+	color: var(--danger-text-strong);
+}
+
+/* The commit history under the working tree, newest first. It keeps a scroller
+   and a height cap of its own: the change list is where a run's output shows
+   up, and a long log must not push those rows out of the panel.
+
+   The history header spans the bottom edge of the workspace rail. */
+.git-history {
+	display: flex;
+	flex-direction: column;
+	/* Never shrinkable: the tree above it is content-sized, so with a shrink
+	   factor expanding a folder or a long change list ate into the history until
+	   only its head was left. The tree scrolls instead, and the cap above still
+	   keeps the log from taking the panel. */
+	flex: 0 0 auto;
+	min-height: 0;
+	max-height: 45%;
+	/* The band takes the section's own 14px inline inset back, so the head's
+	   hover and focus ring reach the rail's borders; the padding below restores
+	   it for the label. */
+	margin: 5px -14px 0;
+	border-top: 1px solid var(--border);
+}
+
+/* Keep the input under the pointer as the number of matching commits changes. */
+.git-history[data-searching="true"] {
+	flex-basis: 45%;
+}
+
+.git-history-toolbar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	height: 36px;
+	padding: 0 14px 0 6px;
+	gap: 4px;
+}
+
+.git-history-head {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	flex: 1;
+	min-width: 0;
+	height: 28px;
+	padding: 0 8px;
+	border-radius: 7px;
+	text-align: left;
+	font-weight: 500;
+	font-size: var(--font-ui);
+	color: var(--text);
+}
+
+.git-history-head:hover {
+	background: var(--hover);
+}
+
+.git-history-toolbar .icon-button[aria-expanded="true"] {
+	color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.git-history-search {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	margin: 0 14px 6px;
+	padding: 0 5px 0 8px;
+	border: 1px solid var(--border);
+	border-radius: 7px;
+	background: var(--bg-elevated);
+	color: var(--text-muted);
+}
+
+.git-history-search:focus-within {
+	border-color: var(--accent-border-strong);
+}
+
+.git-history-search input {
+	flex: 1;
+	min-width: 0;
+	border: none;
+	outline: none;
+	padding: 0;
+	background: transparent;
+	color: var(--text);
+	font-size: var(--font-ui);
+}
+
+.git-history-search input::placeholder {
+	color: var(--text-faint);
+}
+
+.git-history-search button {
+	display: grid;
+	place-items: center;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border-radius: 5px;
+}
+
+.git-history-search button:hover,
+.git-search-more:hover {
+	background: var(--hover);
+}
+
+.git-search-status,
+.git-search-more {
+	flex: none;
+	padding: 12px 8px;
+	text-align: center;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+}
+
+.git-search-more {
+	color: var(--accent);
+}
+
+.git-history-count {
+	flex: none;
+	min-width: 15px;
+	padding: 0 5px;
+	border-radius: 999px;
+	background: var(--hover-subtle);
+	font-size: 10px;
+	line-height: 14px;
+	color: var(--text-faint);
+	text-align: center;
+}
+
+.git-history-list {
+	/* The rail already clears the bottom resize border. */
+	margin-right: var(--resize-inset);
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	overflow-y: auto;
+	flex: 0 1 auto;
+	min-height: 0;
+}
+
+.git-commit {
+	display: grid;
+	flex: none;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	gap: 2px 8px;
+	align-items: center;
+	padding: 6px calc(14px - var(--resize-inset)) 6px 14px;
+	text-align: left;
+	font-size: var(--font-caption);
+	color: var(--text-muted);
+}
+
+.git-commit:hover {
+	background: var(--hover);
+}
+
+.git-commit[data-open="true"] {
+	background: var(--accent-soft);
+}
+
+.git-commit-hash {
+	font-family: var(--mono);
+}
+
+.git-commit-author,
+.git-commit-subject {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.git-commit-subject {
+	grid-column: 1 / -1;
+	color: var(--text);
+	font-size: var(--font-ui);
+	font-weight: 500;
+}
+
+.git-commit-time {
+	font-variant-numeric: tabular-nums;
+}
+
+/* ---------- file & diff viewer ---------- */
+
+/* The inline viewer takes the main column over, chat and header included: with
+   the session header out of the way its own row sits in the same band, so the
+   rule under it lines up with the sidebars' headers. */
+.viewer-pane {
+	flex: 1 1 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.viewer-pane-header {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	height: var(--panel-header-height);
+	padding: 0 18px;
+	border-bottom: 1px solid var(--border);
+	background: var(--bg-sunken);
+}
+
+.viewer-title {
+	min-width: 0;
+	flex: 1 1 auto;
+}
+
+.viewer-name {
+	font-size: var(--font-body);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.viewer-name[data-dirty="true"]::after {
+	content: " •";
+	color: var(--accent);
+}
+
+.viewer-path {
+	font-family: var(--mono);
+	font-size: 10.5px;
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* One scroller for the whole body. */
+.viewer-body {
+	flex: 1;
+	min-height: 0;
+	margin-right: var(--resize-inset);
+	overflow: auto;
+}
+
+.viewer-body[data-loading="true"] {
+	display: grid;
+	place-items: center;
+}
+
+/* Edit mode hands the pane's height to one textarea: the textarea scrolls its own
+   text, so the body must not compete with it. */
+.viewer-body[data-editing="true"] {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.viewer-editor {
+	flex: 1 1 auto;
+	min-height: 0;
+	width: 100%;
+	padding: 12px 16px;
+	border: none;
+	outline: none;
+	resize: none;
+	background: var(--bg);
+	color: var(--pre-text);
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 1.55;
+	/* `pre`, not `pre-wrap`: the columns a file was written in stay put. */
+	white-space: pre;
+	overflow: auto;
+	tab-size: 4;
+}
+
+.viewer-code {
+	margin: 0;
+	padding: 12px 16px;
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 1.55;
+	color: var(--pre-text);
+	white-space: pre;
+	/* No wrap: code lines keep their shape and scroll instead. */
+	tab-size: 4;
+}
+
+.viewer-image {
+	display: block;
+	max-width: 100%;
+	max-height: 100%;
+	margin: 0 auto;
+	padding: 12px;
+}
+
+.viewer-message {
+	padding: 24px 16px;
+	text-align: center;
+	font-size: 12px;
+	color: var(--text-faint);
+}
+
+.viewer-note {
+	padding: 8px 16px;
+	border-top: 1px solid var(--border);
+	font-size: 10.5px;
+	font-family: var(--mono);
+	color: var(--text-faint);
+}
+
+/* A failed save keeps the draft open; the reason is the only red thing there. */
+.viewer-note[data-error="true"] {
+	color: var(--danger-text-strong);
+}
+
+.viewer-meta {
+	font-family: var(--mono);
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+
+.diff-view {
+	padding: 6px 0 10px;
+	font-family: var(--mono);
+	font-size: 12px;
+	line-height: 1.5;
+	/* Tabs render at the same width in both layouts and in file previews. */
+	tab-size: 4;
+}
+
+.diff-stats {
+	display: flex;
+	gap: 10px;
+	padding: 4px 16px 8px;
+	font-size: 11px;
+}
+
+.diff-stats-add {
+	color: var(--success);
+}
+
+.diff-stats-del {
+	color: var(--danger);
+}
+
+.diff-stats-note {
+	color: var(--text-faint);
+}
+
+.diff-line {
+	display: flex;
+	white-space: pre;
+}
+
+/* Large diffs group 80 rows per chunk so off-screen hunks skip layout and paint
+   while keeping scrollbar geometry stable once measured. */
+.diff-chunk {
+	content-visibility: auto;
+	contain-intrinsic-size: auto 1440px;
+}
+
+/* Old and new line numbers, one gutter each; blank outside hunks so the
+   columns do not jump as the list alternates headers and changes. */
+.diff-lineno {
+	flex: none;
+	width: 34px;
+	padding-right: 8px;
+	text-align: right;
+	color: var(--text-faint);
+	opacity: 0.72;
+	user-select: none;
+}
+
+.diff-sign {
+	flex: none;
+	width: 20px;
+	padding: 0 6px;
+	text-align: center;
+	color: var(--text-faint);
+	user-select: none;
+}
+
+.diff-text {
+	flex: 1;
+	padding-right: 16px;
+}
+
+.diff-line[data-kind="add"] {
+	background: var(--diff-add-bg);
+	color: var(--hl-addition);
+}
+
+.diff-line[data-kind="del"] {
+	background: var(--diff-del-bg);
+	color: var(--hl-deletion);
+}
+
+/* Hunk headers and file metadata describe the shape, not a change, so they stay
+   out of the additions/deletions colouring entirely. */
+.diff-line[data-kind="hunk"],
+.diff-line[data-kind="meta"] {
+	color: var(--text-faint);
+}
+
+.diff-line[data-kind="hunk"] {
+	background: var(--sheen);
+}
+
+/* Two equal window halves, boxed inside the pane. The grid never sizes a
+   column to its own content — one long line would push the divider off-centre
+   and hide the other half. Wrapped cells share one auto-sized grid row. */
+.diff-split {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	align-content: start;
+	width: 100%;
+	white-space: pre;
+}
+
+/* A change that only inserts or only removes lines has nothing of its own on the
+   other side, so that window collapses: the change keeps the whole pane instead
+   of half of it going to a column of empty cells. */
+.diff-split:not([data-sides="both"]) {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.diff-split-chunk {
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	align-content: start;
+	content-visibility: auto;
+	contain-intrinsic-size: auto 1440px;
+}
+
+.diff-split:not([data-sides="both"]) .diff-split-chunk {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+/* The two windows' captions stay on top while the body scrolls, so a long
+   comparison never loses track of which side is the old file. */
+.diff-split-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	padding: 3px 12px 4px;
+	border-bottom: 1px solid var(--border);
+	background: var(--bg-sunken);
+	font-size: 10.5px;
+	color: var(--text-faint);
+}
+
+/* Change rows exist to pair the two cells; the wrapper itself has no box. */
+.diff-split-row[data-kind="change"] {
+	display: contents;
+}
+
+.diff-split-row[data-kind="hunk"] {
+	grid-column: 1 / -1;
+	padding: 2px 16px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	background: var(--sheen);
+	color: var(--text-faint);
+}
+
+.diff-cell {
+	display: flex;
+	min-width: 0;
+}
+
+/* The divider belongs to every left half: spanning hunk rows need no special
+   casing for the middle line. */
+.diff-cell[data-side="left"],
+.diff-split-head[data-side="left"] {
+	border-right: 1px solid var(--border);
+}
+
+.diff-cell-lineno {
+	flex: none;
+	min-width: 40px;
+	padding: 0 8px 0 12px;
+	text-align: right;
+	color: var(--text-faint);
+	opacity: 0.72;
+	user-select: none;
+}
+
+.diff-cell-text {
+	flex: 1;
+	min-width: 0;
+	padding-right: 16px;
+	/* WebKit overlays a horizontal scrollbar on the glyphs of each short
+	   scroller. Wrap inside the column instead, preserving tabs and spaces. */
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.diff-cell[data-empty="true"] {
+	background: var(--sheen);
+}
+
+.diff-cell[data-kind="add"] {
+	background: var(--diff-add-bg);
+	color: var(--hl-addition);
+}
+
+.diff-cell[data-kind="del"] {
+	background: var(--diff-del-bg);
+	color: var(--hl-deletion);
+}
+
+/* ---------- syntax highlighting ---------- */
+/* Token colors come from the theme palette: the highlight.js theme stylesheet is
+   not imported, so both themes are styled from the same rule set. */
+
+.hljs {
+	color: var(--hl-text);
+	background: transparent;
+}
+
+.hljs-comment,
+.hljs-quote {
+	color: var(--hl-comment);
+	font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-section,
+.hljs-doctag,
+.hljs-name,
+.hljs-strong {
+	color: var(--hl-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-meta .hljs-string {
+	color: var(--hl-string);
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-link,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+	color: var(--hl-number);
+}
+
+.hljs-title,
+.hljs-title.class_,
+.hljs-title.function_ {
+	color: var(--hl-title);
+}
+
+.hljs-attr,
+.hljs-property,
+.hljs-params,
+.hljs-selector-id,
+.hljs-selector-class {
+	color: var(--hl-attr);
+}
+
+.hljs-type,
+.hljs-built_in,
+.hljs-class .hljs-title {
+	color: var(--hl-type);
+}
+
+.hljs-addition {
+	color: var(--hl-addition);
+}
+
+.hljs-deletion {
+	color: var(--hl-deletion);
+}
+
+.hljs-emphasis {
+	font-style: italic;
+}
+
+/* ---------- compact (phone) layout ---------- */
+
+/*
+ * Below this width the two rails stop sharing the row with the transcript and
+ * become drawers over it: 288px + 264px of chrome would leave the conversation
+ * a sliver on a phone. The breakpoint is the old minimum window width, so every
+ * width the window can now reach that the desktop layout never handled gets the
+ * compact shell. App folds both rails when the query flips (the same 860px
+ * breakpoint lives in use-compact-layout.ts).
+ *
+ * `left`/`right` rather than a transform move the drawers: a transformed rail
+ * becomes the containing block for its fixed children, and the scrim has to
+ * stay anchored to the viewport.
+ */
+@media (max-width: 860px) {
+	/* A phone-width window has no room for side-by-side panes: stack them and
+	   let each cell keep its own scroll. */
+	.split-grid[data-panes] {
+		grid-template-columns: 1fr;
+		grid-template-rows: none;
+		grid-auto-rows: minmax(0, 1fr);
+	}
+
+	.app {
+		--drawer-width: min(86vw, 320px);
+		--panel-limit: 86vw;
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.main,
+	.sidebar[data-collapsed="true"] + .main,
+	.main:has(+ .rightbar[data-collapsed="true"]) {
+		margin: 0 6px 6px;
+		border-radius: 12px;
+	}
+
+	.sidebar-clip,
+	.rightbar-clip {
+		padding: 0 0 max(8px, var(--resize-inset));
+	}
+
+	.sidebar,
+	.rightbar {
+		position: fixed;
+		top: 38px;
+		bottom: 0;
+		z-index: 40;
+		width: var(--drawer-width);
+	}
+
+	.sidebar {
+		left: 0;
+		border-right: 1px solid var(--border);
+		transition:
+			left 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+			background 0.18s ease,
+			border-color 0.18s ease;
+	}
+
+	.rightbar {
+		right: 0;
+		border-left: 1px solid var(--border);
+		transition:
+			right 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+			background 0.18s ease,
+			border-color 0.18s ease;
+	}
+
+	/* Folded, the drawer leaves the viewport entire instead of closing to a zero
+	   width inside it. Width and border stay, so the panel does not re-wrap as it
+	   slides and the open face is finished before it arrives. */
+	.sidebar[data-collapsed="true"] {
+		left: calc(-1 * var(--drawer-width));
+		width: var(--drawer-width);
+		border-right-width: 1px;
+		border-right-color: var(--border);
+		background: var(--bg-shell);
+	}
+
+	.rightbar[data-collapsed="true"] {
+		right: calc(-1 * var(--drawer-width));
+		width: var(--drawer-width);
+		border-left-width: 1px;
+		border-left-color: var(--border);
+		background: var(--bg-shell);
+	}
+
+	.sidebar:not([data-collapsed="true"]) {
+		box-shadow: 8px 0 28px var(--shadow-strong);
+	}
+
+	.rightbar:not([data-collapsed="true"]) {
+		box-shadow: -8px 0 28px var(--shadow-strong);
+	}
+
+	/* The body keeps the rail's width and stays opaque: the whole drawer slides,
+	   so there is no second fold animation inside it. */
+	.sidebar-body,
+	.rightbar-body {
+		width: 100%;
+	}
+
+	.sidebar[data-collapsed="true"] .sidebar-body,
+	.rightbar[data-collapsed="true"] .rightbar-body {
+		opacity: 1;
+		transform: none;
+		pointer-events: auto;
+	}
+
+	/* Only the uncovered part of the screen is scrim: it starts where the drawer
+	   ends, so the open panel stays at full contrast. */
+	.drawer-scrim {
+		display: block;
+		position: fixed;
+		top: 38px;
+		bottom: 0;
+		z-index: 1;
+		padding: 0;
+		border: 0;
+		border-radius: 0;
+		background: var(--scrim);
+		cursor: default;
+		animation: drawer-scrim-in 0.18s ease-out;
+	}
+
+	.sidebar > .drawer-scrim {
+		left: var(--drawer-width);
+		right: 0;
+	}
+
+	.rightbar > .drawer-scrim {
+		left: 0;
+		right: var(--drawer-width);
+	}
+
+	@keyframes drawer-scrim-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	.titlebar-actions {
+		gap: 2px;
+	}
+
+	.topbar {
+		gap: 8px;
+		padding: 0 10px;
+	}
+
+	.topbar-title {
+		gap: 6px;
+	}
+
+	/* The session id is a second line of metadata the phone header cannot pay for. */
+	.topbar-subtitle {
+		display: none;
+	}
+
+	.topbar-actions {
+		gap: 4px;
+	}
+
+	.topbar-actions .text-button.icon-toggle {
+		width: 30px;
+		height: 30px;
+	}
+
+	.viewer-pane-header {
+		gap: 8px;
+		padding: 0 10px;
+	}
+
+	/* The path already truncates to a few characters here; the file name is the
+	   part that still tells the reader where they are. */
+	.viewer-path {
+		display: none;
+	}
+
+	.viewer-code {
+		padding: 10px 12px;
+		font-size: 11.5px;
+	}
+
+	.transcript {
+		padding: 14px 0 8px;
+	}
+
+	.transcript-inner {
+		padding: 0 var(--transcript-gutter) 0 12px;
+	}
+
+	.empty-state {
+		padding: 0 20px;
+	}
+
+	.message[data-kind="user"] .message-body {
+		max-width: 92%;
+		padding: 8px 12px;
+	}
+
+	.markdown pre {
+		padding: 10px 12px;
+	}
+
+	.composer {
+		padding: 8px 0 max(6px, env(safe-area-inset-bottom));
+	}
+
+	.composer-inner {
+		padding: 0 var(--transcript-gutter) 0 12px;
+	}
+
+	.composer-box {
+		padding: 8px 10px;
+	}
+
+	.composer-box textarea {
+		min-height: 42px;
+		max-height: 180px;
+		font-size: 15px;
+	}
+
+	.composer-row {
+		gap: 6px;
+	}
+
+	.attach-button {
+		width: 34px;
+		height: 34px;
+	}
+
+	.composer-row .text-button {
+		height: 34px;
+		padding: 0 10px;
+	}
+
+	.send-button {
+		height: 34px;
+		padding: 0 12px;
+	}
+
+	.stop-button {
+		width: 28px;
+		height: 28px;
+	}
+
+	.dialog-backdrop {
+		padding: 10px;
+	}
+
+	/* The dialog takes the viewport it is given and scrolls its body between the
+	   fixed header and footer, instead of growing past the bottom of a phone. */
+	.dialog {
+		display: flex;
+		flex-direction: column;
+		width: min(100%, 480px);
+		max-height: 100%;
+	}
+
+	.dialog-header,
+	.dialog-footer {
+		flex: none;
+	}
+
+	.dialog-body {
+		min-height: 0;
+		overflow-y: auto;
+	}
+
+	.mcp-dialog,
+	.provider-dialog,
+	.workspace-dialog {
+		width: min(100%, 660px);
+	}
+
+	.picker-list {
+		min-height: 0;
+	}
+
+	/* The trigger sits too close to the screen edge to hang a wide card off
+	   it, so the card pins under the header band instead — still a popover:
+	   no scrim, and the same Escape/outside-press dismissal. The 38px is the
+	   titlebar row of the app grid. */
+	.header-card {
+		position: fixed;
+		top: calc(38px + var(--panel-header-height) + 6px);
+		left: 12px;
+		right: 12px;
+		width: auto;
+		max-width: none;
+		max-height: calc(100vh - 38px - var(--panel-header-height) - 18px);
+	}
+
+	.workspace-folders {
+		height: min(34vh, 220px);
+	}
+}
+
+/* Touch has no hover, so controls that appear on hover would never appear at all. */
+@media (hover: none) {
+	.row-menu,
+	.message-action,
+	.history-fork,
+	/* A phone has no hover to bring up a folder row's actions, so they stay out. */
+	.project-action {
+		opacity: 1;
+	}
+
+	/* Permanent buttons keep their slot permanent: the row cannot indent for
+	   something that never leaves. */
+	.project-actions {
+		max-width: 76px;
+	}
+
+	.row-menu {
+		pointer-events: auto;
+	}
+
+	/* Touch keeps both the menu and the age visible. */
+	.session-open {
+		padding-right: 38px;
+	}
+
+	/* Time and stop reason are hover-only metadata; on touch they would sit over
+	   the message forever. */
+	.message-footer {
+		display: none;
+	}
+}
+
+/* Last: the compact rules above bring their own transitions, and the earlier
+   reduced-motion block predates them. */
+@media (prefers-reduced-motion: reduce) {
+	.sidebar,
+	.rightbar {
+		transition: none;
+	}
+
+	.drawer-scrim {
+		animation: none;
+	}
+}
+
+/* ─── Crash fallback ────────────────────────────────────────────────────────
+   The shell a render error leaves behind. It replaces `.app` as #root's child,
+   so it owns the full window and never participates in the transcript's flex
+   chain. Long stacks must wrap instead of stretching the page sideways. */
+.crash-screen {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	gap: 10px;
+	padding: 24px;
+	overflow: auto;
+}
+
+.crash-screen h1 {
+	font-size: 15px;
+	font-weight: 600;
+	color: var(--danger-text);
+}
+
+.crash-screen p {
+	color: var(--text-muted);
+	font-size: 12px;
+	text-align: center;
+	max-width: 460px;
+}
+
+.crash-screen pre {
+	white-space: pre-wrap;
+	word-break: break-word;
+	max-width: 560px;
+	max-height: 40vh;
+	overflow: auto;
+	padding: 10px 12px;
+	border: 1px solid var(--danger-border);
+	border-radius: 9px;
+	background: var(--danger-soft);
+	font-size: 12px;
+	color: var(--danger-text);
+}
+
+.crash-screen button {
+	padding: 6px 16px;
+	border: 1px solid var(--accent-border);
+	border-radius: 9px;
+	background: var(--accent-soft);
+	color: var(--text);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.crash-screen button:hover {
+	background: var(--accent-soft-weak);
+}

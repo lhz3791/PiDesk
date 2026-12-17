@@ -1,0 +1,33 @@
+{
+	"productName": "PiDesk",
+	"version": "0.3.11",
+	"identifier": "dev.pidesk.desktop",
+	"build": {
+		"frontendDist": "../dist/tauri/renderer"
+	},
+	"app": {
+		"withGlobalTauri": true,
+		"windows": [
+			{
+				"title": "PiDesk",
+				"decorations": false,
+				"width": 1200,
+				"height": 800,
+				"minWidth": 360,
+				"minHeight": 480,
+				"dragDropEnabled": false
+			}
+		],
+		"security": {
+			"csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; object-src 'none'; frame-src 'none'"
+		}
+	},
+	"bundle": {
+		"active": false,
+		"icon": ["../build/icons/128x128.png", "../build/icon.ico"],
+		"resources": {
+			"../dist/tauri/tools/": "tools/",
+			"linux/idle.cjs": "tools/idle.cjs"
+		}
+	}
+}

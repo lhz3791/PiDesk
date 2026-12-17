@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -eu
+
+# Desktop launchers don't run the user's interactive shell. Prefer its PATH,
+# then look for a compatible per-user nvm install without sourcing shell code.
+usable_node() {
+    "$1" -e 'const [major,minor]=process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 12) ? 0 : 1)' 2>/dev/null
+}
+
+if ! usable_node node; then
+    root=${NVM_DIR:-"$HOME/.nvm"}/versions/node
+    while IFS= read -r candidate; do
+        if [[ -x "$candidate" ]] && usable_node "$candidate"; then
+            export PATH="${candidate%/node}:$PATH"
+            break
+        fi
+    done < <(printf '%s\n' "$root"/v*/bin/node | sort -Vr)
+    if ! usable_node node; then
+        echo 'PiDesk requires Node.js >= 22.12 on PATH or in nvm.' >&2
+        command -v notify-send >/dev/null && notify-send PiDesk 'Node.js >= 22.12 required'
+        exit 1
+    fi
+fi
+
+# Canonicalize the update-alternatives link as well as direct menu launches.
+base=$(dirname "$(readlink -f "$0")")
+exec "$base/bin/pidesk-desktop" "$@"

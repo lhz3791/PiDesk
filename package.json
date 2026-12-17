@@ -1,0 +1,61 @@
+{
+	"name": "pidesk-desktop",
+	"version": "0.3.11",
+	"private": true,
+	"description": "PiDesk - unofficial Tauri + React + TypeScript desktop client for the pi coding agent",
+	"homepage": "https://github.com/lhz3791/pi-desk#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/lhz3791/pi-desk.git"
+	},
+	"bugs": {
+		"url": "https://github.com/lhz3791/pi-desk/issues"
+	},
+	"author": {
+		"name": "PiDesk contributors"
+	},
+	"desktopName": "pidesk-desktop.desktop",
+	"license": "MIT",
+	"engines": {
+		"node": ">=22.12.0"
+	},
+	"scripts": {
+		"tauri:assets": "vite build --config tauri.vite.config.ts --mode service && vite build --config tauri.vite.config.ts",
+		"tauri:build": "npm run typecheck && npm run tauri:assets && cargo build --locked --manifest-path src-tauri/Cargo.toml",
+		"tauri:dev": "npm run typecheck && npm run tauri:assets && cargo run --locked --manifest-path src-tauri/Cargo.toml",
+		"tauri:deb": "npm run typecheck && npm run tauri:assets && cargo build --locked --release --manifest-path src-tauri/Cargo.toml && bash src-tauri/linux/package-deb.sh",
+		"tauri:rpm": "npm run typecheck && npm run tauri:assets && cargo build --locked --release --manifest-path src-tauri/Cargo.toml && bash src-tauri/linux/package-rpm.sh",
+		"tauri:win:installer": "npm run typecheck && npm run tauri:assets && npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.windows.conf.json -- --locked",
+		"tauri:mac:installer": "npm run typecheck && npm run tauri:assets && npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.macos.conf.json -- --locked",
+		"typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
+		"test": "vitest run",
+		"lint": "eslint .",
+		"verify": "npm run lint && npm run format:check && npm run typecheck && npm test",
+		"format": "prettier --write .",
+		"format:check": "prettier --check .",
+		"update:keygen": "node scripts/update-keygen.mjs",
+		"release:linux": "node scripts/release-desktop.mjs"
+	},
+	"devDependencies": {
+		"@eslint/js": "^10.0.1",
+		"@types/node": "^22.19.0",
+		"@types/react": "^19.3.0",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^5.2.0",
+		"eslint": "^10.13.0",
+		"eslint-plugin-react-hooks": "^7.1.1",
+		"globals": "^17.13.0",
+		"highlight.js": "^11.11.0",
+		"prettier": "^3.9.10",
+		"react": "^19.3.0",
+		"react-dom": "^19.3.0",
+		"react-markdown": "^10.1.0",
+		"remark-gfm": "^4.0.1",
+		"typescript": "^5.9.0",
+		"typescript-eslint": "^8.72.0",
+		"unified": "^11.0.5",
+		"vite": "^7.0.0",
+		"vitest": "^3.2.7",
+		"zustand": "^5.0.15"
+	}
+}

@@ -1,0 +1,31 @@
+{
+	"app": {
+		"windows": [
+			{
+				"title": "PiDesk",
+				"decorations": true,
+				"titleBarStyle": "Overlay",
+				"hiddenTitle": true,
+				"width": 1200,
+				"height": 800,
+				"minWidth": 360,
+				"minHeight": 480,
+				"dragDropEnabled": false
+			}
+		]
+	},
+	"bundle": {
+		"active": true,
+		"targets": ["app", "dmg"],
+		"icon": [
+			"../build/icons/32x32.png",
+			"../build/icons/128x128.png",
+			"../build/icons/256x256.png",
+			"../build/icons/512x512.png",
+			"../build/icons/1024x1024.png"
+		],
+		"macOS": {
+			"minimumSystemVersion": "12.0"
+		}
+	}
+}

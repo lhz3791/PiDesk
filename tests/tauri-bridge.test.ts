@@ -1,0 +1,125 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+
+import { importDesktopSettings, SETTINGS_FILE } from "../src/main/app/settings-store";
+import { createTauriBridge, TauriTransport, type TauriCore } from "../src/renderer/src/app/bridge-tauri";
+import type { DesktopFrame } from "../src/shared/protocol/desktop";
+
+interface DispatchTable {
+	invoke(channel: string, args: unknown[]): Promise<unknown>;
+	send(channel: string, args: unknown[]): void;
+}
+
+/** Exercise both sides across a JSON boundary, including delivery before the
+ * dispatch acknowledgement and responses that arrive out of order. */
+function connect(table: DispatchTable) {
+	class Channel {
+		onmessage!: (frame: DesktopFrame) => void;
+	}
+	let events: Channel;
+	const deliver = (frame: DesktopFrame) => events.onmessage(JSON.parse(JSON.stringify(frame)));
+	const core: TauriCore = {
+		Channel,
+		async invoke(command, args) {
+			if (command === "connect") {
+				events = args.events as Channel;
+				return;
+			}
+			const frame = args.frame as { id?: string; channel: string; args: unknown[] };
+			if (!frame.id) {
+				table.send(frame.channel, frame.args);
+				return;
+			}
+			try {
+				const data = await table.invoke(frame.channel, frame.args);
+				deliver({ kind: "reply", id: frame.id, data });
+			} catch (error) {
+				deliver({ kind: "reply", id: frame.id, error: error instanceof Error ? error.message : String(error) });
+			}
+		},
+	};
+	return { bridge: createTauriBridge(new TauriTransport(core)), deliver };
+}
+
+describe("Tauri desktop bridge", () => {
+	it("imports legacy desktop preferences once without transferring host credentials or network access", () => {
+		const root = mkdtempSync(join(tmpdir(), "pidesk-upgrade-"));
+		try {
+			const profile = join(root, "dev.pidesk.desktop");
+			const legacy = join(root, "pidesk");
+			mkdirSync(profile);
+			mkdirSync(legacy);
+			const local = { theme: "dark", openWorkspaces: ["/a", "/b"], activeWorkspace: "/b", locale: "zh" };
+			const original = JSON.stringify({
+				...local,
+				webAccess: { enabled: true, token: "private" },
+				connectionPassword: "encrypted",
+				activeEnvironment: "ssh",
+				remoteEnvironments: [],
+			});
+			const file = join(profile, SETTINGS_FILE);
+			writeFileSync(join(legacy, SETTINGS_FILE), original);
+			importDesktopSettings(profile);
+			expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(local);
+			if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+			writeFileSync(file, "{}");
+			importDesktopSettings(profile);
+			expect(readFileSync(file, "utf8")).toBe("{}");
+			expect(readFileSync(join(legacy, SETTINGS_FILE), "utf8")).toBe(original);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("keeps concurrent replies and batched events separate and rejects pending calls on EOF", async () => {
+		const send = vi.fn();
+		const { bridge, deliver } = connect({
+			send,
+			invoke: async (channel) => {
+				if (channel === "pi:get-state") return new Promise(() => {});
+				return ["workspace"];
+			},
+		});
+		const pending = bridge.getState();
+		const seen: string[] = [];
+		const stop = bridge.onEvent((event) => seen.push(event.type));
+		const batch: DesktopFrame = { kind: "event", channel: "pi:event", payload: [{ type: "start" }, { type: "end" }] };
+		deliver(batch);
+		stop();
+		deliver(batch);
+		expect(seen).toEqual(["start", "end"]);
+		bridge.reportRendererError("failed", "a\nb");
+		await expect(bridge.listWorkspaces()).resolves.toEqual(["workspace"]);
+		expect(send).toHaveBeenCalledWith("app:renderer-error", ["failed", "a\nb"]);
+		deliver({ kind: "closed" });
+		await expect(pending).rejects.toThrow();
+		await expect(bridge.getState()).rejects.toThrow();
+	});
+
+	it("passes a literal commit query and page bounds without changing recent log reads", async () => {
+		const invoke = vi.fn().mockResolvedValue([]);
+		const { bridge } = connect({ invoke, send: vi.fn() });
+		const search = { query: "修复 [UI]", offset: 50, limit: 51 };
+		await bridge.gitLog("/w");
+		await bridge.gitLog("/w", search);
+		expect(invoke.mock.calls).toEqual([
+			["pi:git-log", ["/w"]],
+			["pi:git-log", ["/w", search]],
+		]);
+	});
+
+	it("preserves deliberate nulls and trims multiple trailing undefined arguments", async () => {
+		const invoke = vi.fn().mockResolvedValue(undefined);
+		const { bridge } = connect({ invoke, send: vi.fn() });
+		await bridge.setDefaultModel(null);
+		await bridge.getState(undefined);
+		await bridge.openBackground("/s.jsonl", undefined, undefined);
+		expect(invoke.mock.calls).toEqual([
+			["pi:model-provider-default", [null]],
+			["pi:get-state", []],
+			["pi:open-background", ["/s.jsonl"]],
+		]);
+	});
+});

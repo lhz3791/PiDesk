@@ -1,0 +1,207 @@
+/**
+ * Scoped models: pi's `enabledModels` patterns in settings.json, the pure
+ * resolution mirror, and the model picker filtering to that subset.
+ */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+	enabledModelsOf,
+	parseAgentSettings,
+	renameEnabledProvider,
+	serializeAgentSettings,
+} from "../src/shared/domain/agent-settings";
+import {
+	resolveEnabledModels,
+	resolveModelScope,
+	scopeModelKey,
+	splitScopePattern,
+} from "../src/shared/domain/model-scope";
+import { listModelProviders, saveModelProvider } from "../src/main/features/providers";
+import { modelsForScope, scopedModelKeys } from "../src/renderer/src/features/models/model";
+import type { ModelProviderInput, ModelSummary } from "../src/shared/protocol/types";
+
+type Raw = Record<string, unknown>;
+
+function model(provider: string, id: string, name = id): ModelSummary {
+	return {
+		id,
+		name,
+		provider,
+		api: "test",
+		reasoning: false,
+		input: ["text"],
+		contextWindow: 1000,
+		maxTokens: 100,
+	};
+}
+
+const models = [model("anthropic", "claude-sonnet", "Claude Sonnet"), model("openai", "gpt-5", "GPT-5")];
+const settings = (raw: Raw) => parseAgentSettings("/tmp/settings.json", JSON.stringify(raw));
+const withEnabledPatterns = (document: ReturnType<typeof settings>, patterns: string[]) => ({
+	...document,
+	exists: true,
+	raw: { ...document.raw, enabledModels: patterns },
+});
+
+describe("settings.json enabledModels", () => {
+	it("reads non-empty unique patterns and treats an absent or empty list as all", () => {
+		expect(enabledModelsOf(settings({ enabledModels: ["anthropic/claude-*", "openai/gpt-5:high"] }))).toEqual([
+			"anthropic/claude-*",
+			"openai/gpt-5:high",
+		]);
+		expect(enabledModelsOf(settings({ enabledModels: [" ", 3, "a/*", "a/*"] }))).toEqual(["a/*"]);
+		expect(enabledModelsOf(settings({}))).toBeUndefined();
+		expect(enabledModelsOf(settings({ enabledModels: [] }))).toBeUndefined();
+		expect(enabledModelsOf(settings({ enabledModels: "not-a-list" }))).toBeUndefined();
+	});
+
+	it("serializes the patterns back without touching the rest of the file", () => {
+		const scoped = withEnabledPatterns(settings({ defaultModel: "a", theme: "dark" }), ["acme/one:high", "acme/*"]);
+		expect(scoped.raw).toEqual({
+			defaultModel: "a",
+			theme: "dark",
+			enabledModels: ["acme/one:high", "acme/*"],
+		});
+		expect(serializeAgentSettings(scoped.raw)).toContain('"enabledModels"');
+	});
+
+	it("follows a provider rename only in provider-qualified patterns", () => {
+		const document = settings({ enabledModels: ["acme/one:high", "acme/*", "other/one", "one"] });
+		expect(renameEnabledProvider(document, "acme", "acme2").raw.enabledModels).toEqual([
+			"acme2/one:high",
+			"acme2/*",
+			"other/one",
+			"one",
+		]);
+		expect(renameEnabledProvider(settings({ enabledModels: ["one"] }), "acme", "acme2").raw.enabledModels).toEqual([
+			"one",
+		]);
+	});
+});
+
+describe("scope pattern resolution", () => {
+	it("splits only known thinking levels from the end", () => {
+		expect(splitScopePattern("anthropic/*:high")).toEqual({ base: "anthropic/*", thinkingLevel: "high" });
+		expect(splitScopePattern("provider/model:max")).toEqual({
+			base: "provider/model",
+			thinkingLevel: "max",
+		});
+		expect(splitScopePattern("provider/model:unknown")).toEqual({ base: "provider/model:unknown" });
+	});
+
+	it("resolves exact provider/id, bare ids and globs in pattern order", () => {
+		const all = [
+			...models,
+			model("openrouter", "anthropic/claude-opus", "Claude Opus"),
+			model("local", "bracketed-model[1m]"),
+		];
+		const resolved = resolveModelScope(["openai/gpt-5", "anthropic/*", "bracketed-model[1m]"], all);
+		// pi matches globs against both provider/id and bare id, so the slash in
+		// openrouter's `anthropic/claude-opus` id also satisfies `anthropic/*`.
+		expect(resolved.models.map(({ model }) => scopeModelKey(model))).toEqual([
+			"openai/gpt-5",
+			"anthropic/claude-sonnet",
+			"openrouter/anthropic/claude-opus",
+			"local/bracketed-model[1m]",
+		]);
+		expect(resolved.unmatched).toEqual([]);
+		expect(resolved.models[1]!.thinkingLevel).toBeUndefined();
+	});
+
+	it("keeps the thinking suffix as metadata and records unmatched patterns", () => {
+		const resolved = resolveModelScope(["anthropic/*:high", "nobody/*", "sonnet"], models);
+		expect(resolved.models.map(({ model }) => scopeModelKey(model))).toEqual(["anthropic/claude-sonnet"]);
+		expect(resolved.models[0]!.thinkingLevel).toBe("high");
+		expect(resolved.unmatched).toEqual(["nobody/*"]);
+	});
+
+	it("deduplicates a model matched by several patterns and preserves first-match order", () => {
+		const resolved = resolveModelScope(["openai/gpt-5", "*sonnet*", "anthropic/*"], models);
+		expect(resolved.models.map(({ model }) => scopeModelKey(model))).toEqual([
+			"openai/gpt-5",
+			"anthropic/claude-sonnet",
+		]);
+	});
+
+	it("treats an absent or empty pattern list as every model enabled", () => {
+		const none = resolveEnabledModels(undefined, models);
+		expect(none.allEnabled).toBe(true);
+		expect(none.enabledKeys).toEqual(["anthropic/claude-sonnet", "openai/gpt-5"]);
+		expect(resolveEnabledModels([], models).allEnabled).toBe(true);
+		const scoped = resolveEnabledModels(["openai/*"], models);
+		expect(scoped.allEnabled).toBe(false);
+		expect(scoped.enabledKeys).toEqual(["openai/gpt-5"]);
+	});
+});
+
+describe("model picker scope", () => {
+	it("resolves the picker's scoped keys from pi's patterns and falls back when none match", () => {
+		expect(scopedModelKeys(undefined, models)).toBeNull();
+		expect(scopedModelKeys([], models)).toBeNull();
+		expect(scopedModelKeys(["openai/*"], models)).toEqual(["openai/gpt-5"]);
+		expect(scopedModelKeys(["anthropic/claude-sonnet"], models)).toEqual(["anthropic/claude-sonnet"]);
+		// pi ignores an empty resolved scope, so the picker must show every model.
+		expect(scopedModelKeys(["nobody/*"], models)).toBeNull();
+	});
+
+	it("lists only the scoped subset, or the full list when no scope is configured", () => {
+		const keys = scopedModelKeys(["openai/*"], models);
+		expect(modelsForScope(models, keys).map((entry) => entry.id)).toEqual(["gpt-5"]);
+		expect(modelsForScope(models, null).map((entry) => entry.id)).toEqual(["claude-sonnet", "gpt-5"]);
+		// The scoped list follows the pattern order, not the catalogue order.
+		const ordered = scopedModelKeys(["openai/*", "anthropic/*"], models);
+		expect(modelsForScope(models, ordered).map((entry) => entry.id)).toEqual(["gpt-5", "claude-sonnet"]);
+	});
+});
+
+describe("scoped models on disk", () => {
+	let agentDir: string;
+	const provider: ModelProviderInput = {
+		id: "acme",
+		baseUrl: "https://api.acme.example/v1",
+		api: "openai-completions",
+		models: [{ id: "one", name: "One" }, { id: "two" }],
+	};
+	const readSettings = (): Raw => JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")) as Raw;
+
+	beforeEach(() => {
+		agentDir = mkdtempSync(join(tmpdir(), "pidesk-scoped-"));
+		process.env.PI_AGENT_DIR = agentDir;
+	});
+
+	afterEach(() => {
+		rmSync(agentDir, { recursive: true, force: true });
+		delete process.env.PI_AGENT_DIR;
+	});
+
+	it("reads enabledModels from disk for the picker without rewriting settings", async () => {
+		await saveModelProvider(provider);
+		const raw = { theme: "dark", defaultModel: "one", enabledModels: ["acme/one:high", "acme/*"] };
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify(raw));
+		const config = await listModelProviders();
+		expect(config.enabledModels).toEqual(["acme/one:high", "acme/*"]);
+		expect(readSettings()).toEqual(raw);
+	});
+
+	it("carries provider-qualified scope patterns through a provider rename", async () => {
+		await saveModelProvider(provider);
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enabledModels: ["acme/one", "acme/*", "two"] }));
+		const renamed = await saveModelProvider({ ...provider, id: "acme2", previousId: "acme" });
+		expect(renamed.enabledModels).toEqual(["acme2/one", "acme2/*", "two"]);
+		expect(readSettings().enabledModels).toEqual(["acme2/one", "acme2/*", "two"]);
+	});
+
+	it("leaves an ordinary provider edit from rewriting scoped settings", async () => {
+		await saveModelProvider(provider);
+		const raw = { enabledModels: ["acme/one"] };
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify(raw));
+		const before = JSON.stringify(readSettings());
+		const saved = await saveModelProvider({ ...provider, previousId: "acme", name: "Acme" });
+		expect(saved.enabledModels).toEqual(["acme/one"]);
+		expect(JSON.stringify(readSettings())).toBe(before);
+	});
+});

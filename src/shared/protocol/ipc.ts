@@ -1,0 +1,157 @@
+/**
+ * The IPC contract between the renderer bridge and the main process.
+ *
+ * Each channel declares its argument tuple and its result, so the renderer
+ * bridge and the backend handlers are both checked against one definition
+ * instead of relying on `as Promise<…>` casts.
+ */
+import type { CompactOutcome } from "../domain/compaction";
+import type { SessionTreePayload } from "../domain/session-tree";
+import type { UiSettings } from "../domain/settings";
+import type {
+	AppUpdateCheckResult,
+	AppUpdateInstallResult,
+	BootstrapPayload,
+	BuiltinProviderSummary,
+	BranchCheckoutResult,
+	DefaultModel,
+	DeleteSessionsResult,
+	ExtensionUiResponse,
+	FileListing,
+	FilePreview,
+	ForkMessage,
+	ForkOutcome,
+	RevertOutcome,
+	GitBranches,
+	GitChange,
+	GitCommit,
+	GitCommitDiff,
+	GitLogSearch,
+	GitDiff,
+	GitStatus,
+	ImageContent,
+	LiveSession,
+	McpConfig,
+	McpServerInput,
+	ModelProviderConfig,
+	ModelProviderInput,
+	ModelSummary,
+	ProviderCatalog,
+	ProviderCatalogInput,
+	MoveSessionsResult,
+	OpenWorkspace,
+	PiStatusPayload,
+	ProjectTrustState,
+	PromptAccepted,
+	SessionState,
+	SessionStats,
+	SessionSummary,
+	StartOptions,
+	SystemNotification,
+	ThinkingLevel,
+	TranscriptMessage,
+	WorkspaceBrowse,
+	WorkspaceResolution,
+	QuickCommitResult,
+	SendPromptPayload,
+} from "./types";
+
+export interface PiInvokeMap {
+	"pi:get-bootstrap": { args: []; result: BootstrapPayload };
+	"pi:get-project-trust": { args: [cwd: string]; result: ProjectTrustState };
+	"pi:set-project-trust": { args: [cwd: string, decision: boolean | null]; result: boolean | null };
+	"pi:browse-workspace": { args: [input: string]; result: WorkspaceBrowse };
+	"pi:list-workspaces": { args: []; result: string[] };
+	"pi:forget-workspace": { args: [path: string]; result: string[] };
+	"pi:resolve-workspace": { args: [input: string]; result: WorkspaceResolution };
+	"pi:open-workspaces": { args: []; result: OpenWorkspace[] };
+	"pi:workspace-add": { args: [cwd: string]; result: OpenWorkspace[] };
+	"pi:workspace-close": { args: [key: string]; result: OpenWorkspace[] };
+	"pi:open-path": { args: [target: string]; result: void };
+	"pi:notify": { args: [payload: SystemNotification]; result: void };
+
+	"pi:start": { args: [options: StartOptions]; result: PiStatusPayload };
+	"pi:wake": { args: []; result: boolean };
+	"pi:resume-interrupted": { args: []; result: void };
+	"pi:app-update-check": { args: []; result: AppUpdateCheckResult };
+	"pi:app-update-install": { args: []; result: AppUpdateInstallResult };
+	"pi:app-update-restart": { args: []; result: void };
+
+	"pi:mcp-list": { args: []; result: McpConfig };
+	"pi:mcp-save": { args: [input: McpServerInput]; result: McpConfig };
+	"pi:mcp-delete": { args: [name: string]; result: McpConfig };
+	"pi:mcp-set-enabled": { args: [name: string, enabled: boolean]; result: McpConfig };
+
+	"pi:model-providers-list": { args: []; result: ModelProviderConfig };
+	"pi:model-builtin-providers": { args: []; result: BuiltinProviderSummary[] };
+	"pi:model-provider-save": { args: [input: ModelProviderInput]; result: ModelProviderConfig };
+	"pi:model-provider-delete": { args: [id: string]; result: ModelProviderConfig };
+	"pi:model-provider-default": { args: [model: DefaultModel | null]; result: ModelProviderConfig };
+	"pi:model-provider-catalog": { args: [input: ProviderCatalogInput]; result: ProviderCatalog };
+
+	"pi:get-ui-settings": { args: []; result: UiSettings };
+	"pi:set-ui-settings": { args: [patch: Partial<UiSettings>]; result: UiSettings };
+
+	"pi:prompt": { args: [payload: SendPromptPayload]; result: PromptAccepted };
+	"pi:steer": { args: [message: string, images?: ImageContent[]]; result: "queued" | "handled" };
+	"pi:follow-up": { args: [message: string, images?: ImageContent[]]; result: "queued" | "handled" };
+	"pi:clear-queue": { args: []; result: { steering: string[]; followUp: string[] } };
+	"pi:abort": { args: []; result: void };
+
+	"pi:get-state": { args: [sessionPath?: string]; result: SessionState };
+	"pi:get-messages": { args: []; result: TranscriptMessage[] };
+	"pi:get-models": { args: []; result: ModelSummary[] };
+	"pi:set-model": { args: [provider: string, modelId: string]; result: void };
+	"pi:cycle-model": { args: []; result: { provider: string; id: string } | null };
+	"pi:get-thinking-levels": { args: []; result: ThinkingLevel[] };
+	"pi:set-thinking-level": { args: [level: ThinkingLevel]; result: void };
+	"pi:cycle-thinking-level": { args: []; result: ThinkingLevel | null };
+
+	"pi:new-session": { args: [cwd?: string]; result: PiStatusPayload };
+	"pi:switch-session": { args: [path: string, cwd?: string]; result: PiStatusPayload };
+	"pi:open-background": { args: [path: string, cwd?: string, hasTranscript?: boolean]; result: PiStatusPayload };
+	"pi:retain-sessions": { args: [keys: string[]]; result: void };
+	"pi:list-sessions": { args: [cwd: string]; result: SessionSummary[] };
+	"pi:list-archived-sessions": { args: [cwd: string]; result: SessionSummary[] };
+	"pi:session-messages": { args: [path: string]; result: TranscriptMessage[] };
+	"pi:archive-sessions": { args: [paths: string[]]; result: MoveSessionsResult };
+	"pi:restore-sessions": { args: [paths: string[]]; result: MoveSessionsResult };
+	"pi:live-session": { args: []; result: LiveSession | undefined };
+	"pi:live-sessions": { args: []; result: LiveSession[] };
+	"pi:delete-sessions": { args: [paths: string[]]; result: DeleteSessionsResult };
+	"pi:get-stats": { args: []; result: SessionStats };
+	"pi:rename-session": { args: [path: string, name: string]; result: void };
+	"pi:compact": { args: [instructions?: string]; result: CompactOutcome };
+	"pi:get-fork-messages": { args: []; result: ForkMessage[] };
+	"pi:fork": { args: [entryId: string]; result: ForkOutcome };
+	/**
+	 * Takes one user message back out of the conversation: the session file is cut
+	 * below it and pi reloads, so the answer carries the prompt for the composer.
+	 * An extension that vetoes the reload surfaces as a rejected promise.
+	 */
+	"pi:revert": { args: [entryId: string]; result: RevertOutcome };
+	"pi:session-tree": { args: [path?: string]; result: SessionTreePayload };
+	"pi:session-usage": { args: [path?: string]; result: unknown[] };
+
+	"pi:files-list": { args: [cwd: string, dir?: string]; result: FileListing };
+	"pi:files-preview": { args: [cwd: string, path: string]; result: FilePreview };
+	"pi:files-save": { args: [cwd: string, path: string, content: string]; result: FilePreview };
+	"pi:git-status": { args: [cwd: string]; result: GitStatus | null };
+	"pi:git-diff": { args: [cwd: string, path: string]; result: GitDiff };
+	"pi:git-log": { args: [cwd: string, search?: GitLogSearch]; result: GitCommit[] | null };
+	"pi:git-show": { args: [cwd: string, hash: string, path: string]; result: GitCommitDiff };
+	"pi:git-commit-files": { args: [cwd: string, hash: string]; result: GitChange[] | null };
+	"pi:git-branches": { args: [cwd: string]; result: GitBranches | null };
+	"pi:git-checkout": { args: [cwd: string, branch: string]; result: BranchCheckoutResult };
+	"pi:git-quick-commit": { args: [cwd: string]; result: QuickCommitResult };
+
+	/** Puts text on the desktop clipboard; the renderer has no other way to do it. */
+	"app:copy-text": { args: [text: string]; result: void };
+}
+
+/** Fire-and-forget channels (renderer → main). */
+export interface PiSendMap {
+	"pi:extension-ui-response": [response: ExtensionUiResponse];
+	/** A window-level failure, reported for the on-disk error log. */
+	"app:renderer-error": [message: string, stack?: string];
+}

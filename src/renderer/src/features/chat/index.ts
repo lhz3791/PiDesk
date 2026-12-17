@@ -1,0 +1,13 @@
+/** Feature public surface. */
+export * from "./model";
+export { Composer } from "./components/Composer";
+export { watchHiddenWindow } from "./hidden-window";
+export { useStickToBottom } from "./lib/use-stick-to-bottom";
+export {
+	StreamingItem,
+	TranscriptList,
+	TranscriptReadOnlyContext,
+	TranscriptToolsContext,
+} from "./components/Transcript";
+export { TranscriptScrollbar } from "./components/TranscriptScrollbar";
+export { TranscriptView } from "./components/TranscriptView";

@@ -1,0 +1,24 @@
+{
+	"compilerOptions": {
+		"target": "ES2022",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"lib": ["ES2023"],
+		"types": ["node"],
+		"strict": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"noFallthroughCasesInSwitch": true,
+		"skipLibCheck": true,
+		"esModuleInterop": true,
+		"resolveJsonModule": true,
+		"isolatedModules": true,
+		"composite": true,
+		"noEmit": true,
+		"baseUrl": ".",
+		"paths": {
+			"@shared/*": ["src/shared/*"]
+		}
+	},
+	"include": ["*.vite.config.ts", "src/main/**/*", "src/shared/**/*"]
+}

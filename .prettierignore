@@ -1,0 +1,12 @@
+out
+release
+node_modules
+build
+package-lock.json
+dist
+src-tauri/target
+src-tauri/gen
+README.md
+
+# Transcript exports land in the workspace as generated HTML.
+pi-session-*.html

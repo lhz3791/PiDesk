@@ -1,0 +1,192 @@
+/** A single compatibility operation on stdin. This tool has no agent
+ * controller, desktop IPC table, network listener or event loop
+ * waiting for another command. Rust owns all live processes and state. */
+import { mkdirSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+
+import { classifyCompactionFailure } from "@shared/domain/compaction";
+import { errorMessage } from "@shared/domain/errors";
+import { draftFromEntry, type SessionLine } from "@shared/domain/revert";
+import { buildSessionTree, leafOfEntries, type SessionTreeEntry } from "@shared/domain/session-tree";
+import type { PiInvokeMap } from "@shared/protocol/ipc";
+import type { ModelSummary, PiRuntimeInfo } from "@shared/protocol/types";
+import { importDesktopSettings, patchUiSettings, readSettings, uiSettings, writeSettings } from "./app/settings-store";
+import { appState } from "./app/state";
+import { initialCwd, initWorkspaces, persistWorkspaceList, recentWorkspaces } from "./app/workspace";
+import { runQuickCommitLocal } from "./features/git";
+import { deleteMcpServer, listMcpServers, saveMcpServer, setMcpServerEnabled } from "./features/mcp";
+import {
+	deleteModelProvider,
+	fetchProviderModels,
+	listBuiltinProviders,
+	listModelProviders,
+	saveModelProvider,
+	setDefaultModel,
+} from "./features/providers";
+import { resolvePiRuntime } from "./features/runtime";
+import {
+	archivePiSessions,
+	deletePiSessions,
+	readPiSessionEntries,
+	readPiSessionMessages,
+	readPiSessionUsageEntries,
+	renamePiSession,
+	repairSessionHeader,
+	restorePiSessions,
+	rewriteSessionAfterRevert,
+} from "./features/sessions";
+import { getProjectTrust, hasTrustRequiringResources, setProjectTrust } from "./features/trust";
+import { checkAppUpdate, downloadAppUpdate } from "./features/updates";
+import {
+	browseWorkspace,
+	forgetRecentWorkspace,
+	mergeRecentWorkspaces,
+	resolveWorkspacePath,
+} from "./features/workspace";
+import { initErrorLog, logError } from "./platform/logger";
+
+const profile = process.argv[2];
+if (!profile || !isAbsolute(profile)) throw new Error("An absolute desktop profile is required");
+mkdirSync(profile, { recursive: true, mode: 0o700 });
+initErrorLog(join(profile, "logs"));
+try {
+	importDesktopSettings(profile);
+} catch (error) {
+	logError("settings-import", error);
+}
+function nativeOnly(): never {
+	throw new Error("Handled by the native host");
+}
+appState.host = {
+	profile,
+	applyTheme() {},
+	notify: nativeOnly,
+	clipboard: { writeText: nativeOnly },
+	shell: { openPath: nativeOnly, openExternal: nativeOnly },
+};
+initWorkspaces();
+const folders = appState.workspaces;
+function checked(cwd: string): string {
+	if (!folders.keyOf(cwd)) throw new Error("That folder is not open");
+	return cwd;
+}
+
+type Commands = {
+	[K in keyof PiInvokeMap]?: (
+		...args: PiInvokeMap[K]["args"]
+	) => PiInvokeMap[K]["result"] | Promise<PiInvokeMap[K]["result"]>;
+};
+const commands: Commands = {
+	"pi:get-ui-settings": uiSettings,
+	"pi:set-ui-settings": patchUiSettings,
+	"pi:browse-workspace": (input) => browseWorkspace(input, initialCwd()),
+	"pi:resolve-workspace": (input) => resolveWorkspacePath(input.trim(), initialCwd()),
+	"pi:open-workspaces": () => folders.list(),
+	"pi:workspace-add": (input) => {
+		const target = resolveWorkspacePath(input, initialCwd());
+		if (!target.ok || !folders.add(target.cwd).ok) throw new Error("That folder could not be opened");
+		persistWorkspaceList();
+		return folders.list();
+	},
+	"pi:workspace-close": (key) => {
+		if (!folders.keyOf(key)) return folders.list();
+		if (!folders.remove(key)) throw new Error("The last open workspace cannot be closed");
+		persistWorkspaceList({ lastCwd: folders.active()?.cwd });
+		return folders.list();
+	},
+	"pi:list-workspaces": recentWorkspaces,
+	"pi:forget-workspace": (path) => {
+		writeSettings({ recentCwds: forgetRecentWorkspace(readSettings().recentCwds ?? [], path) });
+		return recentWorkspaces();
+	},
+	"pi:get-project-trust": (cwd) => {
+		const saved = getProjectTrust(checked(cwd));
+		const needsDecision = hasTrustRequiringResources(cwd);
+		return { cwd, saved, needsDecision, sessionOnly: needsDecision && saved !== false };
+	},
+	"pi:set-project-trust": (cwd, decision) => {
+		setProjectTrust(checked(cwd), decision);
+		return getProjectTrust(cwd);
+	},
+	"pi:session-messages": readPiSessionMessages,
+	"pi:session-tree": async (path) => {
+		const entries = path ? await readPiSessionEntries(path) : [];
+		return { sessionPath: path, ...buildSessionTree(entries, leafOfEntries(entries)) };
+	},
+	"pi:session-usage": (path) => (path ? readPiSessionUsageEntries(path) : []),
+	"pi:archive-sessions": archivePiSessions,
+	"pi:restore-sessions": restorePiSessions,
+	"pi:delete-sessions": (paths) => deletePiSessions(paths),
+	"pi:rename-session": (path, name) => renamePiSession(path, name.trim()),
+	"pi:mcp-list": listMcpServers,
+	"pi:mcp-save": saveMcpServer,
+	"pi:mcp-delete": deleteMcpServer,
+	"pi:mcp-set-enabled": setMcpServerEnabled,
+	"pi:model-providers-list": listModelProviders,
+	"pi:model-builtin-providers": listBuiltinProviders,
+	"pi:model-provider-save": saveModelProvider,
+	"pi:model-provider-delete": deleteModelProvider,
+	"pi:model-provider-default": setDefaultModel,
+	"pi:model-provider-catalog": fetchProviderModels,
+};
+
+interface ToolCall {
+	channel: string;
+	args: unknown[];
+	model?: ModelSummary;
+	runtime?: PiRuntimeInfo;
+}
+async function execute({ channel, args, model, runtime }: ToolCall): Promise<unknown> {
+	const path = String(args[0] ?? "");
+	switch (channel) {
+		case "pi:get-bootstrap": {
+			const cwd = initialCwd();
+			return {
+				cwd,
+				workspaces: folders.list(),
+				activeWorkspace: folders.keyOf(cwd) ?? cwd,
+				runtime: await resolvePiRuntime(cwd, undefined, "manifest").catch(() => undefined),
+				platform: process.platform,
+			};
+		}
+		// Private helper channels: only Rust reaches these, with its compiled version.
+		case "update:check":
+			return checkAppUpdate(String(args[0] ?? ""));
+		case "update:prepare":
+			return downloadAppUpdate(String(args[0] ?? ""), join(profile, "updates"));
+		case "prepare":
+			return {
+				runtime: runtime ?? (await resolvePiRuntime(checked(path), undefined, "manifest")),
+				approve: getProjectTrust(checked(path)) !== false,
+			};
+		case "remember": {
+			folders.setActive(checked(path));
+			persistWorkspaceList({ lastCwd: path, recentCwds: mergeRecentWorkspaces(readSettings().recentCwds ?? [], path) });
+			return;
+		}
+		case "repair":
+			return repairSessionHeader(path, checked(String(args[1])));
+		case "tree":
+			return { sessionPath: path, ...buildSessionTree(args[1] as SessionTreeEntry[], args[2] as string | null) };
+		case "cut": {
+			const draft = draftFromEntry(args[2] as SessionLine);
+			if (!draft.text.trim() || !rewriteSessionAfterRevert(path, String(args[1])).removed)
+				throw new Error("That message is no longer in the session");
+			// Rust owns the .revert-bak until the live agent reloads successfully.
+			return draft;
+		}
+		case "compact-error":
+			return classifyCompactionFailure(path);
+		case "pi:git-quick-commit":
+			return runQuickCommitLocal(checked(path), runtime ?? (await resolvePiRuntime(path)), model);
+		default: {
+			const invoke = commands[channel as keyof PiInvokeMap] as ((...args: unknown[]) => unknown) | undefined;
+			if (!invoke || !Object.hasOwn(commands, channel)) throw new Error("Unknown tool");
+			return invoke(...args);
+		}
+	}
+}
+void execute(JSON.parse(readFileSync(0, "utf8")) as ToolCall).then(
+	(data) => process.stdout.write(JSON.stringify({ data })),
+	(error: unknown) => process.stdout.write(JSON.stringify({ error: errorMessage(error) })),
+);

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=PiDesk
+Comment=Desktop client for the pi coding agent
+Type=Application
+Exec=/opt/PiDesk/pidesk-desktop
+Icon=pidesk-desktop
+StartupWMClass=pidesk-desktop
+Terminal=false
+Categories=Development;
+Keywords=pidesk;pi;ai;agent;coding;developer;
