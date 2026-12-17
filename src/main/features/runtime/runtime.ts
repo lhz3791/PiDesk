@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
+import { PI_CLI_MISSING_MESSAGE } from "@shared/domain/runtime";
 import type { PiRuntimeInfo } from "@shared/protocol/types";
 
 import { isFile } from "../../platform/fs";
@@ -57,10 +58,26 @@ function resolveFromNodeModules(startDir: string): string | undefined {
 	}
 }
 
+function pathSearchDirs(): string[] {
+	const dirs = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+	if (isWindows) return dirs;
+	// Desktop launchers on Linux/macOS often omit user-local bin dirs that interactive shells add.
+	const home = homedir();
+	const extras = [
+		join(home, ".pi", "agent", "bin"),
+		join(home, ".local", "bin"),
+		join(home, ".volta", "bin"),
+		join(home, ".fnm", "current", "bin"),
+	];
+	for (const extra of extras) {
+		if (!dirs.includes(extra)) dirs.push(extra);
+	}
+	return dirs;
+}
+
 function resolveFromPath(): string | undefined {
 	const extensions = isWindows ? ["", ".cmd", ".exe", ".bat"] : [""];
-	for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-		if (!dir) continue;
+	for (const dir of pathSearchDirs()) {
 		for (const extension of extensions) {
 			const bin = join(dir, `pi${extension}`);
 			if (!isFile(bin)) continue;
@@ -230,9 +247,7 @@ export async function resolvePiRuntime(
 	}
 
 	if (!cliPath) {
-		throw new Error(
-			"Could not find the pi CLI. Install it with `npm i -g @earendil-works/pi-coding-agent`, or set PIDESK_CLI to the path of pi's dist/cli.js.",
-		);
+		throw new Error(PI_CLI_MISSING_MESSAGE);
 	}
 
 	const version = versionSource === "manifest" ? manifestVersion(cliPath) : await piVersion(cliPath, nodePath);

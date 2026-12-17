@@ -212,15 +212,18 @@ function MessageActions({ text, fromEnd }: { text: string; fromEnd: number }) {
 	const t = useT();
 	const forkFromMessage = usePiStore((state) => state.forkFromMessage);
 	const revertMessage = usePiStore((state) => state.revertMessage);
-	const disabled = usePiStore(
-		(state) => state.status !== "ready" || Boolean(state.session?.isStreaming || state.session?.isCompacting),
-	);
+	const available = usePiStore((state) => state.status === "ready");
+	// Omit the buttons while pi is not ready instead of leaving disabled nodes
+	// hidden at opacity: 0: disabled flex children still reserve 64px of empty
+	// space between the sent clock and the bubble, and toggling `:disabled` on
+	// an existing button inside a contained hover row can leave WebKitGTK stuck
+	// at opacity: 0. Clicking edit or fork during an active run aborts it first.
+	if (!available) return null;
 	return (
 		<>
 			<button
 				type="button"
 				className="message-action"
-				disabled={disabled}
 				title={t("transcript.editFromHere")}
 				aria-label={t("transcript.editFromHere")}
 				onClick={() => void revertMessage(text, fromEnd)}
@@ -230,7 +233,6 @@ function MessageActions({ text, fromEnd }: { text: string; fromEnd: number }) {
 			<button
 				type="button"
 				className="message-action"
-				disabled={disabled}
 				title={t("transcript.forkFromHere")}
 				aria-label={t("transcript.forkFromHere")}
 				onClick={() => void forkFromMessage(text)}
@@ -286,7 +288,9 @@ export const TranscriptItemView = memo(function TranscriptItemView({
 							{sent}
 						</time>
 					) : null}
-					{!readOnly && item.text?.trim() ? <MessageActions text={item.text} fromEnd={fromEnd ?? 0} /> : null}
+					{!readOnly && !item.streaming && item.text?.trim() ? (
+						<MessageActions text={item.text} fromEnd={fromEnd ?? 0} />
+					) : null}
 					<div className="message-body">
 						{item.text}
 						{item.displayKey || item.images?.length ? (

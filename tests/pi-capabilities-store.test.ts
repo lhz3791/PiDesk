@@ -14,6 +14,7 @@ const bridge = {
 	prompt: vi.fn(),
 	steer: vi.fn(),
 	followUp: vi.fn(),
+	abort: vi.fn(),
 	clearQueue: vi.fn(),
 	getForkMessages: vi.fn(),
 	fork: vi.fn(),
@@ -36,6 +37,7 @@ beforeEach(() => {
 	bridge.getLiveSessions.mockResolvedValue([]);
 	bridge.getForkMessages.mockResolvedValue([]);
 	bridge.fork.mockResolvedValue({ text: "", cancelled: false });
+	bridge.abort.mockResolvedValue(undefined);
 	bridge.clearQueue.mockResolvedValue(undefined);
 	bridge.revert.mockResolvedValue({ text: "" });
 	bridge.getAvailableModels.mockResolvedValue([]);
@@ -254,6 +256,35 @@ describe("forking from a user message", () => {
 		expect(bridge.fork).not.toHaveBeenCalled();
 		expect(store.getState().notices).toHaveLength(1);
 	});
+
+	it("aborts an active run before forking from a user message", async () => {
+		const store = await freshStore(true);
+		const order: string[] = [];
+		bridge.clearQueue.mockImplementation(async () => {
+			order.push("clearQueue");
+		});
+		bridge.abort.mockImplementation(async () => {
+			order.push("abort");
+		});
+		bridge.getForkMessages.mockImplementation(async () => {
+			order.push("getForkMessages");
+			return [{ entryId: "e2", text: "run the tests" }];
+		});
+		bridge.fork.mockImplementation(async () => {
+			order.push("fork");
+			return { text: "run the tests", cancelled: false };
+		});
+		store.setState({
+			queue: { steering: ["extra"], followUp: [] },
+			streaming: { itemId: "s1", text: "partial", thinking: "", toolCalls: {}, timestamp: 1 },
+		});
+
+		await store.getState().forkFromMessage("run the tests");
+
+		expect(order).toEqual(["clearQueue", "abort", "getForkMessages", "fork"]);
+		expect(store.getState().streaming).toBeNull();
+		expect(store.getState().queue).toEqual({ steering: [], followUp: [] });
+	});
 });
 
 describe("taking a prompt back", () => {
@@ -304,5 +335,34 @@ describe("taking a prompt back", () => {
 		expect(store.getState().notices.at(-1)?.detail).toContain("pi did not switch to that session");
 		const window = (globalThis as unknown as { window: { dispatchEvent: ReturnType<typeof vi.fn> } }).window;
 		expect(window.dispatchEvent).not.toHaveBeenCalled();
+	});
+
+	it("aborts an active run before reverting a message back to the composer", async () => {
+		const store = await freshStore(true);
+		const order: string[] = [];
+		bridge.abort.mockImplementation(async () => {
+			order.push("abort");
+		});
+		bridge.getForkMessages.mockImplementation(async () => {
+			order.push("getForkMessages");
+			return [{ entryId: "e1", text: "run the tests" }];
+		});
+		bridge.revert.mockImplementation(async () => {
+			order.push("revert");
+			return { text: "run the tests", images: [image] };
+		});
+		store.setState({
+			streaming: { itemId: "s1", text: "partial", thinking: "", toolCalls: {}, timestamp: 1 },
+		});
+
+		await store.getState().revertMessage("run the tests", 0);
+
+		expect(order).toEqual(["abort", "getForkMessages", "revert"]);
+		expect(store.getState().streaming).toBeNull();
+		const window = (globalThis as unknown as { window: { dispatchEvent: ReturnType<typeof vi.fn> } }).window;
+		expect(window.dispatchEvent.mock.calls.at(-1)?.[0]).toMatchObject({
+			type: "pi:set-editor-text",
+			detail: { text: "run the tests", images: [image] },
+		});
 	});
 });

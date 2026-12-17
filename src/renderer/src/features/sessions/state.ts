@@ -195,6 +195,8 @@ export function createSessionActions(
 				// process could not take keeps its selection so the notice has a target.
 				const moved = new Set(result.moved);
 				get().forgetSplitPanes([...moved]);
+				const previewed = get().sessionPreview;
+				if (previewed && moved.has(previewed.summary.path)) get().closeSessionPreview();
 				// Archive moves the file, so the old path stops naming a live session;
 				// a stale pin would sit in the settings forever.
 				void useUiStore.getState().unpinSessions([...moved]);
@@ -318,7 +320,7 @@ export function createSessionActions(
 			}
 		},
 
-		async previewSession(entry, historyEntryId) {
+		async previewSession(entry, historyEntryId, options) {
 			// The row toggles: pressing the archived session already on screen returns to
 			// the chat, exactly like the file viewer's rows do.
 			if (get().sessionPreview?.summary.path === entry.path) {
@@ -326,7 +328,7 @@ export function createSessionActions(
 				return;
 			}
 			const request = beginPreviewRead();
-			const source = { summary: entry, historyEntryId };
+			const source = { summary: entry, historyEntryId, ...(options?.readOnly ? { readOnly: true } : {}) };
 			set({
 				// The preview takes the transcript's place, so an open file or comparison
 				// has to give the column back.

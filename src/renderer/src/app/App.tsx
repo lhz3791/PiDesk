@@ -17,6 +17,7 @@ import { isWindowChromePress, useMainFocus } from "../shared/lib/use-main-focus"
 import { SplitDropHint, SplitPanes, useSplitDropTarget } from "../features/split";
 import { MainViewer } from "../features/viewer";
 import { WorkspaceDialog } from "../features/workspace";
+import { t } from "../i18n";
 import { useUiStore } from "./settings-store";
 import { usePiStore } from "./store";
 import { Rightbar } from "./Rightbar";
@@ -70,6 +71,7 @@ export default function App() {
 	const status = usePiStore((state) => state.status);
 	const statusMessage = usePiStore((state) => state.statusMessage);
 	const statusStderr = usePiStore((state) => state.statusStderr);
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const dormant = usePiStore((state) => state.dormant);
 	// A boolean, not the fields: the transcript must yield its place to the
 	// inline viewer without App re-rendering on unrelated store writes.
@@ -165,8 +167,12 @@ export default function App() {
 			// exposes the forward cycle.
 			if (meta && !event.shiftKey && event.key.toLowerCase() === "p") {
 				event.preventDefault();
-				void usePiStore
-					.getState()
+				const store = usePiStore.getState();
+				if (store.runtimeMissing) {
+					store.pushNotice("info", t("setup.installFirst"));
+					return;
+				}
+				void store
 					.cycleModel()
 					.catch((error: unknown) => usePiStore.getState().pushNotice("error", errorMessage(error)));
 			}
@@ -216,7 +222,7 @@ export default function App() {
 					</div>
 				)}
 
-				{status === "error" && statusMessage ? (
+				{!runtimeMissing && status === "error" && statusMessage ? (
 					<div style={{ padding: "12px 26px 0" }}>
 						<div className="notice" data-level="error" style={{ position: "static", maxWidth: "none" }}>
 							<div className="notice-body">

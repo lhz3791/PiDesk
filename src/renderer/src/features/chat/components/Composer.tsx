@@ -1,10 +1,10 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
 import type { ImageContent } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
-import { ArrowUpIcon, CrossIcon, Icon, PencilIcon } from "../../../shared/ui";
+import { ArrowUpIcon, Icon } from "../../../shared/ui";
 import { useComposerTransfer } from "../lib/use-composer-transfer";
 import {
 	MAX_IMAGES,
@@ -67,62 +67,6 @@ function StopIcon() {
 	);
 }
 
-/**
- * One message waiting in pi's queue, with the two things the user can still do.
- *
- * The text takes the shrinking role and the buttons keep their size: a long
- * prompt used to push the actions out of the chip's clipped box, which made a
- * queued message look like it could no longer be touched. Editing returns the
- * prompt (and its images) to the composer, deleting drops just this one.
- */
-const QueuedBadge = memo(function QueuedBadge({
-	kind,
-	label,
-	message,
-	index,
-	onEdit,
-	onRemove,
-}: {
-	kind: "steering" | "followUp";
-	label: string;
-	message: string;
-	index: number;
-	onEdit: (kind: "steering" | "followUp", index: number) => Promise<void>;
-	onRemove: (kind: "steering" | "followUp", index: number) => Promise<boolean>;
-}) {
-	const t = useT();
-	return (
-		<span className="queue-badge" title={`${label} ${message}`}>
-			<span className="queue-badge-text">
-				<span className="queue-badge-kind">{label}</span> {message}
-			</span>
-			{/* The pair sits in one tight group at the chip's right edge: two separate
-			    flex children spaced by the chip's own gap read as two unrelated
-			    controls, and made the chip look wider than its text needs. */}
-			<span className="queue-badge-actions">
-				<button
-					type="button"
-					className="queue-action"
-					onClick={() => void onEdit(kind, index)}
-					title={t("composer.editQueued")}
-					aria-label={t("composer.editQueued")}
-				>
-					<PencilIcon size={12} />
-				</button>
-				<button
-					type="button"
-					className="queue-action queue-remove"
-					onClick={() => void onRemove(kind, index)}
-					title={t("composer.removeQueued")}
-					aria-label={t("composer.removeQueued")}
-				>
-					<CrossIcon />
-				</button>
-			</span>
-		</span>
-	);
-});
-
 export function Composer() {
 	const t = useT();
 	const [text, setText] = useState("");
@@ -136,15 +80,13 @@ export function Composer() {
 	const streaming = usePiStore((state) => Boolean(state.session?.isStreaming));
 	const compacting = usePiStore((state) => Boolean(state.session?.isCompacting));
 	const status = usePiStore((state) => state.status);
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	// An open blocks its send, not its draft: the conversation can be replaced
 	// under the composer (the previous one stays until the answer lands) and a
 	// session that is still loading takes no input, so `opening` is the window the
 	// send has to wait out. The text itself stays editable throughout.
 	const opening = usePiStore((state) => state.opening);
-	const queue = usePiStore((state) => state.queue);
 	const sendPrompt = usePiStore((state) => state.sendPrompt);
-	const removeQueuedMessage = usePiStore((state) => state.removeQueuedMessage);
-	const editQueuedMessage = usePiStore((state) => state.editQueuedMessage);
 	const abort = usePiStore((state) => state.abort);
 	const pushNotice = usePiStore((state) => state.pushNotice);
 	const activeSessionKey = usePiStore((state) => state.activeSessionKey);
@@ -324,6 +266,10 @@ export function Composer() {
 		onPasteShortcut(event);
 		if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
 			event.preventDefault();
+			if (runtimeMissing) {
+				if (hasDraft) pushNotice("info", t("setup.installFirst"));
+				return;
+			}
 			void submit();
 			return;
 		}
@@ -348,32 +294,6 @@ export function Composer() {
 						<button type="button" className="text-button" onClick={() => void abort()}>
 							{t("composer.autoContinueStop")}
 						</button>
-					</div>
-				) : null}
-				{queue.steering.length || queue.followUp.length ? (
-					<div className="queue-badges">
-						{queue.steering.map((message, index) => (
-							<QueuedBadge
-								key={`steer-${index}`}
-								kind="steering"
-								label={t("composer.queueSteer")}
-								message={message}
-								index={index}
-								onEdit={editQueuedMessage}
-								onRemove={removeQueuedMessage}
-							/>
-						))}
-						{queue.followUp.map((message, index) => (
-							<QueuedBadge
-								key={`follow-${index}`}
-								kind="followUp"
-								label={t("composer.queueNext")}
-								message={message}
-								index={index}
-								onEdit={editQueuedMessage}
-								onRemove={removeQueuedMessage}
-							/>
-						))}
 					</div>
 				) : null}
 				<div className="composer-card">
@@ -407,7 +327,13 @@ export function Composer() {
 							ref={textareaRef}
 							value={text}
 							placeholder={
-								compacting ? t("composer.compacting") : streaming ? t("composer.streaming") : t("composer.idle")
+								runtimeMissing
+									? t("composer.missingPi")
+									: compacting
+										? t("composer.compacting")
+										: streaming
+											? t("composer.streaming")
+											: t("composer.idle")
 							}
 							onChange={(event) => {
 								setText(event.target.value);
@@ -421,10 +347,10 @@ export function Composer() {
 							<button
 								type="button"
 								className="attach-button"
-								disabled={picking}
+								disabled={picking || runtimeMissing}
 								onClick={() => void pickFiles(fileInputRef.current)}
-								title={t("composer.attachFile")}
-								aria-label={t("composer.attachFile")}
+								title={runtimeMissing ? t("composer.missingPiHint") : t("composer.attachFile")}
+								aria-label={runtimeMissing ? t("composer.missingPiHint") : t("composer.attachFile")}
 							>
 								<PaperclipIcon />
 							</button>
@@ -448,7 +374,7 @@ export function Composer() {
 										className="send-button"
 										disabled={!canSend}
 										onClick={() => void submit()}
-										title={t("composer.send")}
+										title={runtimeMissing ? t("composer.missingPiHint") : t("composer.send")}
 										aria-label={t("composer.send")}
 									>
 										<ArrowUpIcon size={15} />

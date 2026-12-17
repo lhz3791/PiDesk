@@ -28,6 +28,7 @@ function GitToolbar() {
 	const refreshGit = usePiStore((state) => state.refreshGit);
 	const committing = usePiStore((state) => state.gitCommitting);
 	const quickCommit = usePiStore((state) => state.quickCommit);
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const hasChanges = Boolean(status?.changes.length);
 	const label = t(committing ? "git.committing" : "git.commitPush");
 
@@ -39,9 +40,11 @@ function GitToolbar() {
 					<button
 						className="link-button icon-button git-quick-commit"
 						aria-label={label}
-						disabled={committing || !hasChanges}
+						disabled={committing || !hasChanges || runtimeMissing}
 						aria-busy={committing}
-						title={!committing && !hasChanges ? t("git.commitNoChanges") : label}
+						title={
+							runtimeMissing ? t("git.commitNeedsPi") : !committing && !hasChanges ? t("git.commitNoChanges") : label
+						}
 						onClick={() => void quickCommit()}
 					>
 						<CheckIcon size={16} />

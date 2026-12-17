@@ -711,6 +711,8 @@ export interface WorkspaceBrowse {
 export interface BootstrapPayload {
 	cwd: string;
 	runtime?: PiRuntimeInfo;
+	/** True when bootstrap explicitly confirmed no local pi CLI is installed. */
+	runtimeMissing?: boolean;
 	/** Folders open at once; the sidebar shows one of them at a time. */
 	workspaces: OpenWorkspace[];
 	/** Key of the workspace the payload's `cwd` and session listing describe. */

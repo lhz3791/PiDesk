@@ -26,11 +26,18 @@ import { createExtensionActions } from "../features/dialogs/state";
 import { forgetSessionPath, markSessionUsed } from "../features/chat/buffers";
 import {
 	adoptBootstrap,
+	applyModelProvidersConfig,
 	applyStatusUpdate,
 	attachBridgeListeners,
 	commitOpen,
+	focusSetupGuide,
+	handleStartFailure,
+	missingRuntimePatch,
+	openOfflineSession,
 	reportOpenFailure,
+	retryPiRuntime,
 	statusFields,
+	wakeDormantSession,
 	type StartupResumeRef,
 } from "./store-lifecycle";
 
@@ -59,6 +66,9 @@ export const usePiStore = create<PiStore>((set, get) => {
 		...createSplitActions(api),
 		bootstrap: undefined,
 		status: "starting",
+		runtimeMissing: false,
+		checkingRuntime: false,
+		runtimeCheckFailed: false,
 		dormant: false,
 		cwd: "",
 		workspaces: {},
@@ -163,7 +173,8 @@ export const usePiStore = create<PiStore>((set, get) => {
 				// A reloaded view already owns its session and must never replace it.
 				const native = Boolean(tauriCore());
 				if (!get().activeSessionKey) {
-					await get().start({ cwd: bootstrap.cwd, defer: native || undefined });
+					if (bootstrap.runtimeMissing) set(missingRuntimePatch(false));
+					else await get().start({ cwd: bootstrap.cwd, defer: native || undefined });
 				}
 
 				// Recovery can launch background agents too. Leave the journal intact
@@ -215,9 +226,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 					defer: options?.defer,
 				});
 			} catch (error) {
-				// The process is gone: the banner is the only thing left to say so.
-				set({ ...statusFields({ status: "error", message: errorMessage(error) }), opening: null });
-				get().pushNotice("error", errorMessage(error));
+				handleStartFailure(api, error);
 				return;
 			}
 			if (request !== activationSequence) return;
@@ -263,30 +272,23 @@ export const usePiStore = create<PiStore>((set, get) => {
 			});
 		},
 
-		async wake() {
-			// Only the flag flips here: the `starting` status is already on screen,
-			// and the boot's `ready` status is what unlocks the composer.
-			if (!get().dormant) return;
-			set({ dormant: false });
-			try {
-				await window.pi.wake();
-			} catch (error) {
-				get().pushNotice("error", t("store.wakeFailed"), errorMessage(error));
-			}
+		wake() {
+			return wakeDormantSession(api);
 		},
 
-		async applyModelProviders() {
-			// Settings only writes the files. pi loads the catalog once per process and
-			// has no RPC to reload it, so the new endpoint becomes selectable by
-			// restarting the open session, refusing to cut a reply off.
-			if (get().session?.isStreaming || Object.values(get().runningSessions).some(Boolean)) {
-				get().pushNotice("warning", t("provider.applyBusy"));
-				return;
-			}
-			await get().start({ cwd: get().cwd, sessionPath: get().activePath, restart: true });
+		retryRuntime() {
+			return retryPiRuntime(api);
+		},
+
+		applyModelProviders() {
+			return applyModelProvidersConfig(api);
 		},
 
 		async newSession(options) {
+			if (get().runtimeMissing) {
+				await focusSetupGuide(api, options?.cwd);
+				return;
+			}
 			// Each folder row starts its own session, so the action carries the project
 			// it belongs to; no cwd means the folder on screen (the keyboard shortcut).
 			const cwd = options?.cwd ?? get().cwd;
@@ -327,6 +329,10 @@ export const usePiStore = create<PiStore>((set, get) => {
 			const state = get();
 			const view = state.workspaces[key];
 			if (!view) return;
+			if (state.runtimeMissing) {
+				await openOfflineSession(api, key, path);
+				return;
+			}
 			if (key === state.activeWorkspaceKey) {
 				await get().switchSession(path);
 				return;

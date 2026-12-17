@@ -36,8 +36,10 @@ export function SessionPreviewHeader({ preview }: { preview: SessionPreview }) {
 				<span className="topbar-subtitle">{formatRelativeTime(preview.summary.modified, locale)}</span>
 			</div>
 			<div className="topbar-actions">
-				<span className="pill">{t(preview.historyEntryId ? "history.title" : "preview.badge")}</span>
-				{!preview.historyEntryId ? (
+				<span className="pill">
+					{t(preview.historyEntryId ? "history.title" : preview.readOnly ? "preview.readOnly" : "preview.badge")}
+				</span>
+				{!preview.historyEntryId && !preview.readOnly ? (
 					<button className="text-button" onClick={() => void restoreOne(preview.summary.path)} disabled={archiving}>
 						{archiving ? t("sidebar.restoring") : t("sidebar.restore")}
 					</button>

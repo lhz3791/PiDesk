@@ -9,7 +9,13 @@ export function createNoticeActions({ set }: StoreApi): Pick<PiStore, "pushNotic
 	return {
 		pushNotice(level, message, detail) {
 			const notice: Notice = { id: nextId("notice"), level, message, detail, timestamp: Date.now() };
-			set((state) => ({ notices: [...state.notices, notice].slice(-6) }));
+			// Collapse identical active notices so repeated clicks against a broken state never stack duplicates.
+			set((state) => {
+				const rest = state.notices.filter(
+					(existing) => !(existing.level === level && existing.message === message && existing.detail === detail),
+				);
+				return { notices: [...rest, notice].slice(-6) };
+			});
 		},
 
 		dismissNotice(id) {

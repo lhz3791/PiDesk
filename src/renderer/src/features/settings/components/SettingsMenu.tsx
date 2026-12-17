@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { useT } from "../../../i18n";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
@@ -29,6 +29,15 @@ export function SettingsMenu() {
 	const ref = useRef<HTMLDivElement | null>(null);
 	const close = useCallback(() => setOpen(false), []);
 	useDismissPopover(open, ref, close);
+
+	useEffect(() => {
+		const openProviders = () => {
+			setOpen(false);
+			setProvidersOpen(true);
+		};
+		window.addEventListener("pi:open-providers", openProviders);
+		return () => window.removeEventListener("pi:open-providers", openProviders);
+	}, []);
 
 	return (
 		<div className="settings-menu" ref={ref}>

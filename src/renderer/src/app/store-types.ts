@@ -59,6 +59,8 @@ export interface AutoContinueState {
 export interface SessionPreview {
 	summary: SessionSummary;
 	historyEntryId?: string;
+	/** True when previewing a live (non-archived) session read-only while pi is missing. */
+	readOnly?: boolean;
 	focus?: { id: string; nonce: number };
 	loading: boolean;
 	items: TranscriptItem[];
@@ -71,6 +73,12 @@ export interface PiStore {
 	status: PiStatusPayload["status"];
 	statusMessage?: string;
 	statusStderr?: string;
+	/** True when no local pi CLI could be found; drives onboarding and offline degradation. */
+	runtimeMissing: boolean;
+	/** True while the user's explicit runtime re-detection is in flight. */
+	checkingRuntime: boolean;
+	/** Set after an explicit re-check still failed to locate pi, to show inline feedback. */
+	runtimeCheckFailed: boolean;
 	/**
 	 * True while the resumed session is on screen without its pi process: the
 	 * transcript came from the file and the first interaction boots the process
@@ -226,6 +234,8 @@ export interface PiStore {
 	handleBootstrapChanged(bootstrap: BootstrapPayload): Promise<void>;
 	/** Boots the pi process behind a dormant resume; a no-op once one is booting. */
 	wake(): Promise<void>;
+	/** Re-checks for a newly installed pi CLI and starts the active workspace if found. */
+	retryRuntime(): Promise<boolean>;
 	/**
 	 * Restores the stored view for `key` (when present), then replays everything
 	 * the session emitted while it was in the background. Returns true when the
@@ -321,7 +331,7 @@ export interface PiStore {
 	openCommitFile(change: GitChange): void;
 	closeCommitFile(): void;
 	/** Reads an archive or a history entry outside the active context without switching pi sessions. */
-	previewSession(entry: SessionSummary, historyEntryId?: string): Promise<void>;
+	previewSession(entry: SessionSummary, historyEntryId?: string, options?: { readOnly?: boolean }): Promise<void>;
 	closeSessionPreview(): void;
 	/** Re-reads the working-tree status and recent commits; the git tab and the diff pane both feed on them. */
 	refreshGit(): Promise<void>;

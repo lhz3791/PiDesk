@@ -123,6 +123,11 @@ export function createSplitActions(
 		async addSplitPane(path, cwd) {
 			if (!path) return;
 			const state = get();
+			if (state.runtimeMissing) {
+				const workspaceKey = keyForCwd(state.workspaces, cwd ?? state.cwd) ?? state.activeWorkspaceKey;
+				await get().openWorkspaceSession(workspaceKey, path);
+				return;
+			}
 			if (path === state.activePath) return;
 			// A pane already showing the session is a focus request, not a duplicate.
 			if (state.extraPanes.some((pane) => pane.path === path)) {

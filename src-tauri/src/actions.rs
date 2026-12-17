@@ -127,6 +127,7 @@ impl Agents {
                 .unwrap_or_default(),
             "pi:get-fork-messages" => call("get_fork_messages")?["messages"].take(),
             "pi:fork" => {
+                self.stop_for_branch_action(&a)?;
                 let _guard = self.switch.lock().unwrap();
                 ensure!(self.is_active(&a) && a.confirmed_idle(), "Session is busy");
                 let answer = a.ask(json!({"type":"fork","entryId":first}))?;
@@ -220,7 +221,29 @@ impl Agents {
                 .emit("pi:sessions-changed", json!({"cwd":a.cwd}))
         }
     }
+    /// Stops an active turn (streaming, compaction, retry, or queued prompts)
+    /// before forking or reverting the active session. Runs outside `self.switch`
+    /// so abort never blocks session switching while pi unwinds.
+    fn stop_for_branch_action(&self, a: &Arc<Agent>) -> Result<()> {
+        ensure!(self.is_active(a), "Session changed");
+        if !a.busy() && idle(&a.switch_state()?) {
+            return Ok(());
+        }
+        self.cancel_retry(a);
+        self.journal.forget(a);
+        // Clear queued steering/follow-up messages before aborting so pi does not
+        // start another turn while unwinding and `pendingMessageCount` reaches 0.
+        let _ = a.ask(json!({"type":"clear_queue"}));
+        a.ask(json!({"type":"abort"}))?;
+        // `abort` awaits pi's idle boundary, so sync local flags once pi confirms
+        // idleness instead of racing the batched event drain thread.
+        if idle(&a.switch_state()?) {
+            a.run.lock().unwrap().clear_stopped();
+        }
+        Ok(())
+    }
     fn revert(&self, a: &Arc<Agent>, id: &str) -> Result<Value> {
+        self.stop_for_branch_action(a)?;
         let _guard = self.switch.lock().unwrap();
         ensure!(
             self.is_active(a) && !a.busy() && idle(&a.switch_state()?),

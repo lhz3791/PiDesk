@@ -2037,6 +2037,28 @@ aside:has(> .panel-resizer[data-dragging]) {
 	color: var(--danger);
 }
 
+.pill[data-tone="warning"] {
+	border-color: var(--warning-border);
+	background: var(--warning-soft);
+	color: var(--warning);
+}
+
+.pill-action {
+	cursor: pointer;
+	transition:
+		background 0.15s ease,
+		border-color 0.15s ease;
+}
+
+.pill-action:hover:not(:disabled) {
+	background: var(--warning-soft-strong);
+}
+
+.pill-action:disabled {
+	cursor: default;
+	opacity: 0.72;
+}
+
 .dot {
 	width: 6px;
 	height: 6px;
@@ -2798,6 +2820,216 @@ button.split-pane-title:hover .split-pane-name {
 	line-height: 1.7;
 }
 
+.setup-guide {
+	width: 100%;
+	max-width: 520px;
+	margin: 16px auto auto;
+	padding: 20px 22px 16px;
+	border-radius: 14px;
+	border: 1px solid var(--border);
+	background: var(--bg-elevated);
+	box-shadow: 0 4px 18px var(--shadow);
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.setup-header {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+}
+
+.setup-header h2 {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.setup-lead {
+	margin: 0;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+	line-height: 1.5;
+}
+
+.setup-steps {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.setup-step {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+}
+
+.setup-step-num {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	border-radius: 999px;
+	background: var(--accent-soft);
+	border: 1px solid var(--accent-border);
+	color: var(--accent);
+	font-size: var(--font-caption);
+	font-weight: 600;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin-top: 1px;
+}
+
+.setup-step-body {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.setup-step-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.setup-step-hint {
+	font-size: var(--font-caption);
+	color: var(--text-faint);
+}
+
+.setup-step-body h3 {
+	margin: 0;
+	font-size: var(--font-body);
+	font-weight: 600;
+	color: var(--text);
+}
+
+.setup-step-body p {
+	margin: 0;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+	line-height: 1.5;
+}
+
+.setup-command {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 7px 5px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--border);
+	background: var(--bg-sunken);
+}
+
+.setup-command code {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--mono);
+	font-size: var(--font-ui);
+	color: var(--pre-text);
+	overflow-x: auto;
+	white-space: nowrap;
+	user-select: text;
+}
+
+.setup-copy {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 9px;
+	border-radius: 7px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-elevated);
+	color: var(--text-muted);
+	font-size: var(--font-caption);
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.setup-copy:hover {
+	color: var(--text);
+	border-color: var(--accent-border-strong);
+}
+
+.setup-copy[data-copied="true"] {
+	color: var(--success);
+	border-color: var(--success-border);
+}
+
+.setup-step-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 2px;
+}
+
+.setup-link {
+	padding: 4px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-elevated);
+	font-size: var(--font-ui);
+}
+
+.setup-link:hover {
+	border-color: var(--accent-border-strong);
+	color: var(--accent);
+}
+
+.setup-retry {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 14px;
+	border-radius: 8px;
+	background: var(--accent);
+	color: var(--on-accent);
+	font-size: var(--font-ui);
+	font-weight: 500;
+	cursor: pointer;
+	transition: opacity 0.15s ease;
+}
+
+.setup-retry:hover:not(:disabled) {
+	opacity: 0.92;
+}
+
+.setup-retry:disabled {
+	cursor: default;
+	opacity: 0.65;
+}
+
+.setup-step-body .setup-feedback {
+	margin: 4px 0 0;
+	font-size: var(--font-ui);
+	color: var(--warning);
+	line-height: 1.55;
+}
+
+.setup-offline-note {
+	margin: 0;
+	padding-top: 10px;
+	border-top: 1px solid var(--border);
+	font-size: var(--font-ui);
+	color: var(--text-faint);
+	line-height: 1.6;
+}
+
 /* A jump from the history outline lands on this item and tints it briefly: the
    message the reader picked is easy to lose among similar replies otherwise.
    Two slow breaths, not one fade: the eye has to travel the whole transcript, and
@@ -3008,18 +3240,13 @@ button.split-pane-title:hover .split-pane-name {
 	cursor: pointer;
 }
 
-.message:hover .message-action:not(:disabled) {
+.message:hover .message-action {
 	opacity: 1;
 }
 
-.message-action:hover:not(:disabled) {
+.message-action:hover {
 	border-color: var(--border-strong);
 	color: var(--text);
-}
-
-.message-action:disabled {
-	opacity: 0;
-	cursor: default;
 }
 
 .message-body {
@@ -4134,98 +4361,6 @@ button.split-pane-title:hover .split-pane-name {
 .auto-continue-strip .text-button {
 	flex: none;
 	margin-left: auto;
-}
-
-.queue-badges {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-}
-
-/* A queued prompt is a chip the user can still act on: the text takes the
-   shrinking role, the two actions keep their size in one tight group. */
-.queue-badge {
-	display: inline-flex;
-	align-items: center;
-	/* One gap, between the text and the action group; the two buttons are spaced
-	   by their own group instead, so the pair reads as one control. */
-	gap: 4px;
-	font-size: 10.5px;
-	font-family: var(--mono);
-	padding: 2px 3px 2px 8px;
-	border-radius: 999px;
-	border: 1px dashed var(--border-strong);
-	/* Opaque per badge: the composer column paints nothing, so the chip has to
-	   carry its own surface to stay legible over the transcript. */
-	background: var(--bg-elevated);
-	color: var(--text-muted);
-	max-width: 320px;
-	overflow: hidden;
-}
-
-.queue-badge-text {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.queue-badge-kind {
-	color: var(--text-faint);
-}
-
-/* The pair hugs the chip's right edge: the two buttons sit a pixel apart and a
-   short hairline sets them off from the text, so they read as one small control
-   instead of two chips spaced by the badge's own gap. The rule is drawn inside
-   the group rather than as a border so it stays 10px tall: a full-height border
-   closed against the chip's dashed outline and read as a box, not a divider. */
-.queue-badge-actions {
-	position: relative;
-	flex: none;
-	display: inline-flex;
-	align-items: center;
-	gap: 1px;
-	padding-left: 6px;
-}
-
-.queue-badge-actions::before {
-	content: "";
-	position: absolute;
-	left: 0;
-	top: 50%;
-	width: 1px;
-	height: 10px;
-	transform: translateY(-50%);
-	background: var(--border);
-}
-
-.queue-action {
-	flex: none;
-	display: grid;
-	place-items: center;
-	width: 16px;
-	height: 16px;
-	padding: 0;
-	border: none;
-	/* Rounded square rather than a circle: at this size circles left the two
-	   glyphs looking like separate controls. */
-	border-radius: 5px;
-	background: none;
-	color: var(--text-muted);
-	line-height: 1;
-	cursor: pointer;
-	transition:
-		background-color 0.12s ease,
-		color 0.12s ease;
-}
-
-.queue-action:hover {
-	background: var(--hover);
-	color: var(--text);
-}
-
-.queue-remove:hover {
-	color: var(--danger);
 }
 
 /* ---------- image lightbox ---------- */
@@ -7340,6 +7475,10 @@ button.usage-row:hover {
 
 	.empty-state {
 		padding: 0 20px;
+	}
+
+	.setup-guide {
+		padding: 20px 16px;
 	}
 
 	.message[data-kind="user"] .message-body {

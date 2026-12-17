@@ -25,6 +25,9 @@ const PROCESS_LABELS: Partial<Record<PiStatus, MessageKey>> = {
 export function StatusPill() {
 	const t = useT();
 	const status = usePiStore((state) => state.status);
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
+	const checkingRuntime = usePiStore((state) => state.checkingRuntime);
+	const retryRuntime = usePiStore((state) => state.retryRuntime);
 	const dormant = usePiStore((state) => state.dormant);
 	const isStreaming = usePiStore((state) => Boolean(state.session?.isStreaming));
 	const isCompacting = usePiStore((state) => Boolean(state.session?.isCompacting));
@@ -33,6 +36,22 @@ export function StatusPill() {
 	// Subscribe to the discrete colour band instead of the raw float so 1 Hz
 	// throughput jitter within the same band skips re-rendering the pill.
 	const rateBand = usePiStore(({ liveRate }) => rateTone(liveRate));
+
+	if (runtimeMissing) {
+		return (
+			<button
+				type="button"
+				className="pill pill-action"
+				data-tone="warning"
+				disabled={checkingRuntime}
+				title={t("setup.retryHint")}
+				onClick={() => void retryRuntime()}
+			>
+				<span className="dot" data-pulse={checkingRuntime} />
+				{t(checkingRuntime ? "setup.checking" : "status.missingPi")}
+			</button>
+		);
+	}
 
 	// Busy outranks ready, so a streaming run keeps the pill hot even while the
 	// process state flaps through a transition.

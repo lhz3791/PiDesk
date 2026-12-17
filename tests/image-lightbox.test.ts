@@ -2,12 +2,25 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+vi.mock("../src/renderer/src/app/store", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("../src/renderer/src/app/store")>();
+	// Zustand v5 reads `getInitialState()` during `renderToStaticMarkup` (SSR);
+	// delegating to `getState()` lets component tests render against patched state.
+	const usePiStore = Object.assign(<T>(selector?: (state: ReturnType<typeof actual.usePiStore.getState>) => T) => {
+		const state = actual.usePiStore.getState();
+		return selector ? selector(state) : state;
+	}, actual.usePiStore);
+	return { ...actual, usePiStore };
+});
+
+import { usePiStore } from "../src/renderer/src/app/store";
 import { TranscriptItemView } from "../src/renderer/src/features/chat/components/Transcript";
 import { ForkIcon, PencilIcon } from "../src/renderer/src/shared/ui/icons";
 import { ZoomableImage } from "../src/renderer/src/shared/ui/ZoomableImage";
 import type { TranscriptItem } from "../src/renderer/src/features/chat/lib/transcript";
+import { sessionState } from "./helpers/session";
 
 const css = readFileSync(fileURLToPath(new URL("../src/renderer/src/styles.css", import.meta.url)), "utf8");
 
@@ -19,6 +32,16 @@ function rule(selector: string): string {
 }
 
 const DATA_URL = "data:image/png;base64,iVBORw0KGgo=";
+
+function withStoreState<T>(patch: Partial<ReturnType<typeof usePiStore.getState>>, fn: () => T): T {
+	const prev = usePiStore.getState();
+	usePiStore.setState(patch);
+	try {
+		return fn();
+	} finally {
+		usePiStore.setState({ status: prev.status, session: prev.session });
+	}
+}
 
 /**
  * Pictures the user sends were read-only thumbnails: the composer preview and
@@ -36,16 +59,47 @@ describe("zoomable images", () => {
 	});
 
 	it("offers editing the message before forking it, under the pencil", () => {
-		const item: TranscriptItem = { id: "u1", kind: "user", text: "run the tests", timestamp: 1_700_000_000_000 };
-		const html = renderToStaticMarkup(createElement(TranscriptItemView, { item, fromEnd: 0 }));
-		const actions = [...html.matchAll(/class="message-action"[^>]*aria-label="([^"]+)"/g)];
-		expect(actions).toHaveLength(2);
-		// Editing is the plain, expected reading; the pencil says it without a
-		// legend, and it comes first because it is what a hovered bubble is for.
-		expect(actions[0]![1]).not.toBe(actions[1]![1]);
-		const pencil = html.indexOf(renderToStaticMarkup(createElement(PencilIcon, { size: 13 })));
-		expect(pencil).toBeGreaterThan(-1);
-		expect(pencil).toBeLessThan(html.indexOf(renderToStaticMarkup(createElement(ForkIcon))));
+		withStoreState({ status: "ready", session: null }, () => {
+			const item: TranscriptItem = { id: "u1", kind: "user", text: "run the tests", timestamp: 1_700_000_000_000 };
+			const html = renderToStaticMarkup(createElement(TranscriptItemView, { item, fromEnd: 0 }));
+			const actions = [...html.matchAll(/class="message-action"[^>]*aria-label="([^"]+)"/g)];
+			expect(actions).toHaveLength(2);
+			expect(html).not.toContain("disabled");
+			// Editing is the plain, expected reading; the pencil says it without a
+			// legend, and it comes first because it is what a hovered bubble is for.
+			expect(actions[0]![1]).not.toBe(actions[1]![1]);
+			const pencil = html.indexOf(renderToStaticMarkup(createElement(PencilIcon, { size: 13 })));
+			expect(pencil).toBeGreaterThan(-1);
+			expect(pencil).toBeLessThan(html.indexOf(renderToStaticMarkup(createElement(ForkIcon))));
+		});
+	});
+
+	it("shows message actions during active runs and omits them only while unavailable or pending echo", () => {
+		const settled: TranscriptItem = { id: "u1", kind: "user", text: "hello", timestamp: 1_700_000_000_000 };
+		const pending: TranscriptItem = { ...settled, streaming: true };
+
+		withStoreState({ status: "starting", session: null }, () => {
+			expect(renderToStaticMarkup(createElement(TranscriptItemView, { item: settled, fromEnd: 0 }))).not.toContain(
+				'class="message-action"',
+			);
+		});
+
+		withStoreState({ status: "ready", session: sessionState("s1", { isStreaming: true }) }, () => {
+			// Settled user rows stay editable/forkable mid-run; clicking aborts the turn first.
+			const streamingHtml = renderToStaticMarkup(createElement(TranscriptItemView, { item: settled, fromEnd: 0 }));
+			expect([...streamingHtml.matchAll(/class="message-action"/g)]).toHaveLength(2);
+			expect(streamingHtml).not.toContain("disabled");
+			// Optimistic user rows still wait for pi's echo before showing edit/fork actions.
+			expect(renderToStaticMarkup(createElement(TranscriptItemView, { item: pending, fromEnd: 0 }))).not.toContain(
+				'class="message-action"',
+			);
+		});
+
+		withStoreState({ status: "ready", session: sessionState("s1", { isStreaming: false }) }, () => {
+			const readyHtml = renderToStaticMarkup(createElement(TranscriptItemView, { item: settled, fromEnd: 0 }));
+			expect([...readyHtml.matchAll(/class="message-action"/g)]).toHaveLength(2);
+			expect(readyHtml).not.toContain("disabled");
+		});
 	});
 
 	it("renders the images of a sent user message as zoomable thumbnails", () => {

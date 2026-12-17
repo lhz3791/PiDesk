@@ -2,6 +2,8 @@
  * Session activation, bootstrap adoption, and workspace-view switching helpers
  * shared by `app/store.ts`.
  */
+import { errorMessage } from "@shared/domain/errors";
+import { isPiMissingError } from "@shared/domain/runtime";
 import type { BootstrapPayload, PiStatusPayload } from "@shared/protocol/types";
 
 import { t } from "../i18n";
@@ -26,6 +28,128 @@ import {
 /** The status fields of a payload, as a store patch. */
 export function statusFields(payload: PiStatusPayload): Pick<PiStore, "status" | "statusMessage" | "statusStderr"> {
 	return { status: payload.status, statusMessage: payload.message, statusStderr: payload.stderr };
+}
+
+/** Store patch applied when pi CLI is not installed on this machine. */
+export function missingRuntimePatch(checked = false): Partial<PiStore> {
+	return {
+		status: "error",
+		statusMessage: undefined,
+		statusStderr: undefined,
+		runtimeMissing: true,
+		checkingRuntime: false,
+		runtimeCheckFailed: checked,
+		dormant: false,
+		opening: null,
+		trustNotice: null,
+	};
+}
+
+/** Switches the active workspace without starting pi so files, git and history remain browsable offline. */
+export function adoptOfflineWorkspace(api: StoreApi, cwd: string): void {
+	const { get, set } = api;
+	beginPreviewRead();
+	set({
+		...adoptWorkspaceState(get(), cwd),
+		...missingRuntimePatch(false),
+		cwd,
+		previewPath: null,
+		diffChange: null,
+		diffCommit: null,
+		commitFiles: null,
+		commitFilesFailed: false,
+		commitFile: null,
+		sessionPreview: null,
+	});
+}
+
+/** Brings the onboarding guide back to the foreground without spawning a doomed pi start. */
+export async function focusSetupGuide(api: StoreApi, cwd?: string): Promise<void> {
+	const { get, set } = api;
+	if (cwd && cwd !== get().cwd) {
+		const key = keyForCwd(get().workspaces, cwd);
+		if (key) {
+			await get().focusWorkspace(key);
+			return;
+		}
+	}
+	beginPreviewRead();
+	set({
+		previewPath: null,
+		diffChange: null,
+		diffCommit: null,
+		commitFiles: null,
+		commitFilesFailed: false,
+		commitFile: null,
+		sessionPreview: null,
+	});
+}
+
+/** Opens a saved session as a read-only preview when pi CLI is unavailable. */
+export async function openOfflineSession(api: StoreApi, key: string, path: string): Promise<void> {
+	const state = api.get();
+	const view = state.workspaces[key];
+	if (key !== state.activeWorkspaceKey && view) {
+		await state.focusWorkspace(key);
+	}
+	const latest = api.get();
+	const list = key === latest.activeWorkspaceKey ? latest.sessions : (latest.workspaces[key]?.sessions ?? []);
+	const entry = list.find((item) => item.path === path);
+	if (entry) await latest.previewSession(entry, undefined, { readOnly: true });
+}
+
+/** Handles a rejected `pi:start` call, routing missing-CLI errors to onboarding instead of raw toasts. */
+export function handleStartFailure(api: StoreApi, error: unknown): void {
+	const message = errorMessage(error);
+	if (isPiMissingError(message)) {
+		api.set(missingRuntimePatch(api.get().checkingRuntime));
+		return;
+	}
+	api.set({
+		...statusFields({ status: "error", message }),
+		runtimeMissing: false,
+		checkingRuntime: false,
+		runtimeCheckFailed: false,
+		opening: null,
+	});
+	api.get().pushNotice("error", message);
+}
+
+/** Boots the pi process behind a dormant resume; a no-op once one is booting. */
+export async function wakeDormantSession(api: StoreApi): Promise<void> {
+	if (!api.get().dormant) return;
+	api.set({ dormant: false });
+	try {
+		await window.pi.wake();
+	} catch (error) {
+		api.get().pushNotice("error", t("store.wakeFailed"), errorMessage(error));
+	}
+}
+
+/** Re-probes for a newly installed pi CLI and boots the active workspace when found. */
+export async function retryPiRuntime(api: StoreApi): Promise<boolean> {
+	const { get, set } = api;
+	if (get().checkingRuntime || !get().cwd) return false;
+	set({ checkingRuntime: true, runtimeCheckFailed: false });
+	await get().start({ cwd: get().cwd, sessionPath: get().activePath });
+	const ok = !get().runtimeMissing && get().status !== "error";
+	set({ checkingRuntime: false });
+	if (ok) get().pushNotice("success", t("setup.detected"));
+	return ok;
+}
+
+/** Applies updated model-provider files, restarting pi only when a runtime is installed. */
+export async function applyModelProvidersConfig(api: StoreApi): Promise<void> {
+	const { get } = api;
+	if (get().runtimeMissing) {
+		get().pushNotice("info", t("provider.savedOffline"));
+		return;
+	}
+	if (get().session?.isStreaming || Object.values(get().runningSessions).some(Boolean)) {
+		get().pushNotice("warning", t("provider.applyBusy"));
+		return;
+	}
+	await get().start({ cwd: get().cwd, sessionPath: get().activePath, restart: true });
 }
 
 /** Switches the flat view to the workspace that owns `cwd`, saving the one on screen. */
@@ -92,11 +216,18 @@ export async function adoptBootstrap(
 		status: "starting",
 		statusMessage: undefined,
 		statusStderr: undefined,
+		runtimeMissing: Boolean(bootstrap.runtimeMissing),
+		checkingRuntime: false,
+		runtimeCheckFailed: false,
 		dormant: false,
 		trustNotice: null,
 	});
 	get().resetTranscript();
 	get().syncSplitRetention();
+	if (bootstrap.runtimeMissing) {
+		set(missingRuntimePatch(false));
+		return;
+	}
 	const resume = latestSessionPath(bootstrap.sessions);
 	await get().start({
 		cwd: bootstrap.cwd,
@@ -124,7 +255,17 @@ export async function commitOpen(
 	const { get, set } = api;
 	const store = get();
 	if (answer.status === "error") {
-		set({ ...statusFields(answer), opening: null });
+		if (isPiMissingError(answer.message)) {
+			set(missingRuntimePatch(store.checkingRuntime));
+			return;
+		}
+		set({
+			...statusFields(answer),
+			runtimeMissing: false,
+			checkingRuntime: false,
+			runtimeCheckFailed: false,
+			opening: null,
+		});
 		if (answer.message) store.pushNotice("error", answer.message, answer.stderr);
 		return;
 	}
@@ -136,6 +277,9 @@ export async function commitOpen(
 	const fresh = !options.requestedPath ? answer.sessionPath : undefined;
 	set({
 		...statusFields(answer),
+		runtimeMissing: false,
+		checkingRuntime: false,
+		runtimeCheckFailed: false,
 		dormant: answer.dormant === true,
 		...(options.workspaceChanged ? adoptWorkspaceState(store, options.cwd) : {}),
 		activePath: answer.sessionPath,
@@ -242,8 +386,15 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 		return;
 	}
 	const recovering = get().status === "reconnecting";
+	if (payload.status === "error" && isPiMissingError(payload.message)) {
+		set({ ...missingRuntimePatch(get().checkingRuntime), autoContinue: null });
+		return;
+	}
 	set({
 		...statusFields(payload),
+		...(payload.status === "ready" || payload.status === "error"
+			? { runtimeMissing: false, checkingRuntime: false, runtimeCheckFailed: false }
+			: {}),
 		dormant: false,
 		...(payload.status === "stopped" || payload.status === "error" ? { autoContinue: null } : {}),
 		...(payload.state ? { session: payload.state, activePath: payload.state.sessionFile ?? get().activePath } : {}),

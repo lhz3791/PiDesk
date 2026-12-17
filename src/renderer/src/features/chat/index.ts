@@ -1,6 +1,7 @@
 /** Feature public surface. */
 export * from "./model";
 export { Composer } from "./components/Composer";
+export { PiSetupGuide } from "./components/PiSetupGuide";
 export { watchHiddenWindow } from "./hidden-window";
 export { useStickToBottom } from "./lib/use-stick-to-bottom";
 export {

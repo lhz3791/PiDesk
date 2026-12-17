@@ -6,6 +6,7 @@ import { isAbsolute, join } from "node:path";
 
 import { classifyCompactionFailure } from "@shared/domain/compaction";
 import { errorMessage } from "@shared/domain/errors";
+import { isPiMissingError } from "@shared/domain/runtime";
 import { draftFromEntry, type SessionLine } from "@shared/domain/revert";
 import { buildSessionTree, leafOfEntries, type SessionTreeEntry } from "@shared/domain/session-tree";
 import type { PiInvokeMap } from "@shared/protocol/ipc";
@@ -141,11 +142,19 @@ async function execute({ channel, args, model, runtime }: ToolCall): Promise<unk
 	switch (channel) {
 		case "pi:get-bootstrap": {
 			const cwd = initialCwd();
+			let resolvedRuntime: PiRuntimeInfo | undefined;
+			let runtimeMissing = false;
+			try {
+				resolvedRuntime = await resolvePiRuntime(cwd, undefined, "manifest");
+			} catch (error) {
+				runtimeMissing = isPiMissingError(errorMessage(error));
+			}
 			return {
 				cwd,
 				workspaces: folders.list(),
 				activeWorkspace: folders.keyOf(cwd) ?? cwd,
-				runtime: await resolvePiRuntime(cwd, undefined, "manifest").catch(() => undefined),
+				runtime: resolvedRuntime,
+				...(runtimeMissing ? { runtimeMissing: true } : {}),
 				platform: process.platform,
 			};
 		}

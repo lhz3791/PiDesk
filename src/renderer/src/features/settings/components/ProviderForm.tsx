@@ -3,6 +3,7 @@ import { useState } from "react";
 import { errorMessage } from "@shared/domain/errors";
 import type { ModelApi, ModelProviderInput, ModelProviderSummary } from "@shared/protocol/types";
 
+import { usePiStore } from "../../../app/store";
 import { useT, type MessageKey } from "../../../i18n";
 import { CrossIcon } from "../../../shared/ui";
 import { submitOnEnter } from "../../../shared/lib/submit-on-enter";
@@ -45,6 +46,7 @@ export function ProviderForm({
 	onSaved: (config: Awaited<ReturnType<typeof window.pi.saveModelProvider>>) => void;
 }) {
 	const t = useT();
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const [id, setId] = useState(provider?.id ?? "");
 	const [name, setName] = useState(provider?.name ?? "");
 	const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
@@ -360,7 +362,7 @@ export function ProviderForm({
 				</div>
 
 				{error ? <div className="workspace-error">{error}</div> : null}
-				<div className="mcp-note">{t("provider.restartNote")}</div>
+				<div className="mcp-note">{t(runtimeMissing ? "provider.restartNoteOffline" : "provider.restartNote")}</div>
 			</div>
 			<div className="dialog-footer">
 				<button className="text-button" onClick={onCancel} disabled={busy}>

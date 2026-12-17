@@ -41,6 +41,7 @@ export function ProjectTree() {
 	const deletingSessions = usePiStore((state) => state.deletingSessions);
 	const archivingSessions = usePiStore((state) => state.archivingSessions);
 	const status = usePiStore((state) => state.status);
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const cancelSelection = usePiStore((state) => state.cancelSelection);
 	const selectAllSessions = usePiStore((state) => state.selectAllSessions);
 	const deleteSelected = usePiStore((state) => state.deleteSelected);
@@ -74,7 +75,8 @@ export function ProjectTree() {
 
 	const selecting = selection !== null;
 	const selectedCount = selection?.length ?? 0;
-	const ready = status === "ready" && !deletingSessions && !archivingSessions;
+	// Archive, restore and delete touch local session files directly and remain usable offline.
+	const ready = (status === "ready" || runtimeMissing) && !deletingSessions && !archivingSessions;
 
 	// Keyboard: Esc leaves selection, Cmd/Ctrl+A selects all, Delete removes immediately.
 	useEffect(() => {

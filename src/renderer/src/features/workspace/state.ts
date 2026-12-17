@@ -3,6 +3,7 @@ import type { PiStore } from "../../app/store-types";
 import { errorMessage } from "@shared/domain/errors";
 import type { GitChange, GitCommit, LiveSession } from "@shared/protocol/types";
 import { beginPreviewRead } from "../../app/preview-sequence";
+import { adoptOfflineWorkspace } from "../../app/store-lifecycle";
 import { t } from "../../i18n";
 import type { WorkspaceView } from "./model";
 import { mergeWorkspaceList } from "./lib/views";
@@ -242,6 +243,12 @@ export function createWorkspaceActions({
 			// conversation sat unread on disk. Read the rows first, then decide.
 			if (target.sessions.length === 0) await get().refreshWorkspaceSessions(key);
 			const view = get().workspaces[key] ?? target;
+			if (get().runtimeMissing) {
+				adoptOfflineWorkspace({ get, set }, view.cwd);
+				void get().refreshSessions();
+				void get().refreshGit();
+				return;
+			}
 			// `start` moves the view: its answer saves the workspace being left and
 			// restores the target's listing and archive view (see commitOpen).
 			// The session is picked first so a live process for this folder is joined

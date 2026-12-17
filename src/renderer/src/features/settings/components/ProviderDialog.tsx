@@ -37,6 +37,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 	const setModel = usePiStore((state) => state.setModel);
 	const sessionModel = usePiStore((state) => state.session?.model);
 	const models = usePiStore((state) => state.models);
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const [config, setConfig] = useState<ModelProviderConfig | null>(null);
 	const [builtins, setBuiltins] = useState<BuiltinProviderSummary[]>([]);
 	const [tab, setTab] = useState<ProviderTab>("custom");
@@ -229,7 +230,13 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 										))}
 									</div>
 								) : (
-									<div className="mcp-empty">{tab === "custom" ? t("provider.empty") : t("provider.builtinEmpty")}</div>
+									<div className="mcp-empty">
+										{tab === "custom"
+											? t("provider.empty")
+											: runtimeMissing
+												? t("provider.builtinMissingPi")
+												: t("provider.builtinEmpty")}
+									</div>
 								)
 							) : error ? null : (
 								<div className="mcp-empty">{t("provider.loading")}</div>

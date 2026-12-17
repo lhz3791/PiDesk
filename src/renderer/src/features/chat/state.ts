@@ -53,6 +53,33 @@ async function takeQueuedMessage(api: StoreApi, kind: QueueKind, index: number):
 	}
 }
 
+/**
+ * Stops an active run before editing or forking a message so the user can
+ * branch or rewrite mid-response without hitting Stop first.
+ */
+async function stopActiveRunForEdit(api: StoreApi): Promise<void> {
+	const { get, set } = api;
+	const state = get();
+	const hasQueue = state.queue.steering.length > 0 || state.queue.followUp.length > 0;
+	const busy = Boolean(state.session?.isStreaming || state.session?.isCompacting || state.autoContinue) || hasQueue;
+	if (!busy) return;
+	// Drop any scheduled auto-continue and clear queued prompts before aborting
+	// so nothing starts another turn while pi unwinds the current one.
+	set({
+		autoContinue: null,
+		queue: { steering: [], followUp: [] },
+		queueImages: { steering: [], followUp: [] },
+	});
+	if (hasQueue && window.pi.clearQueue) {
+		await window.pi.clearQueue();
+	}
+	await window.pi.abort();
+	set((prev) => ({
+		streaming: null,
+		session: prev.session ? { ...prev.session, isStreaming: false, isCompacting: false } : prev.session,
+	}));
+}
+
 /** Transcript, prompt queue, background buffers and the pi event reducer. */
 export function createChatActions(
 	api: StoreApi,
@@ -77,6 +104,30 @@ export function createChatActions(
 	bindBuffers(api);
 	const { get, set } = api;
 	const handleEvent = createEventHandler(api);
+	let branchActionInFlight = false;
+
+	const applyForkFromEntry = async (entryId: string) => {
+		const outcome = await window.pi.fork(entryId);
+		if (outcome.cancelled) {
+			get().pushNotice("info", t("store.forkCancelled"));
+			return;
+		}
+		// Clear any in-flight stream snapshot before reloading so a late
+		// `agent_settled` event cannot append the aborted reply onto the fork.
+		set({ streaming: null });
+		// Forking moved the active branch onto that message: the transcript
+		// loses everything after it, and the prompt goes back into the composer
+		// for editing — pi's own fork flow, minus the terminal.
+		await get().loadTranscript();
+		// pi forked into a new session file, so the view, the sidebar and the
+		// archive/delete actions must follow it instead of the old path.
+		await get().refreshState();
+		await get().refreshSessions();
+		if (typeof window !== "undefined") {
+			window.dispatchEvent(new CustomEvent("pi:set-editor-text", { detail: outcome.text }));
+		}
+	};
+
 	return {
 		resetTranscript() {
 			resetIds();
@@ -210,44 +261,42 @@ export function createChatActions(
 		},
 
 		async forkFromEntry(entryId) {
+			if (branchActionInFlight) return;
+			branchActionInFlight = true;
 			try {
-				const outcome = await window.pi.fork(entryId);
-				if (outcome.cancelled) {
-					get().pushNotice("info", t("store.forkCancelled"));
-					return;
-				}
-				// Forking moved the active branch onto that message: the transcript
-				// loses everything after it, and the prompt goes back into the composer
-				// for editing — pi's own fork flow, minus the terminal.
-				await get().loadTranscript();
-				// pi forked into a new session file, so the view, the sidebar and the
-				// archive/delete actions must follow it instead of the old path.
-				await get().refreshState();
-				await get().refreshSessions();
-				if (typeof window !== "undefined") {
-					window.dispatchEvent(new CustomEvent("pi:set-editor-text", { detail: outcome.text }));
-				}
+				await stopActiveRunForEdit(api);
+				await applyForkFromEntry(entryId);
 			} catch (error) {
 				get().pushNotice("error", t("store.forkFailed"), errorMessage(error));
+			} finally {
+				branchActionInFlight = false;
 			}
 		},
 
 		async forkFromMessage(text) {
+			if (branchActionInFlight) return;
+			branchActionInFlight = true;
 			try {
+				await stopActiveRunForEdit(api);
 				const points = await window.pi.getForkMessages();
 				const entryId = matchForkEntry(points, text);
 				if (!entryId) {
 					get().pushNotice("warning", t("store.forkNotFound"));
 					return;
 				}
-				await get().forkFromEntry(entryId);
+				await applyForkFromEntry(entryId);
 			} catch (error) {
 				get().pushNotice("error", t("store.forkFailed"), errorMessage(error));
+			} finally {
+				branchActionInFlight = false;
 			}
 		},
 
 		async revertMessage(text, fromEnd) {
+			if (branchActionInFlight) return;
+			branchActionInFlight = true;
 			try {
+				await stopActiveRunForEdit(api);
 				// The transcript has no entry ids, so a row names its prompt by text;
 				// `fromEnd` tells two identical prompts apart.
 				const points = await window.pi.getForkMessages();
@@ -257,6 +306,7 @@ export function createChatActions(
 					return;
 				}
 				const outcome = await window.pi.revert(entryId);
+				set({ streaming: null });
 				// The message left the branch, so the transcript loses it and everything
 				// its reply did; the prompt goes back into the composer, images included,
 				// ready to be edited and sent again.
@@ -276,6 +326,8 @@ export function createChatActions(
 				}
 			} catch (error) {
 				get().pushNotice("error", t("store.revertFailed"), errorMessage(error));
+			} finally {
+				branchActionInFlight = false;
 			}
 		},
 

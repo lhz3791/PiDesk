@@ -1,10 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import { useT } from "../../../i18n";
 import { Icon } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
 import { activeBlock } from "../lib/transcript";
 import { useStickToBottom } from "../lib/use-stick-to-bottom";
+import { PiSetupGuide } from "./PiSetupGuide";
 import { SearchBar } from "./SearchBar";
 import { StreamingItem, TranscriptList } from "./Transcript";
 import { TranscriptScrollbar } from "./TranscriptScrollbar";
@@ -40,6 +41,12 @@ export function TranscriptView() {
 	// hold: the view the user left had no messages yet.
 	const opening = usePiStore((state) => state.opening);
 	const dormant = usePiStore((state) => state.dormant);
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
+	// Keep the first-run setup guide anchored at the top instead of letting
+	// stick-to-bottom scroll past its heading on shorter windows.
+	useEffect(() => {
+		if (runtimeMissing && items.length === 0 && !streaming) setScrollTop(0);
+	}, [runtimeMissing, items.length, streaming, setScrollTop]);
 	// One block stays unfolded: the newest reasoning (in full) or the newest tool
 	// call (its bounded preview). While a turn is live it owns that slot, so the
 	// history is already folded when the turn ends.
@@ -56,7 +63,9 @@ export function TranscriptView() {
 			<div className="transcript" ref={ref}>
 				<div className="transcript-inner">
 					{items.length === 0 && !streaming ? (
-						opening && !dormant ? (
+						runtimeMissing ? (
+							<PiSetupGuide />
+						) : opening && !dormant ? (
 							<div className="empty-state">
 								<p>{t("transcript.opening")}</p>
 							</div>
@@ -96,7 +105,7 @@ export function TranscriptView() {
 			</div>
 			{/* Floats just above the composer: the user asked for the shortcut where
 			    the eye already is while typing, without taking a row from the chat. */}
-			{atBottom ? null : (
+			{runtimeMissing && items.length === 0 ? null : atBottom ? null : (
 				<button
 					type="button"
 					className="jump-to-bottom"

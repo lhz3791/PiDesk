@@ -975,7 +975,7 @@ describe("workspace panels", () => {
 		);
 		const commit = panel.match(/<button\s+className="[^"]*git-quick-commit"[\s\S]*?<\/button>/)?.[0];
 		expect(commit).toContain("aria-label={label}");
-		expect(commit).toContain("disabled={committing || !hasChanges}");
+		expect(commit).toContain("disabled={committing || !hasChanges || runtimeMissing}");
 		expect(commit).toContain("<CheckIcon");
 		expect(commit).not.toMatch(/>\s*\{label\}/);
 	});
@@ -1389,5 +1389,27 @@ describe("soft surface transitions", () => {
 	it("reserves space for native macOS traffic lights and hides custom window buttons on darwin", () => {
 		expect(rule('html[data-platform="darwin"] .titlebar')).toContain("padding-left: 82px");
 		expect(rule('html[data-platform="darwin"] .window-controls')).toContain("display: none");
+	});
+
+	it("styles the missing-pi onboarding guide and interactive warning pill with theme tokens", () => {
+		const guide = rule(".setup-guide");
+		expect(guide).toContain("max-width: 520px");
+		expect(guide).toContain("background: var(--bg-elevated)");
+		expect(rule(".setup-command code")).toContain("font-family: var(--mono)");
+		expect(rule(".setup-command code")).toContain("user-select: text");
+		expect(rule(".setup-retry")).toContain("background: var(--accent)");
+		expect(rule(".setup-retry")).toContain("color: var(--on-accent)");
+		expect(rule('.pill[data-tone="warning"]')).toContain("color: var(--warning)");
+		expect(rule(".pill-action")).toContain("cursor: pointer");
+		expect(mediaBlock("(max-width: 860px)")).toContain(".setup-guide");
+	});
+
+	it("reveals mounted message actions on hover without disabled placeholders or composer queue badges", () => {
+		expect(rule(".message:hover .message-action")).toContain("opacity: 1");
+		expect(rule(".message-action:hover")).toContain("border-color: var(--border-strong)");
+		expect(css).not.toContain(".message-action:disabled");
+		expect(css).not.toContain(".message-action:not(:disabled)");
+		expect(css).not.toContain(".queue-badges");
+		expect(css).not.toContain(".queue-badge");
 	});
 });
