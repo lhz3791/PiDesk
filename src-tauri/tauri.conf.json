@@ -1,6 +1,6 @@
 {
 	"productName": "PiDesk",
-	"version": "0.3.11",
+	"version": "0.3.12",
 	"identifier": "dev.pidesk.desktop",
 	"build": {
 		"frontendDist": "../dist/tauri/renderer"
