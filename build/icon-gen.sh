@@ -31,4 +31,31 @@ frames.forEach((frame, i) => {
     offset += frame.length;
 });
 writeFileSync("icon.ico", Buffer.concat([directory, ...frames]));
+
+// ICNS accepts PNG payloads directly for all modern standard and Retina slots.
+const icnsSlots = [
+    ["icp4", 16],
+    ["icp5", 32],
+    ["icp6", 64],
+    ["ic07", 128],
+    ["ic08", 256],
+    ["ic09", 512],
+    ["ic10", 1024],
+    ["ic11", 32],
+    ["ic12", 64],
+    ["ic13", 256],
+    ["ic14", 512],
+];
+const chunks = icnsSlots.map(([type, size]) => {
+    const png = readFileSync(`icons/${size}x${size}.png`);
+    const header = Buffer.alloc(8);
+    header.write(type, 0, 4, "ascii");
+    header.writeUInt32BE(8 + png.length, 4);
+    return Buffer.concat([header, png]);
+});
+const total = 8 + chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+const icnsHeader = Buffer.alloc(8);
+icnsHeader.write("icns", 0, 4, "ascii");
+icnsHeader.writeUInt32BE(total, 4);
+writeFileSync("icon.icns", Buffer.concat([icnsHeader, ...chunks]));
 JS
