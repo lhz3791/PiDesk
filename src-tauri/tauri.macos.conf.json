@@ -17,7 +17,7 @@
 	"bundle": {
 		"active": true,
 		"targets": ["app", "dmg"],
-		"icon": ["../build/icon.icns"],
+		"icon": ["../build/icon.icns", "../build/icons/128x128.png"],
 		"macOS": {
 			"minimumSystemVersion": "12.0"
 		}
