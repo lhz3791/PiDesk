@@ -180,15 +180,17 @@ jobs:
           mkdir -p release
           cp "release/ci-artifacts/linux-packages/pidesk-desktop_${version}_amd64.deb" \
             "release/pidesk-desktop_${version}_amd64.deb"
+          win_exe=$(find release/ci-artifacts/windows-packages -name "PiDesk_${version}_x64-setup.exe" -type f | head -n 1)
+          win_msi=$(find release/ci-artifacts/windows-packages -name "PiDesk_${version}_x64_en-US.msi" -type f | head -n 1)
 
           args=(
             "${version}"
             --skip-build
             --rpm "release/ci-artifacts/linux-packages/pidesk-desktop-${version}-1.x86_64.rpm"
-            --win-installer "release/ci-artifacts/windows-packages/PiDesk_${version}_x64-setup.exe"
+            --win-installer "${win_exe}"
             --mac-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz"
             --mac-x64-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-x86_64.app.tar.gz"
-            --extra-asset "release/ci-artifacts/windows-packages/PiDesk_${version}_x64_en-US.msi"
+            --extra-asset "${win_msi}"
             --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_aarch64.dmg"
             --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_x64.dmg"
           )
