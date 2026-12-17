@@ -128,13 +128,14 @@ describe("app layout", () => {
 		expect(rule(".history-page > * + *")).toContain("margin-top: 18px");
 		expect(rule('.history-page[data-last="assistant"] + .message[data-kind="assistant"]')).toContain("margin-top: 6px");
 	});
-	it("limits WebKit busy animations to the spinner in an expanded project", () => {
-		expect(rule(".app[data-tauri] .stop-button::before")).toContain("animation: none");
+	it("limits WebKit busy animations to GPU-composited spinners", () => {
 		expect(css).toContain('.app[data-tauri] :is(.dot[data-pulse="true"]');
+		expect(css).not.toContain(".app[data-tauri] .stop-button::before");
 		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
 		expect(motion).toContain(
 			'.sidebar[data-collapsed="false"] .project-fold-region[data-expanded="true"] .session-mark svg',
 		);
+		expect(motion).toContain(".stop-ring");
 		expect(motion).toContain("animation: session-spin");
 		expect(css).toContain("transform: rotate(1turn)");
 	});
@@ -440,16 +441,19 @@ describe("composer metrics", () => {
 		expect(metrics).toContain("formatSeconds");
 		expect(metrics).toContain('t("status.ttft")');
 		expect(metrics).toContain('t("status.waitingFirstToken")');
+		expect(metrics).not.toContain('key: "run"');
 		expect(metrics).toContain('key: "ttft"');
 		expect(metrics).toContain('key: "rate"');
 		expect(rule(".status-metrics > span + span::before")).toContain('content: "·"');
+		expect(css).toContain('.status-metrics > [data-metric="cache"]');
+		expect(css).not.toContain('[data-metric="run"]');
 	});
 	it("ticks the first-token wait locally, not in the store", () => {
 		const clock = readFileSync(
 			new URL("../src/renderer/src/features/status/lib/use-run-clock.ts", import.meta.url),
 			"utf8",
 		);
-		expect(metrics).toContain("{ runElapsed, waitElapsed } = useRunClock(");
+		expect(metrics).toContain("{ waitElapsed } = useRunClock(");
 		expect(metrics).not.toContain("setInterval(");
 		expect(clock).toContain("setInterval(tick, 1000)");
 		expect(clock).toContain("if (document.hidden) return;");
@@ -1315,7 +1319,7 @@ describe("soft surface transitions", () => {
 		expect(rule(".composer-card")).toContain("border-radius: 20px");
 		expect(rule(".composer-box")).toContain("border-radius: 14px");
 		expect(rule(".attach-button")).toContain("border-radius: 50%");
-		expect(rule(".send-button")).toContain("border-radius: 999px");
+		expect(rule(".send-button")).toContain("border-radius: 50%");
 		expect(rule(".text-button.icon-toggle")).toContain("border-radius: 50%");
 		expect(rule(".panel-tabs")).toContain("border-radius: 999px");
 		expect(rule(".panel-tab")).toContain("border-radius: 999px");
@@ -1376,7 +1380,10 @@ describe("soft surface transitions", () => {
 		expect(rule(".icon-surface")).toContain("fill: currentColor");
 		expect(css).toMatch(/\.sidebar-link\[data-new-session\] \.icon-detail,[^{]+\{\s*stroke: var\(--accent\)/);
 		expect(rule(".file-row[data-open] .ui-icon")).toContain("margin-left: 17px");
-		expect(rule(".send-button")).toContain("gap: 4px");
+		expect(rule(".send-button")).toContain("justify-content: center");
+		expect(rule(".send-button")).toContain("width: 28px");
+		expect(rule(".send-button")).toContain("height: 28px");
+		expect(css).not.toContain(".composer-submit .send-button svg");
 	});
 
 	it("reserves space for native macOS traffic lights and hides custom window buttons on darwin", () => {

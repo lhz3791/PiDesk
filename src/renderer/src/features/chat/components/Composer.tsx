@@ -49,9 +49,21 @@ function PaperclipIcon() {
 
 function StopIcon() {
 	return (
-		<Icon size={14}>
-			<rect x="5" y="5" width="14" height="14" rx="4" fill="currentColor" stroke="none" />
-		</Icon>
+		<>
+			<svg className="stop-ring" viewBox="0 0 28 28" aria-hidden="true">
+				<circle cx="14" cy="14" r="12.75" fill="none" stroke="currentColor" strokeWidth="1.8" opacity="0.24" />
+				<path
+					d="M14 1.25A12.75 12.75 0 0 1 25.04 20.375"
+					fill="none"
+					stroke="currentColor"
+					strokeWidth="1.8"
+					strokeLinecap="round"
+				/>
+			</svg>
+			<Icon size={16}>
+				<rect x="5" y="5" width="14" height="14" rx="3.5" fill="currentColor" stroke="none" />
+			</Icon>
+		</>
 	);
 }
 
@@ -131,7 +143,6 @@ export function Composer() {
 	const opening = usePiStore((state) => state.opening);
 	const queue = usePiStore((state) => state.queue);
 	const sendPrompt = usePiStore((state) => state.sendPrompt);
-	const steerRun = usePiStore((state) => state.steerRun);
 	const removeQueuedMessage = usePiStore((state) => state.removeQueuedMessage);
 	const editQueuedMessage = usePiStore((state) => state.editQueuedMessage);
 	const abort = usePiStore((state) => state.abort);
@@ -268,19 +279,23 @@ export function Composer() {
 		activeSessionKey,
 		MAX_IMAGES - images.length,
 	);
-	const canSend =
-		!sendBlocked && !compacting && !picking && (text.trim().length > 0 || images.length > 0 || files.length > 0);
+	const busy = streaming || compacting;
+	const hasDraft = text.trim().length > 0 || images.length > 0 || files.length > 0;
+	const canSend = !sendBlocked && !compacting && !picking && hasDraft;
+	// While a run streams with an empty draft (or during compaction), the stop
+	// button takes the primary right-edge slot; typing while streaming reveals
+	// send beside it so the draft can steer the running turn.
+	const showSend = !busy || (streaming && !compacting && hasDraft);
 
 	const removeImage = useCallback((id: string) => setImages((prev) => prev.filter((i) => i.id !== id)), []);
 	const removeFile = useCallback((id: string) => setFiles((prev) => prev.filter((r) => r.id !== id)), []);
 	const draftLabels = useMemo(() => ({ image: t("composer.removeImage"), file: t("composer.removeFile") }), [t]);
 
 	/**
-	 * Submits the draft. Sending queues behind a running turn (follow_up) and
-	 * starts one when idle; steering hands the draft to the running turn as an
-	 * interruption.
+	 * Submits the draft. Sending starts a turn when idle and steers the active
+	 * turn directly when a run is streaming.
 	 */
-	const submit = async (mode: "send" | "steer" = "send") => {
+	const submit = async () => {
 		if (!canSend) return;
 		cancelPaste?.();
 		const value = text;
@@ -294,10 +309,7 @@ export function Composer() {
 		setImages([]);
 		setFiles([]);
 		requestAnimationFrame(autosize);
-		const accepted =
-			mode === "steer"
-				? await steerRun(message, attachments.length ? attachments : undefined)
-				: await sendPrompt(message, attachments.length ? attachments : undefined);
+		const accepted = await sendPrompt(message, attachments.length ? attachments : undefined);
 		if (accepted) return;
 		// The draft was cleared optimistically so the composer feels immediate; if pi
 		// rejected the send, put it back rather than making the user retype it. A new
@@ -405,7 +417,7 @@ export function Composer() {
 							onBlur={cancelPaste}
 							onKeyDown={onKeyDown}
 						/>
-						<div className="composer-row" data-busy={streaming || compacting}>
+						<div className="composer-row" data-busy={busy}>
 							<button
 								type="button"
 								className="attach-button"
@@ -416,29 +428,32 @@ export function Composer() {
 							>
 								<PaperclipIcon />
 							</button>
-							{streaming || compacting ? (
-								<button
-									type="button"
-									className="stop-button"
-									onClick={() => void abort()}
-									title={stopLabel}
-									aria-label={stopLabel}
-								>
-									<StopIcon />
-								</button>
-							) : null}
-							{streaming && !compacting ? (
-								<button className="text-button" disabled={!canSend} onClick={() => void submit("steer")}>
-									{t("composer.steer")}
-								</button>
-							) : null}
 							<div className="composer-submit">
 								<SessionConfigControl kind="model" />
 								<SessionConfigControl kind="thinking" />
-								<button className="send-button" disabled={!canSend} onClick={() => void submit()}>
-									{t("composer.send")}
-									<ArrowUpIcon size={14} />
-								</button>
+								{busy ? (
+									<button
+										type="button"
+										className="stop-button"
+										onClick={() => void abort()}
+										title={stopLabel}
+										aria-label={stopLabel}
+									>
+										<StopIcon />
+									</button>
+								) : null}
+								{showSend ? (
+									<button
+										type="button"
+										className="send-button"
+										disabled={!canSend}
+										onClick={() => void submit()}
+										title={t("composer.send")}
+										aria-label={t("composer.send")}
+									>
+										<ArrowUpIcon size={15} />
+									</button>
+								) : null}
 							</div>
 						</div>
 					</div>

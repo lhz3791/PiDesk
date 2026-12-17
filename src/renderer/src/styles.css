@@ -4030,37 +4030,28 @@ button.split-pane-title:hover .split-pane-name {
 	min-width: 0;
 }
 
+.composer-submit .stop-button,
 .composer-submit .send-button {
 	flex: none;
 	margin-left: 6px;
 }
 
-/* Stop needs its own sweep angle so the ring can roll without rotating its box:
-   a rotated rounded square visibly tilts at the corners, while a conic gradient
-   that only changes its start angle keeps the outline in place. */
-@property --stop-sweep {
-	syntax: "<angle>";
-	inherits: false;
-	initial-value: 0deg;
-}
-
-/* Icon-only stop: a word switched width between locales and ate the row, while
-   the square glyph reads the same in any language. Round and smaller than the
-   28px rail it sits on, so it reads as "halt this" next to the larger send. The
-   ring rolling around it says the turn it would end is still running. */
+/* Icon-only stop: circular and matched to the 28px rail height alongside send.
+   The SVG ring spins with the GPU-composited `session-spin` transform so it
+   stays smooth in WebKitGTK without repaints. */
 .stop-button {
 	position: relative;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex: none;
-	width: 22px;
-	height: 22px;
+	width: 28px;
+	height: 28px;
 	padding: 0;
 	border-radius: 50%;
-	border: 1px solid var(--danger-border);
-	background: var(--bg-elevated);
-	color: var(--danger-text);
+	border: none;
+	background: var(--danger-soft);
+	color: var(--danger);
 }
 
 .stop-button svg {
@@ -4068,68 +4059,39 @@ button.split-pane-title:hover .split-pane-name {
 }
 
 .stop-button:hover {
-	background: var(--danger-soft);
-	color: var(--danger);
-	border-color: var(--danger-border-strong);
+	background: var(--danger-soft-strong);
+	color: var(--danger-text-strong);
 }
 
-/* The sweep is masked into a 2px band so it follows the button's circular border
-   instead of painting a ring or a disc over the glyph. */
-.stop-button::before {
-	content: "";
+.stop-ring {
 	position: absolute;
-	inset: -2px;
-	padding: 2px;
-	border-radius: 50%;
-	background: conic-gradient(from var(--stop-sweep), var(--danger) 0deg 100deg, transparent 180deg 360deg);
-	mask:
-		linear-gradient(black 0 0) content-box,
-		linear-gradient(black 0 0);
-	mask-composite: exclude;
-	animation: stop-sweep-roll 1.3s linear infinite;
+	inset: 0;
+	width: 100%;
+	height: 100%;
 	pointer-events: none;
 }
 
-@keyframes stop-sweep-roll {
-	to {
-		--stop-sweep: 360deg;
+@media (prefers-reduced-motion: no-preference) {
+	.stop-ring {
+		animation: session-spin 1s linear infinite;
 	}
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.stop-button::before {
-		animation: none;
-	}
-}
-
-/* Limit continuous WebKitGTK animations to the visible session spinner. */
-.app[data-tauri] :is(.dot[data-pulse="true"], .icon-button[data-busy="true"] svg),
-.app[data-tauri] .stop-button::before {
+/* Limit continuous WebKitGTK animations to GPU-composited spinners. */
+.app[data-tauri] :is(.dot[data-pulse="true"], .icon-button[data-busy="true"] svg) {
 	animation: none;
-}
-
-/* Send sits on the same 28px rail as the attach and stop buttons. */
-.composer-row .text-button {
-	flex: none;
-	white-space: nowrap;
-	display: inline-flex;
-	align-items: center;
-	height: 28px;
-	padding: 0 12px;
-	font-size: 12px;
 }
 
 .send-button {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
+	justify-content: center;
+	width: 28px;
 	height: 28px;
-	padding: 0 9px 0 12px;
-	border-radius: 999px;
+	padding: 0;
+	border-radius: 50%;
 	background: var(--gradient-accent);
 	color: var(--on-accent);
-	font-weight: 500;
-	font-size: var(--font-ui);
 }
 
 .send-button:hover:not(:disabled) {
@@ -5165,8 +5127,7 @@ button.usage-row:hover {
 		position: static;
 	}
 
-	.status-metrics > :is([data-metric="run"], [data-metric="cache"]),
-	.status-metrics > [data-metric="ttft"]::before {
+	.status-metrics > [data-metric="cache"] {
 		display: none;
 	}
 
@@ -5212,13 +5173,9 @@ button.usage-row:hover {
 		clip-path: inset(50%);
 	}
 
-	.composer-submit .send-button svg {
-		display: none;
-	}
-
+	.composer-submit .stop-button,
 	.composer-submit .send-button {
 		margin-left: 2px;
-		padding-inline: 9px;
 	}
 
 	.status-metrics > span + span::before {
@@ -7421,19 +7378,14 @@ button.usage-row:hover {
 		height: 34px;
 	}
 
-	.composer-row .text-button {
-		height: 34px;
-		padding: 0 10px;
-	}
-
 	.send-button {
+		width: 34px;
 		height: 34px;
-		padding: 0 12px;
 	}
 
 	.stop-button {
-		width: 28px;
-		height: 28px;
+		width: 34px;
+		height: 34px;
 	}
 
 	.dialog-backdrop {

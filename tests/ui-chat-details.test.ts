@@ -67,19 +67,20 @@ describe("native pi affordances", () => {
 		expect(chat).toContain("await takeQueuedMessage(api, kind, index)");
 	});
 
-	it("sending during a run queues, and a steer button keeps interrupting", () => {
+	it("sending during a run steers directly without a separate steer button", () => {
 		const composer = readFileSync(
 			fileURLToPath(new URL("../src/renderer/src/features/chat/components/Composer.tsx", import.meta.url)),
 			"utf8",
 		);
 		expect(composer).not.toContain('submit("followUp")');
-		expect(composer).toContain('{t("composer.send")}');
-		expect(composer).toContain('submit("steer")');
+		expect(composer).not.toContain('submit("steer")');
+		expect(composer).not.toContain("composer.steer");
+		expect(composer).toContain('aria-label={t("composer.send")}');
 		const chat = readFileSync(
 			fileURLToPath(new URL("../src/renderer/src/features/chat/state.ts", import.meta.url)),
 			"utf8",
 		);
-		expect(chat).toContain("window.pi.followUp(trimmed, images)");
+		expect(chat).toContain("return get().steerRun(text, images)");
 		expect(chat).toContain("window.pi.steer(trimmed, images)");
 	});
 

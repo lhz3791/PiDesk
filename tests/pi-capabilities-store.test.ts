@@ -70,32 +70,33 @@ async function freshStore(streaming: boolean) {
 }
 
 describe("sending while a run streams", () => {
-	it("queues behind the run instead of steering, and echoes only when idle", async () => {
+	it("steers directly into the active run instead of queueing a follow-up", async () => {
 		const streaming = await freshStore(true);
 		await streaming.getState().sendPrompt("then run the tests");
-		expect(bridge.followUp).toHaveBeenCalledWith("then run the tests", undefined);
-		// A queued message is not part of the conversation until pi delivers it.
-		expect(streaming.getState().items).toHaveLength(0);
+		expect(bridge.steer).toHaveBeenCalledWith("then run the tests", undefined);
+		expect(bridge.followUp).not.toHaveBeenCalled();
+		// A steering send echoes optimistically while joining the active turn.
+		expect(streaming.getState().items).toHaveLength(1);
 
 		const idle = await freshStore(false);
 		await idle.getState().sendPrompt("start here");
 		expect(bridge.prompt).toHaveBeenCalledWith({ message: "start here", images: undefined });
-		expect(bridge.followUp).toHaveBeenCalledTimes(1);
+		expect(bridge.steer).toHaveBeenCalledTimes(1);
 	});
 
-	it("keeps attachments from a queued send when pi names the message in queue_update", async () => {
+	it("keeps attachments from a steering send when pi names the message in queue_update", async () => {
 		const store = await freshStore(true);
 		const image = { type: "image" as const, data: "cGl4ZWxz", mimeType: "image/png" };
-		bridge.followUp.mockResolvedValue("queued");
+		bridge.steer.mockResolvedValue("queued");
 		await store.getState().sendPrompt("inspect this", [image]);
 
 		store.getState().handleEvent({
 			type: "queue_update",
-			steering: [],
-			followUp: ["inspect this"],
+			steering: ["inspect this"],
+			followUp: [],
 		} as never);
 
-		expect(store.getState().queueImages.followUp).toEqual([[image]]);
+		expect(store.getState().queueImages.steering).toEqual([[image]]);
 	});
 
 	it("steer joins the running conversation, echoed optimistically", async () => {

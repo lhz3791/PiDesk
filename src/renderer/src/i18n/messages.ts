@@ -24,8 +24,6 @@ const en = {
 	"status.idle": "idle",
 	"status.throughput": "Output throughput",
 	"status.ttft": "Time to first token",
-	"status.runElapsed": "Time this run has been going",
-	"status.runElapsedDone": "How long the last run took",
 	"status.cacheHitTitle": "Prompt cache hit rate (cache reads of all prompt tokens)",
 	"status.waitingFirstToken": "Waiting for the first token",
 
@@ -328,7 +326,7 @@ const en = {
 	"time.daysAgo": "{count}d ago",
 
 	// composer
-	"composer.streaming": "Running — send queues, steer interrupts…",
+	"composer.streaming": "Running — send to steer…",
 	"composer.idle": "Ask pi to build, explain or fix something…",
 	"composer.model": "Model",
 	"composer.noModels": "no models",
@@ -339,7 +337,6 @@ const en = {
 	"composer.autoContinue": "The run failed — continuing automatically in {seconds}s (attempt {attempt}/{max})",
 	"composer.autoContinueStop": "Stop auto-continue",
 	"composer.send": "Send",
-	"composer.steer": "Steer",
 	"composer.removeQueued": "Remove from queue",
 	"composer.editQueued": "Edit queued message",
 	"composer.queueSteer": "steer:",
@@ -619,8 +616,6 @@ const zh: Record<MessageKey, string> = {
 	"status.idle": "空闲",
 	"status.throughput": "输出速度",
 	"status.ttft": "首 token 用时",
-	"status.runElapsed": "本次运行已用时",
-	"status.runElapsedDone": "上一次运行耗时",
 	"status.cacheHitTitle": "提示词缓存命中率（缓存读取 / 全部输入 token）",
 	"status.waitingFirstToken": "正在等待首个 token",
 
@@ -913,7 +908,7 @@ const zh: Record<MessageKey, string> = {
 	"time.hoursAgo": "{count}小时前",
 	"time.daysAgo": "{count}天前",
 
-	"composer.streaming": "运行中：发送排队，引导插话…",
+	"composer.streaming": "运行中：发送消息直接引导…",
 	"composer.idle": "让 pi 构建、解释或修复…",
 	"composer.model": "模型",
 	"composer.noModels": "无可用模型",
@@ -924,7 +919,6 @@ const zh: Record<MessageKey, string> = {
 	"composer.autoContinue": "运行异常，{seconds} 秒后自动继续（第 {attempt}/{max} 次）",
 	"composer.autoContinueStop": "停止自动继续",
 	"composer.send": "发送",
-	"composer.steer": "引导",
 	"composer.removeQueued": "移出队列",
 	"composer.editQueued": "编辑待发送消息",
 	"composer.queueSteer": "引导：",

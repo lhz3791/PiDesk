@@ -354,9 +354,8 @@ export interface PiStore {
 	rememberProjectTrust(trusted: boolean): Promise<void>;
 	dismissTrustNotice(): void;
 	/**
-	 * Sends the draft. While a run streams the message queues behind it (pi's
-	 * `follow_up`) and the queue badge carries it until pi delivers it; an idle
-	 * session starts a new run.
+	 * Sends the draft. While a run streams the message steers into the running
+	 * turn directly; an idle session starts a new run.
 	 */
 	sendPrompt(text: string, images?: ImageContent[]): Promise<boolean>;
 	/**

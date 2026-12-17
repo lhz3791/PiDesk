@@ -121,22 +121,10 @@ export function createChatActions(
 			const trimmed = text.trim();
 			if (!trimmed && !images?.length) return false;
 
-			// While a run streams, the message queues behind it (pi's follow_up) rather
-			// than steering into it: sending during a run means "next", not "interrupt".
-			// No optimistic echo here — a queued message is not part of the conversation
-			// until pi delivers it, and the queue badge below the draft shows it waiting.
+			// While a run streams, sending steers into the active run directly instead
+			// of queueing a follow-up behind it.
 			if (get().session?.isStreaming) {
-				const sessionKey = get().activeSessionKey ?? "";
-				rememberQueueImages(sessionKey, "followUp", trimmed, images);
-				try {
-					const result = await window.pi.followUp(trimmed, images);
-					if (result === "handled") forgetQueueImages(sessionKey, "followUp", trimmed);
-					return true;
-				} catch (error) {
-					forgetQueueImages(sessionKey, "followUp", trimmed);
-					get().pushNotice("error", errorMessage(error));
-					return false;
-				}
+				return get().steerRun(text, images);
 			}
 
 			const optimisticId = pushOptimisticUser(trimmed, images);
