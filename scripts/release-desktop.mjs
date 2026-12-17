@@ -11,6 +11,7 @@
  *   node scripts/release-desktop.mjs [version] [--skip-build] [--skip-deploy] [--notes "text"]
  *     [--rpm <path>] [--win-installer <path>] [--win-arch x86_64]
  *     [--mac-tar <path> | --mac-app <path/to/PiDesk.app>] [--mac-arch aarch64]
+ *     [--mac-x64-tar <path>] [--extra-asset <path> ...]
  *
  * Set endpoint in src/shared/update-config.json (or PIDESK_UPDATE_ENDPOINT) to
  * the URL where latest.json will live; package URLs are resolved beside it (or
@@ -23,7 +24,7 @@ import { createHash, createPrivateKey, createPublicKey, sign, verify } from "nod
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -32,30 +33,39 @@ process.chdir(root);
 const argv = process.argv.slice(2);
 const skipBuild = argv.includes("--skip-build");
 const skipDeploy = argv.includes("--skip-deploy");
-const notesIndex = argv.indexOf("--notes");
-const notesArg = notesIndex >= 0 ? argv[notesIndex + 1] : undefined;
-const rpmIndex = argv.indexOf("--rpm");
-const rpmArg = rpmIndex >= 0 ? argv[rpmIndex + 1] : undefined;
-const winInstallerIndex = argv.indexOf("--win-installer");
-const winInstallerArg = winInstallerIndex >= 0 ? argv[winInstallerIndex + 1] : undefined;
-const winArchIndex = argv.indexOf("--win-arch");
-const winArchArg = winArchIndex >= 0 ? argv[winArchIndex + 1] : "x86_64";
-const macTarIndex = argv.indexOf("--mac-tar");
-const macTarArg = macTarIndex >= 0 ? argv[macTarIndex + 1] : undefined;
-const macAppIndex = argv.indexOf("--mac-app");
-const macAppArg = macAppIndex >= 0 ? argv[macAppIndex + 1] : undefined;
-const macArchIndex = argv.indexOf("--mac-arch");
-const macArchArg = macArchIndex >= 0 ? argv[macArchIndex + 1] : "aarch64";
-const valueIndices = new Set(
-	[notesIndex, rpmIndex, winInstallerIndex, winArchIndex, macTarIndex, macAppIndex, macArchIndex]
-		.filter((index) => index >= 0)
-		.map((index) => index + 1),
-);
-const positional = argv.filter((arg, index) => {
-	if (arg.startsWith("--")) return false;
-	if (valueIndices.has(index)) return false;
-	return true;
-});
+const valueFlags = new Set([
+	"--notes",
+	"--rpm",
+	"--win-installer",
+	"--win-arch",
+	"--mac-tar",
+	"--mac-app",
+	"--mac-arch",
+	"--mac-x64-tar",
+	"--extra-asset",
+]);
+const flagValues = new Map();
+const extraAssetArgs = [];
+const positional = [];
+for (let index = 0; index < argv.length; index++) {
+	const arg = argv[index];
+	if (valueFlags.has(arg)) {
+		const value = argv[++index];
+		if (value === undefined) throw new Error(`Missing value for ${arg}`);
+		if (arg === "--extra-asset") extraAssetArgs.push(value);
+		else flagValues.set(arg, value);
+		continue;
+	}
+	if (!arg.startsWith("--")) positional.push(arg);
+}
+const notesArg = flagValues.get("--notes");
+const rpmArg = flagValues.get("--rpm");
+const winInstallerArg = flagValues.get("--win-installer");
+const winArchArg = flagValues.get("--win-arch") || "x86_64";
+const macTarArg = flagValues.get("--mac-tar");
+const macAppArg = flagValues.get("--mac-app");
+const macArchArg = flagValues.get("--mac-arch") || "aarch64";
+const macX64TarArg = flagValues.get("--mac-x64-tar");
 const DEPLOY_HOST = process.env.PIDESK_DEPLOY_HOST?.trim() || "";
 const DEPLOY_DIR = process.env.PIDESK_DEPLOY_DIR?.trim() || "";
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new"];
@@ -207,6 +217,27 @@ if (macTarPath) {
 		size: statSync(macTarPath).size,
 	};
 	filesToUpload.push({ name: macName, source: macTarPath });
+}
+
+if (macX64TarArg) {
+	const macX64Path = resolve(root, macX64TarArg);
+	if (!existsSync(macX64Path)) throw new Error(`Missing macOS x86_64 archive: ${macX64Path}`);
+	const macX64Name = `pidesk-desktop_${version}_darwin-x86_64.app.tar.gz`;
+	const macX64Bytes = readFileSync(macX64Path);
+	assets["darwin-x86_64"] = {
+		url: new URL(macX64Name, assetBaseUrl).href,
+		sha256: createHash("sha256").update(macX64Bytes).digest("hex"),
+		size: statSync(macX64Path).size,
+	};
+	filesToUpload.push({ name: macX64Name, source: macX64Path });
+}
+
+// Attach manual-install artifacts (such as .dmg and .msi) to the release
+// without adding them to the auto-updater asset map in latest.json.
+for (const extraArg of extraAssetArgs) {
+	const extraPath = resolve(root, extraArg);
+	if (!existsSync(extraPath)) throw new Error(`Missing extra release asset: ${extraPath}`);
+	filesToUpload.push({ name: basename(extraPath), source: extraPath });
 }
 
 const manifest = {
