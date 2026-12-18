@@ -24,9 +24,10 @@ describe("decodeDataUrl", () => {
 		expect(decodeDataUrl(PNG)).toEqual({ mimeType: "image/png", data: "iVBORw0KGgo=" });
 	});
 
-	it("rejects non-data URLs", () => {
+	it("rejects non-data URLs and empty payloads", () => {
 		expect(decodeDataUrl("https://example.com/a.png")).toBeNull();
 		expect(decodeDataUrl("data:image/png,not-base64")).toBeNull();
+		expect(decodeDataUrl("data:image/png;base64,")).toBeNull();
 	});
 });
 

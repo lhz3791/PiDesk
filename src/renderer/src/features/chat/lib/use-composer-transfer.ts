@@ -88,7 +88,9 @@ export function useComposerTransfer(
 	};
 	const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
 		const transfer = event.clipboardData;
-		const files = imageFilesFromDataTransfer(transfer);
+		// WebKitGTK can deliver a 0-byte File stub when clipboard file access is blocked;
+		// ignore empty stubs so the native clipboard fallback still reads the image bytes.
+		const files = imageFilesFromDataTransfer(transfer).filter((file) => file.size > 0);
 		const text = transfer?.getData("text/plain");
 		fallback?.cancel();
 		if (files.length) {

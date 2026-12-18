@@ -1,10 +1,12 @@
 import { clearHighlightCache } from "../../shared/lib/highlight";
 import { trimSnapshots } from "./buffers";
 import { clearMarkdownCache } from "./lib/markdown-cache";
+import { clearMarkdownImageCache } from "./lib/markdown-image";
 
 function releaseDerivedViews() {
 	clearHighlightCache();
 	clearMarkdownCache();
+	clearMarkdownImageCache();
 	trimSnapshots(true);
 }
 

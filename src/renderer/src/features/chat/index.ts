@@ -6,6 +6,7 @@ export { watchHiddenWindow } from "./hidden-window";
 export { useStickToBottom } from "./lib/use-stick-to-bottom";
 export {
 	StreamingItem,
+	TranscriptCwdContext,
 	TranscriptList,
 	TranscriptReadOnlyContext,
 	TranscriptToolsContext,

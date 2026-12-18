@@ -16,6 +16,7 @@ import { PAGE_SIZE, useHistoryWindow } from "../lib/use-history-window";
 import { streamPreview } from "../lib/stream-preview";
 
 export { TranscriptToolsContext } from "./ToolBlocks";
+export { TranscriptCwdContext } from "./MarkdownImage";
 
 /** How long the jumped-to item stays marked; the CSS animation runs the same span. */
 export const FOCUS_FLASH_MS = 3600;

@@ -95,8 +95,15 @@ export function imagesOfContent(content: unknown): ImageContent[] {
 	return content
 		.map((block) => {
 			if (block && typeof block === "object" && (block as { type?: string }).type === "image") {
-				const image = block as { data: string; mimeType: string };
-				return { type: "image" as const, data: image.data, mimeType: image.mimeType };
+				const image = block as { data?: unknown; mimeType?: unknown };
+				if (
+					typeof image.data === "string" &&
+					image.data.length > 0 &&
+					typeof image.mimeType === "string" &&
+					image.mimeType
+				) {
+					return { type: "image" as const, data: image.data, mimeType: image.mimeType };
+				}
 			}
 			return undefined;
 		})

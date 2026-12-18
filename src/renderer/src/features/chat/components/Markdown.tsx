@@ -8,7 +8,10 @@ import { countDiffChanges } from "../../../shared/lib/diff";
 import { highlightCode } from "../../../shared/lib/highlight";
 import { splitStreamedSegments } from "../lib/stream-markdown";
 import { cacheSettledMarkdown } from "../lib/markdown-cache";
+import { remarkHtmlImages } from "../lib/markdown-html-images";
+import { markdownUrlTransform } from "../lib/markdown-image";
 import { useHistoryContent } from "../lib/use-history-content";
+import { MarkdownImage } from "./MarkdownImage";
 import { diffPatchFromDetails, previewToolOutput } from "../lib/tool-preview";
 import { useUiStore } from "../../../app/settings-store";
 import { DiffView } from "../../viewer";
@@ -18,8 +21,8 @@ interface MarkdownProps {
 	text: string;
 }
 
-const LIVE_PLUGINS = [remarkGfm];
-const REMARK_PLUGINS = [remarkGfm, cacheSettledMarkdown];
+const LIVE_PLUGINS = [remarkGfm, remarkHtmlImages];
+const REMARK_PLUGINS = [remarkGfm, remarkHtmlImages, cacheSettledMarkdown];
 
 /**
  * Renders a code block with the languages registered in lib/highlight.ts.
@@ -87,12 +90,9 @@ const SHARED_MARKDOWN_ELEMENTS = {
 			</a>
 		);
 	},
-	// Images are decoded off the main thread and only when they approach the
-	// viewport: a transcript of screenshots otherwise decodes (and keeps) every
-	// full-size bitmap, which is what made long sessions feel heavy to scroll.
-	img: ({ src, alt, title }: { src?: string; alt?: string; title?: string }) => (
-		<img src={src} alt={alt} title={title} loading="lazy" decoding="async" />
-	),
+	// Remote URLs render directly (CSP allows http/https for images with no-referrer),
+	// and workspace-local paths load through the native `pi:files-preview` IPC.
+	img: MarkdownImage,
 };
 
 const MARKDOWN_COMPONENTS = { ...SHARED_MARKDOWN_ELEMENTS, code: CodeBlock };
@@ -108,6 +108,7 @@ const MarkdownBody = memo(function MarkdownBody({ text, live }: MarkdownProps & 
 		<ReactMarkdown
 			remarkPlugins={live ? LIVE_PLUGINS : REMARK_PLUGINS}
 			components={live ? LIVE_MARKDOWN_COMPONENTS : MARKDOWN_COMPONENTS}
+			urlTransform={markdownUrlTransform}
 		>
 			{text}
 		</ReactMarkdown>

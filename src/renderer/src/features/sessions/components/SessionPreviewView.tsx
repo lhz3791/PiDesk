@@ -5,6 +5,7 @@ import { usePiStore } from "../../../app/store";
 import type { SessionPreview } from "../../../app/store-types";
 import {
 	activeBlock,
+	TranscriptCwdContext,
 	TranscriptList,
 	TranscriptReadOnlyContext,
 	TranscriptScrollbar,
@@ -82,18 +83,20 @@ export function SessionPreviewView({ preview }: { preview: SessionPreview }) {
 							<p>{t("preview.empty")}</p>
 						</div>
 					) : (
-						<TranscriptReadOnlyContext.Provider value={true}>
-							<TranscriptToolsContext.Provider value={preview.tools}>
-								<TranscriptList
-									key={preview.summary.path}
-									items={preview.items}
-									active={active}
-									containerRef={ref}
-									focus={preview.focus}
-									scrollTo={scrollToElement}
-								/>
-							</TranscriptToolsContext.Provider>
-						</TranscriptReadOnlyContext.Provider>
+						<TranscriptCwdContext.Provider value={preview.summary.cwd}>
+							<TranscriptReadOnlyContext.Provider value={true}>
+								<TranscriptToolsContext.Provider value={preview.tools}>
+									<TranscriptList
+										key={preview.summary.path}
+										items={preview.items}
+										active={active}
+										containerRef={ref}
+										focus={preview.focus}
+										scrollTo={scrollToElement}
+									/>
+								</TranscriptToolsContext.Provider>
+							</TranscriptReadOnlyContext.Provider>
+						</TranscriptCwdContext.Provider>
 					)}
 				</div>
 			</div>

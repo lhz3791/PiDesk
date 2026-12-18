@@ -8,6 +8,7 @@ import { usePiStore } from "../../../app/store";
 import { useUiStore } from "../../../app/settings-store";
 import {
 	StreamingItem,
+	TranscriptCwdContext,
 	TranscriptList,
 	TranscriptReadOnlyContext,
 	TranscriptScrollbar,
@@ -205,18 +206,20 @@ const PaneBody = memo(function PaneBody({ pane }: { pane: SplitPane }) {
 		<>
 			<div className="transcript" ref={ref}>
 				<div className="transcript-inner">
-					{showEmpty ? (
-						<div className="empty-state">
-							<p>{pane.status === "error" ? (pane.message ?? t("split.noMessages")) : t("split.noMessages")}</p>
-						</div>
-					) : (
-						<TranscriptToolsContext.Provider value={pane.view.tools}>
-							<TranscriptReadOnlyContext.Provider value={true}>
-								<TranscriptList key={pane.path} items={pane.view.items} active={active} containerRef={ref} />
-							</TranscriptReadOnlyContext.Provider>
-						</TranscriptToolsContext.Provider>
-					)}
-					<StreamingItem streaming={pane.view.streaming} tools={pane.view.tools} following={atBottom} />
+					<TranscriptCwdContext.Provider value={pane.cwd}>
+						{showEmpty ? (
+							<div className="empty-state">
+								<p>{pane.status === "error" ? (pane.message ?? t("split.noMessages")) : t("split.noMessages")}</p>
+							</div>
+						) : (
+							<TranscriptToolsContext.Provider value={pane.view.tools}>
+								<TranscriptReadOnlyContext.Provider value={true}>
+									<TranscriptList key={pane.path} items={pane.view.items} active={active} containerRef={ref} />
+								</TranscriptReadOnlyContext.Provider>
+							</TranscriptToolsContext.Provider>
+						)}
+						<StreamingItem streaming={pane.view.streaming} tools={pane.view.tools} following={atBottom} />
+					</TranscriptCwdContext.Provider>
 				</div>
 			</div>
 			{atBottom ? null : (
