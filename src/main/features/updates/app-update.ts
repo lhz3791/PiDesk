@@ -218,9 +218,19 @@ function allowedUrl(url: string): boolean {
 	}
 }
 
+async function fetchChecked(url: string, init: RequestInit): Promise<Response> {
+	try {
+		return await fetch(url, init);
+	} catch (error) {
+		const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
+		const base = error instanceof Error ? error.message : String(error);
+		throw new Error(cause && base === "fetch failed" ? `${base}: ${cause}` : base, { cause: error });
+	}
+}
+
 async function fetchBytes(url: string, timeoutMs: number, maxBytes: number): Promise<Uint8Array> {
 	if (!allowedUrl(url)) throw new Error(`Update source must use HTTPS: ${url}`);
-	const response = await fetch(url, {
+	const response = await fetchChecked(url, {
 		headers: { "cache-control": "no-cache" },
 		signal: AbortSignal.timeout(timeoutMs),
 	});
@@ -309,7 +319,7 @@ export async function downloadAppUpdate(
 	await cleanUpdateCache(cacheDir, filename);
 	const temporary = `${finalPath}.${process.pid}.tmp`;
 
-	const response = await fetch(assetUrl, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+	const response = await fetchChecked(assetUrl, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
 	if (!response.ok) throw new Error(`Update server returned HTTP ${response.status}`);
 	const reader = response.body?.getReader();
 	if (!reader) throw new Error("Update download was empty");

@@ -13,6 +13,7 @@ mod idle;
 #[cfg(test)]
 mod native_tests;
 mod process_tree;
+mod proxy;
 mod rpc;
 mod runs;
 mod service;
