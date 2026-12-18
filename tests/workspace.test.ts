@@ -205,6 +205,7 @@ const bridge = {
 	getProjectTrust: vi.fn(),
 	addWorkspace: vi.fn(),
 	closeWorkspace: vi.fn(),
+	reorderWorkspaces: vi.fn(),
 	openWorkspaces: vi.fn(),
 };
 
@@ -243,6 +244,7 @@ beforeEach(() => {
 	bridge.openWorkspaces.mockResolvedValue([open("/w-a")]);
 	bridge.addWorkspace.mockImplementation(async (cwd: string) => [open("/w-a"), open(cwd)]);
 	bridge.closeWorkspace.mockResolvedValue([open("/w-a")]);
+	bridge.reorderWorkspaces.mockImplementation(async (order: string[]) => order.map(open));
 	(globalThis as unknown as { window: unknown }).window = { pi: bridge };
 });
 
@@ -447,5 +449,33 @@ describe("open workspaces", () => {
 		expect(bridge.listSessions).toHaveBeenCalledWith("/w-b");
 		expect(store.getState().sessions.map((entry) => entry.path)).toEqual([a1.path]);
 		expect(store.getState().workspaces["/w-b"]?.sessions.map((entry) => entry.path)).toEqual([b2.path]);
+	});
+
+	it("reorders open folders optimistically and persists the new order", async () => {
+		const { store } = await multiStore();
+		const { moveWorkspaceOrder } = await import("../src/renderer/src/features/workspace/model");
+		expect(moveWorkspaceOrder(["/w-a", "/w-b", "/w-c"], "/w-a", "/w-c", false)).toEqual(["/w-b", "/w-a", "/w-c"]);
+		expect(moveWorkspaceOrder(["/w-a", "/w-b", "/w-c"], "/w-a", "/w-c", true)).toEqual(["/w-b", "/w-c", "/w-a"]);
+		expect(moveWorkspaceOrder(["/w-a", "/w-b"], "/w-a", "/w-b", false)).toEqual(["/w-a", "/w-b"]);
+
+		// A no-op drop skips IPC completely.
+		await store.getState().reorderWorkspaces("/w-a", "/w-b", false);
+		expect(bridge.reorderWorkspaces).not.toHaveBeenCalled();
+
+		// Moving /w-a after /w-b updates the order immediately and calls main.
+		await store.getState().reorderWorkspaces("/w-a", "/w-b", true);
+		expect(bridge.reorderWorkspaces).toHaveBeenCalledWith(["/w-b", "/w-a"]);
+		expect(store.getState().workspaceOrder).toEqual(["/w-b", "/w-a"]);
+		expect(store.getState().activeWorkspaceKey).toBe("/w-a");
+	});
+
+	it("restores the previous order and notifies when saving a reorder fails", async () => {
+		const { store } = await multiStore();
+		bridge.reorderWorkspaces.mockRejectedValueOnce(new Error("disk full"));
+
+		await store.getState().reorderWorkspaces("/w-a", "/w-b", true);
+
+		expect(store.getState().workspaceOrder).toEqual(["/w-a", "/w-b"]);
+		expect(store.getState().notices.at(-1)?.level).toBe("error");
 	});
 });

@@ -44,6 +44,7 @@ impl Tools {
                 "pi:set-ui-settings"
                     | "pi:workspace-add"
                     | "pi:workspace-close"
+                    | "pi:workspace-reorder"
                     | "pi:forget-workspace"
                     | "pi:set-project-trust"
                     | "pi:archive-sessions"

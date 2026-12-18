@@ -5,12 +5,13 @@ import type { GitChange, GitCommit, LiveSession } from "@shared/protocol/types";
 import { beginPreviewRead } from "../../app/preview-sequence";
 import { adoptOfflineWorkspace } from "../../app/store-lifecycle";
 import { t } from "../../i18n";
-import type { WorkspaceView } from "./model";
+import { moveWorkspaceOrder, type WorkspaceView } from "./model";
 import { mergeWorkspaceList } from "./lib/views";
 import { orderedGitChanges } from "./lib/git-tree";
 
 let gitSequence = 0;
 let commitFilesSequence = 0;
+let reorderSequence = 0;
 
 // A bridge call can fail before it returns a promise. Isolate the two reads
 // so a missing log never discards a usable working tree.
@@ -56,6 +57,7 @@ export function createWorkspaceActions({
 	| "openWorkspace"
 	| "focusWorkspace"
 	| "closeWorkspace"
+	| "reorderWorkspaces"
 	| "refreshWorkspaceSessions"
 	| "refreshWorkspaceList"
 	| "rememberProjectTrust"
@@ -299,6 +301,25 @@ export function createWorkspaceActions({
 						.extraPanes.filter((pane) => pane.cwd === closing)
 						.map((pane) => pane.path),
 				);
+			}
+		},
+
+		async reorderWorkspaces(from, to, after) {
+			const previous = get().workspaceOrder;
+			const next = moveWorkspaceOrder(previous, from, to, after);
+			if (next.every((key, index) => key === previous[index])) return;
+			const sequence = ++reorderSequence;
+			// Move immediately so the rail settles on the drop without waiting for disk I/O.
+			set({ workspaceOrder: next });
+			if (typeof window.pi.reorderWorkspaces !== "function") return;
+			try {
+				const list = await window.pi.reorderWorkspaces(next);
+				if (sequence !== reorderSequence) return;
+				const merged = mergeWorkspaceList(get().workspaces, list);
+				set({ workspaces: merged.views, workspaceOrder: merged.order });
+			} catch (error) {
+				if (sequence === reorderSequence) set({ workspaceOrder: previous });
+				get().pushNotice("error", t("workspace.reorderFailed"), errorMessage(error));
 			}
 		},
 

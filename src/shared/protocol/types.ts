@@ -1162,6 +1162,8 @@ export interface PiBridge {
 	addWorkspace(cwd: string): Promise<OpenWorkspace[]>;
 	/** Drops a folder from that list; idle processes of it are stopped. */
 	closeWorkspace(key: string): Promise<OpenWorkspace[]>;
+	/** Saves a new display order for the open folders and returns the authoritative list. */
+	reorderWorkspaces(order: string[]): Promise<OpenWorkspace[]>;
 	openPath(target: string): Promise<void>;
 	/** Shows an OS notification; clicking it brings the window back. */
 	notify(payload: SystemNotification): Promise<void>;

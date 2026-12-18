@@ -176,6 +176,7 @@ export function createTauriBridge(
 		openWorkspaces: invoke("pi:open-workspaces"),
 		addWorkspace: invoke("pi:workspace-add"),
 		closeWorkspace: invoke("pi:workspace-close"),
+		reorderWorkspaces: invoke("pi:workspace-reorder"),
 		openPath: invoke("pi:open-path"),
 		notify: invoke("pi:notify"),
 		reportRendererError: send("app:renderer-error"),

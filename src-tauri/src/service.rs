@@ -205,9 +205,10 @@ impl Service {
                 self.events.emit("pi:ui-settings", v.clone());
                 Ok(v)
             }
-            "pi:open-workspaces" | "pi:workspace-add" | "pi:workspace-close" => {
-                self.workspaces(channel, args)
-            }
+            "pi:open-workspaces"
+            | "pi:workspace-add"
+            | "pi:workspace-close"
+            | "pi:workspace-reorder" => self.workspaces(channel, args),
             "pi:start" | "pi:new-session" | "pi:switch-session" | "pi:open-background" => {
                 self.open(channel, args)
             }

@@ -1412,4 +1412,31 @@ describe("soft surface transitions", () => {
 		expect(css).not.toContain(".queue-badges");
 		expect(css).not.toContain(".queue-badge");
 	});
+
+	it("marks dragged projects and paints a non-interactive accent insertion bar", () => {
+		expect(rule('.project-group[data-dragging="true"]')).toContain("opacity: 0.45");
+		expect(rule(".project-group[data-drop]")).toContain("position: relative");
+		const bar = rule(".project-group[data-drop]::before");
+		expect(bar).toContain("background: var(--accent)");
+		expect(bar).toContain("pointer-events: none");
+		expect(bar).toContain("height: 2px");
+		expect(rule('.project-group[data-drop="after"]::before')).toContain("bottom: 0");
+		expect(rule('.project-tree[data-reordering="true"],\n.project-tree[data-reordering="true"] *')).toContain(
+			"user-select: none",
+		);
+		expect(
+			rule('.project-head[data-reorderable="true"],\n.project-head[data-reorderable="true"] .project-toggle'),
+		).toContain("cursor: grab");
+		expect(
+			rule(
+				'.project-head[data-reorderable="true"]:active,\n.project-head[data-reorderable="true"] .project-toggle:active',
+			),
+		).toContain("cursor: grabbing");
+		const ghost = rule(".project-drag-ghost");
+		expect(ghost).toContain("position: fixed");
+		expect(ghost).toContain("pointer-events: none");
+		expect(ghost).toContain("background: var(--bg-elevated)");
+		expect(ghost).toContain("border: 1px solid var(--border-strong)");
+		expect(ghost).toContain("font-size: var(--font-body)");
+	});
 });

@@ -7,6 +7,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { sessionSearchRows, filterSessionTitles } from "../src/renderer/src/features/sessions/lib/session-search";
+import {
+	projectDropAfter,
+	resolveProjectDropTarget,
+	type ProjectDrag,
+} from "../src/renderer/src/features/sessions/lib/use-project-drag";
 import { ProjectGroup } from "../src/renderer/src/features/sessions/components/ProjectGroup";
 import { Sidebar } from "../src/renderer/src/features/sessions/components/Sidebar";
 import { DEFAULT_UI_SETTINGS, type UiSettings } from "../src/shared/domain/settings";
@@ -298,5 +303,59 @@ describe("project rows and session title search", () => {
 		const html = render({ selecting: true, selection: [] });
 		expect(html).toContain('aria-expanded="true"');
 		expect(html.match(/class="session-row"/g)).toHaveLength(7);
+	});
+
+	it("resolves pointer drop targets cleanly without HTML5 drag ghosts", () => {
+		const order = ["/a", "/b", "/c"];
+		// Adjacent drops never show a no-op edge, even when hovering a tall header's top half.
+		expect(projectDropAfter(order, "/a", "/b", 0.1)).toBe(true);
+		expect(projectDropAfter(order, "/b", "/a", 0.9)).toBe(false);
+		// Non-adjacent drops split cleanly at the vertical midpoint.
+		expect(projectDropAfter(order, "/a", "/c", 0.4)).toBe(false);
+		expect(projectDropAfter(order, "/a", "/c", 0.6)).toBe(true);
+		expect(projectDropAfter(order, "/a", "/a", 0.5)).toBeUndefined();
+
+		const rects = [
+			{ key: "/a", top: 0, bottom: 40 },
+			{ key: "/b", top: 46, bottom: 146 },
+			{ key: "/c", top: 152, bottom: 192 },
+		];
+		expect(resolveProjectDropTarget(order, rects, "/a", 60)).toEqual({ key: "/b", after: true });
+		expect(resolveProjectDropTarget(order, rects, "/a", 149)).toEqual({ key: "/b", after: true });
+		expect(resolveProjectDropTarget(order, rects, "/a", 160)).toEqual({ key: "/c", after: false });
+		expect(resolveProjectDropTarget(order, rects, "/a", 210)).toEqual({ key: "/c", after: true });
+		expect(resolveProjectDropTarget(order, rects, "/c", -10)).toEqual({ key: "/a", after: false });
+		expect(resolveProjectDropTarget(order, rects, "/a", 20)).toBeNull();
+
+		const makeDrag = (patch: Partial<ProjectDrag>): ProjectDrag => ({
+			enabled: true,
+			dragging: null,
+			ghost: null,
+			target: null,
+			onPointerDown: () => {},
+			consumeSuppressedClick: () => false,
+			...patch,
+		});
+
+		// Uses pointer events (`data-reorderable`) + a 1:1 portal ghost instead of HTML5 `draggable`.
+		const treeSource = readFileSync(
+			fileURLToPath(new URL("../src/renderer/src/features/sessions/components/ProjectTree.tsx", import.meta.url)),
+			"utf8",
+		);
+		expect(treeSource).toContain("project-drag-ghost");
+		expect(treeSource).toContain("createPortal");
+		const draggingHtml = render({ drag: makeDrag({ dragging: "/project" }) });
+		expect(draggingHtml).toContain('data-dragging="true"');
+		expect(draggingHtml).toContain('class="project-head" data-reorderable="true"');
+		expect(draggingHtml).not.toContain('class="project-head" draggable');
+
+		const targetHtml = render({ drag: makeDrag({ dragging: "/other", target: { key: "/project", after: true } }) });
+		expect(targetHtml).toContain('data-drop="after"');
+
+		// Selection mode and single-project trees disable reordering.
+		const selectingHtml = render({ selecting: true, selection: [], drag: makeDrag({ enabled: true }) });
+		expect(selectingHtml).not.toContain('data-reorderable="true"');
+		const singleHtml = render({ drag: makeDrag({ enabled: false }) });
+		expect(singleHtml).not.toContain('data-reorderable="true"');
 	});
 });

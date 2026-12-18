@@ -57,3 +57,18 @@ export function emptyWorkspaceView(
 export function keyForCwd(views: Record<string, WorkspaceView>, cwd: string): string | undefined {
 	return Object.keys(views).find((key) => views[key]?.cwd === cwd);
 }
+
+/**
+ * Moves one open workspace before or after another in the rail order.
+ *
+ * Unknown keys or a drop onto the item's own slot return the existing order so
+ * callers can skip both state writes and persistence on a no-op drop.
+ */
+export function moveWorkspaceOrder(order: readonly string[], from: string, to: string, after = false): string[] {
+	if (from === to || !order.includes(from) || !order.includes(to)) return [...order];
+	const without = order.filter((key) => key !== from);
+	const at = without.indexOf(to);
+	if (at < 0) return [...order];
+	without.splice(after ? at + 1 : at, 0, from);
+	return without;
+}

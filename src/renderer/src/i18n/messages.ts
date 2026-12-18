@@ -407,6 +407,7 @@ const en = {
 	"workspace.notDirectory": "Not a folder: {path}",
 	"workspace.openFailed": "Could not open that folder",
 	"workspace.closeFailed": "Could not switch away, so the folder stays open",
+	"workspace.reorderFailed": "Could not save the new project order",
 
 	// files panel
 	"sidebar.files": "Files",
@@ -1012,6 +1013,7 @@ const zh: Record<MessageKey, string> = {
 	"workspace.notDirectory": "不是文件夹：{path}",
 	"workspace.openFailed": "无法打开该文件夹",
 	"workspace.closeFailed": "无法切换离开，该工作区保持打开",
+	"workspace.reorderFailed": "无法保存项目顺序",
 
 	"sidebar.files": "文件",
 	"files.refresh": "刷新文件",

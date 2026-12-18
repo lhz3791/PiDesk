@@ -356,6 +356,8 @@ export interface PiStore {
 	focusWorkspace(key: string): Promise<void>;
 	/** Closes a folder and its idle processes; the active view moves to a neighbour. */
 	closeWorkspace(key: string): Promise<void>;
+	/** Moves one open workspace before or after another and persists the new order. */
+	reorderWorkspaces(from: string, to: string, after?: boolean): Promise<void>;
 	/** Re-reads one workspace's session listing, active or in the background. */
 	refreshWorkspaceSessions(key: string): Promise<void>;
 	/** Re-reads the registry, which another window may have changed. */

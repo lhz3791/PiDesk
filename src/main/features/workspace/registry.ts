@@ -71,6 +71,35 @@ export class WorkspaceRegistry {
 		return true;
 	}
 
+	/**
+	 * Reorders the open folders to match `order`.
+	 *
+	 * Unknown keys are ignored and any open folder omitted from `order` stays at
+	 * the end in its previous relative order, so reordering can never add or drop
+	 * a workspace. Returns true when the order actually changed.
+	 */
+	reorder(order: readonly string[]): boolean {
+		if (this.entries.length <= 1) return false;
+		const byKey = new Map(this.entries.map((entry) => [entry.key, entry]));
+		const next: OpenWorkspace[] = [];
+		const seen = new Set<string>();
+		for (const key of order) {
+			if (seen.has(key)) continue;
+			const entry = byKey.get(key);
+			if (!entry) continue;
+			seen.add(key);
+			next.push(entry);
+		}
+		for (const entry of this.entries) {
+			if (!seen.has(entry.key)) next.push(entry);
+		}
+		const changed = next.some((entry, index) => entry.key !== this.entries[index]?.key);
+		if (!changed) return false;
+		this.entries = next;
+		this.relabel();
+		return true;
+	}
+
 	/** Adds without validating, for startup: stored folders are checked by `add`. */
 	private adopt(cwd: string): void {
 		if (this.entries.some((entry) => entry.cwd === cwd)) return;

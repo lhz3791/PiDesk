@@ -910,6 +910,33 @@ aside:has(> .panel-resizer[data-dragging]) {
 	flex-direction: column;
 }
 
+.project-group[data-dragging="true"] {
+	opacity: 0.45;
+}
+
+/* The insertion line sits on the target group's top or bottom edge via a
+   pseudo-element so the drop preview never shifts surrounding rows. */
+.project-group[data-drop] {
+	position: relative;
+}
+
+.project-group[data-drop]::before {
+	content: "";
+	position: absolute;
+	left: 8px;
+	right: 8px;
+	top: 0;
+	height: 2px;
+	border-radius: 2px;
+	background: var(--accent);
+	pointer-events: none;
+}
+
+.project-group[data-drop="after"]::before {
+	top: auto;
+	bottom: 0;
+}
+
 .project-group[data-expanded="true"] + .project-group {
 	margin-top: 6px;
 }
@@ -919,6 +946,49 @@ aside:has(> .panel-resizer[data-dragging]) {
 	align-items: center;
 	padding-right: 4px;
 	border-radius: 9px;
+}
+
+.project-tree[data-reordering="true"],
+.project-tree[data-reordering="true"] * {
+	cursor: grabbing;
+	user-select: none;
+}
+
+.project-head[data-reorderable="true"],
+.project-head[data-reorderable="true"] .project-toggle {
+	cursor: grab;
+}
+
+.project-head[data-reorderable="true"]:active,
+.project-head[data-reorderable="true"] .project-toggle:active {
+	cursor: grabbing;
+}
+
+/* Custom 1:1 floating row shown while dragging a project: replaces WebKitGTK's
+   native HTML5 drag snapshot, which renders at 2x physical size on HiDPI screens. */
+.project-drag-ghost {
+	position: fixed;
+	top: 0;
+	left: 0;
+	z-index: 60;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 10px;
+	border-radius: 9px;
+	border: 1px solid var(--border-strong);
+	background: var(--bg-elevated);
+	color: var(--text);
+	font-size: var(--font-body);
+	box-shadow: 0 8px 24px var(--shadow);
+	opacity: 0.92;
+	pointer-events: none;
+	will-change: transform;
+}
+
+.project-drag-ghost > svg {
+	flex: none;
+	stroke-width: 1.55;
 }
 
 .project-head:has(.project-toggle:enabled:hover) {

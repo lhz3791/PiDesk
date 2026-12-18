@@ -7,12 +7,15 @@
  * selection is the tree's, not the folder's, so marking a batch marks the rows
  * the user can see — a project the tree paints has to be markable from it.
  */
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 
 import { useT } from "../../../i18n";
 import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
+import { FolderIcon } from "../../../shared/ui";
 import { useActiveSessionTitle } from "../lib/use-session-title";
+import { useProjectDrag } from "../lib/use-project-drag";
 import { projectListings } from "../lib/project-tree";
 import { ProjectGroup } from "./ProjectGroup";
 
@@ -48,6 +51,7 @@ export function ProjectTree() {
 	const archiveSelected = usePiStore((state) => state.archiveSelected);
 	const restoreSelected = usePiStore((state) => state.restoreSelected);
 	const refreshWorkspaceSessions = usePiStore((state) => state.refreshWorkspaceSessions);
+	const reorderWorkspaces = usePiStore((state) => state.reorderWorkspaces);
 
 	const listings = useMemo(
 		() => projectListings({ workspaceOrder, workspaces, activeWorkspaceKey, sessions, archivedSessions }),
@@ -75,6 +79,10 @@ export function ProjectTree() {
 
 	const selecting = selection !== null;
 	const selectedCount = selection?.length ?? 0;
+	const treeRef = useRef<HTMLDivElement | null>(null);
+	const ghostRef = useRef<HTMLDivElement | null>(null);
+	const drag = useProjectDrag(treeRef, ghostRef, workspaceOrder, reorderWorkspaces, selecting);
+	const ghostListing = drag.ghost ? listings.find((entry) => entry.key === drag.ghost?.key) : undefined;
 	// Archive, restore and delete touch local session files directly and remain usable offline.
 	const ready = (status === "ready" || runtimeMissing) && !deletingSessions && !archivingSessions;
 
@@ -111,7 +119,12 @@ export function ProjectTree() {
 
 	return (
 		<>
-			<div className="session-list project-tree" data-selecting={selecting}>
+			<div
+				ref={treeRef}
+				className="session-list project-tree"
+				data-selecting={selecting}
+				data-reordering={drag.dragging ? "true" : undefined}
+			>
 				{listings.map((listing) => (
 					<ProjectGroup
 						key={listing.key}
@@ -134,6 +147,7 @@ export function ProjectTree() {
 						onToggleExpanded={toggleProject}
 						canClose={workspaceOrder.length > 1}
 						pinnedSessions={pinnedSessions}
+						drag={drag}
 					/>
 				))}
 			</div>
@@ -171,6 +185,24 @@ export function ProjectTree() {
 					</div>
 				</div>
 			) : null}
+			{ghostListing && drag.ghost && typeof document !== "undefined"
+				? createPortal(
+						<div
+							ref={ghostRef}
+							className="project-drag-ghost"
+							aria-hidden="true"
+							style={{
+								width: `${drag.ghost.width}px`,
+								height: `${drag.ghost.height}px`,
+								transform: `translate3d(${drag.ghost.x}px, ${drag.ghost.y}px, 0)`,
+							}}
+						>
+							<FolderIcon size={17} open={!foldedProjects.includes(ghostListing.key)} />
+							<span className="project-name">{ghostListing.label}</span>
+						</div>,
+						document.body,
+					)
+				: null}
 		</>
 	);
 }

@@ -8,6 +8,7 @@ import { rateTone } from "../../chat";
 import { sessionFamilyRows, splitVisibleRows } from "../lib/session-groups";
 import { sessionTitle } from "../lib/session-title";
 import type { ProjectListing } from "../lib/project-tree";
+import type { ProjectDrag } from "../lib/use-project-drag";
 import { ArchivedSessionRow, LiveSessionRow } from "./SessionRow";
 import { NewSessionIcon, NewSplitSessionIcon } from "./icons";
 
@@ -29,6 +30,8 @@ interface ProjectGroupProps {
 	canClose: boolean;
 	/** Session paths pinned to the top of their folder; the tree reads the store once. */
 	pinnedSessions?: string[];
+	/** Shared drag controller for reordering open projects in the rail. */
+	drag?: ProjectDrag;
 }
 
 /** Shared default so an absent prop keeps the rows memo keyed on one array. */
@@ -51,6 +54,7 @@ export const ProjectGroup = memo(function ProjectGroup({
 	onToggleExpanded,
 	canClose,
 	pinnedSessions = NO_PINS,
+	drag,
 }: ProjectGroupProps) {
 	const t = useT();
 	const locale = useUiStore((state) => state.locale);
@@ -64,6 +68,7 @@ export const ProjectGroup = memo(function ProjectGroup({
 	// below its row and must be able to paint over the rows after it.
 	const [animating, setAnimating] = useState(false);
 	const toggleExpanded = () => {
+		if (drag?.consumeSuppressedClick()) return;
 		setAnimating(true);
 		onToggleExpanded(listing.key);
 	};
@@ -80,10 +85,24 @@ export const ProjectGroup = memo(function ProjectGroup({
 	const [showAll, setShowAll] = useState(false);
 	const unfolded = selecting || expanded;
 	const displayed = showAll || selecting ? rows : visible.rows;
+	const canReorder = Boolean(drag?.enabled) && !selecting;
+	const dragging = drag?.dragging === listing.key;
+	const dropping = drag?.target?.key === listing.key ? (drag.target.after ? "after" : "before") : undefined;
 
 	return (
-		<div className="project-group" data-active={listing.active} data-expanded={unfolded}>
-			<div className="project-head">
+		<div
+			className="project-group"
+			data-project-key={listing.key}
+			data-active={listing.active}
+			data-expanded={unfolded}
+			data-dragging={dragging ? "true" : undefined}
+			data-drop={dropping}
+		>
+			<div
+				className="project-head"
+				data-reorderable={canReorder ? "true" : undefined}
+				onPointerDown={canReorder && drag ? (event) => drag.onPointerDown(event, listing.key) : undefined}
+			>
 				<button
 					className="project-toggle"
 					disabled={selecting}

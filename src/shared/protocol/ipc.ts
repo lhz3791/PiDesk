@@ -67,6 +67,7 @@ export interface PiInvokeMap {
 	"pi:open-workspaces": { args: []; result: OpenWorkspace[] };
 	"pi:workspace-add": { args: [cwd: string]; result: OpenWorkspace[] };
 	"pi:workspace-close": { args: [key: string]; result: OpenWorkspace[] };
+	"pi:workspace-reorder": { args: [order: string[]]; result: OpenWorkspace[] };
 	"pi:open-path": { args: [target: string]; result: void };
 	"pi:notify": { args: [payload: SystemNotification]; result: void };
 

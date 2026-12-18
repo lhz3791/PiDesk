@@ -95,6 +95,10 @@ const commands: Commands = {
 		persistWorkspaceList({ lastCwd: folders.active()?.cwd });
 		return folders.list();
 	},
+	"pi:workspace-reorder": (order) => {
+		if (Array.isArray(order) && folders.reorder(order)) persistWorkspaceList();
+		return folders.list();
+	},
 	"pi:list-workspaces": recentWorkspaces,
 	"pi:forget-workspace": (path) => {
 		writeSettings({ recentCwds: forgetRecentWorkspace(readSettings().recentCwds ?? [], path) });

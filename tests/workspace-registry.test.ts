@@ -94,6 +94,27 @@ describe("WorkspaceRegistry", () => {
 		expect(labels[0]!.endsWith("/app")).toBe(true);
 		expect(labels[1]!.endsWith("/app")).toBe(true);
 	});
+
+	it("reorders open folders while preserving membership and the active folder", () => {
+		const root = folders();
+		mkdirSync(join(root, "docs"));
+		const api = join(root, "api");
+		const web = join(root, "web");
+		const docs = join(root, "docs");
+		const registry = new WorkspaceRegistry([api, web, docs]);
+		registry.setActive(web);
+
+		expect(registry.reorder([docs, api, web])).toBe(true);
+		expect(registry.list().map((entry) => entry.cwd)).toEqual([docs, api, web]);
+		expect(registry.active()?.cwd).toBe(web);
+
+		// A matching order is a no-op so callers skip redundant disk writes.
+		expect(registry.reorder([docs, api, web])).toBe(false);
+
+		// Unknown keys are ignored and omitted open folders remain at the end.
+		expect(registry.reorder(["/unknown", web, web])).toBe(true);
+		expect(registry.list().map((entry) => entry.cwd)).toEqual([web, docs, api]);
+	});
 });
 
 describe("launch folder", () => {
