@@ -4,19 +4,7 @@ import { applyDocumentTitle } from "../../app/document-title";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
-import {
-	applyToolPatches,
-	assistantChars,
-	calibrateCharsPerToken,
-	estimateTokens,
-	generatedChars,
-	liveRate,
-	nextId,
-	nextRateSample,
-	reduceEvent,
-	settledRate,
-	timeToFirstToken,
-} from "./model";
+import { applyToolPatches, nextId, reduceEvent } from "./model";
 import {
 	bufferSessionEvent,
 	forgetBackgroundSampler,
@@ -27,6 +15,7 @@ import {
 } from "./buffers";
 import { notifyRunComplete } from "./notifications";
 import { handleSessionProgress } from "./progress";
+import { foldTimingEvent } from "./timing";
 import { foldPaneEvent } from "../split/model";
 import { alignQueueKind } from "./lib/queue";
 
@@ -279,7 +268,7 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 			set((prev) => (prev.session ? { session: { ...prev.session, thinkingLevel: event.level } } : prev));
 			return;
 		}
-		if (handleSessionProgress(api, event)) return;
+		if (handleSessionProgress(api, event, now)) return;
 		if (event.type === "agent_start") {
 			const path = event.sessionPath;
 			if (event.sessionKey) forgetBackgroundSampler(event.sessionKey);
@@ -360,86 +349,8 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 		// One store write per event. Every field below is computed from the state
 		// captured on entry (the handler is synchronous), and folding them together
 		// keeps a streamed delta from notifying subscribers several times over.
-		const patch: Partial<PiStore> = {};
-
-		// Each assistant message restarts its own token count, so the previous
-		// sample cannot be used as a baseline (it would read as a negative delta).
-		// A message whose turn this view never saw (a restored snapshot, an extension's
-		// own message) starts the wait here instead; a reading still on screen belongs
-		// to the finished turn, so this message begins a new wait.
-		if (event.type === "message_start" && event.message.role === "assistant") {
-			const freshWait = state.ttft !== undefined || state.rateStartedAt === undefined;
-			Object.assign(patch, {
-				rateSample: { tokens: 0, timestamp: now },
-				...(freshWait ? { rateStartedAt: now, ttft: undefined } : {}),
-				firstTokenAt: undefined,
-				lastTokenAt: undefined,
-			});
-		}
-
-		// Throughput is measured on the streamed characters, not on `usage.output`:
-		// Anthropic-style and OpenAI-style providers alike only report the real
-		// output-token count in the final event, which would leave the status bar
-		// empty for every response. Text, thinking and tool-call arguments all count
-		// as generated tokens.
-		if (event.type === "message_update") {
-			const nextStreaming = reduction.streaming === undefined ? state.streaming : reduction.streaming;
-			if (nextStreaming) {
-				const tokens = estimateTokens(generatedChars(nextStreaming), state.charsPerToken);
-				if (state.firstTokenAt === undefined) {
-					// The first generated token ends the wait. It also anchors the rate, so the
-					// pause before it is reported as TTFT instead of lowering tok/s.
-					if (tokens > 0) {
-						const ttft = timeToFirstToken(state.rateStartedAt, now);
-						Object.assign(patch, {
-							firstTokenAt: now,
-							lastTokenAt: now,
-							rateSample: { tokens, timestamp: now },
-							...(ttft !== undefined ? { ttft } : {}),
-						});
-					}
-				} else {
-					const previous = state.rateSample ?? { tokens: 0, timestamp: state.firstTokenAt };
-					const sample = nextRateSample(previous, tokens, now);
-					if (sample !== undefined && sample !== previous) {
-						const rate = liveRate(previous, sample, state.liveRate);
-						// Mirrored for the sidebar row, which reads rates by session path.
-						const path = event.sessionPath ?? state.session?.sessionFile;
-						Object.assign(patch, {
-							rateSample: sample,
-							lastTokenAt: now,
-							liveRate: rate ?? state.liveRate,
-							...(rate !== undefined && path ? { sessionRates: { ...state.sessionRates, [path]: rate } } : {}),
-						});
-					} else if (tokens > previous.tokens) {
-						// A token arrived inside the current sampling window. The settled rate is
-						// measured to the last observed token, so the window end moves with it.
-						patch.lastTokenAt = now;
-					}
-				}
-			}
-		}
-
-		// The provider's own token count is authoritative once the message ends. It
-		// also calibrates the character heuristic for the next live estimate.
-		if (event.type === "message_end" && event.message.role === "assistant") {
-			const usage = (event.message as { usage?: { output?: number } }).usage;
-			// Measured from first to last observed token: a window that no token spanned
-			// (one buffered burst, or a provider that never streams) is not a measurement,
-			// so it reports nothing rather than dividing by the burst's microseconds.
-			const rate = settledRate(usage?.output, state.firstTokenAt, state.lastTokenAt);
-			const streamedChars = state.streaming ? generatedChars(state.streaming) : 0;
-			// A message can arrive without deltas (a provider that does not stream), so fall
-			// back to the settled content instead of losing the calibration sample.
-			const chars = streamedChars > 0 ? streamedChars : assistantChars(event.message);
-			const charsPerToken = calibrateCharsPerToken(state.charsPerToken, chars, usage?.output);
-			const path = event.sessionPath ?? state.session?.sessionFile;
-			Object.assign(patch, {
-				...(rate ? { liveRate: rate } : {}),
-				...(rate && path ? { sessionRates: { ...state.sessionRates, [path]: rate } } : {}),
-				...(charsPerToken !== undefined && charsPerToken !== state.charsPerToken ? { charsPerToken } : {}),
-			});
-		}
+		const nextStreaming = reduction.streaming === undefined ? state.streaming : reduction.streaming;
+		const patch: Partial<PiStore> = foldTimingEvent(event, state, nextStreaming, now);
 
 		if (reduction.streaming !== undefined) patch.streaming = reduction.streaming;
 

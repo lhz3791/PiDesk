@@ -736,6 +736,161 @@ describe("live throughput from the event stream", () => {
 
 		spy.mockRestore();
 	});
+
+	it("settles a non-streaming tool call at message_end so bash execution is never counted as TTFT", async () => {
+		const store = await freshStore();
+		let now = 1_000;
+		const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+		store.getState().handleEvent({ type: "agent_start" } as never);
+		store.getState().handleEvent({ type: "turn_start" } as never);
+		now = 2_500;
+		store.getState().handleEvent({ type: "message_start", message: { role: "assistant" } } as never);
+		// A non-streaming gateway delivers the bash tool call only in `message_end`.
+		now = 2_600;
+		store.getState().handleEvent({
+			type: "message_end",
+			message: {
+				role: "assistant",
+				content: [{ type: "toolCall", id: "call-1", name: "bash", arguments: { command: "sleep 20" } }],
+				stopReason: "toolUse",
+				usage: { output: 20 },
+				timestamp: now,
+			},
+		} as never);
+		expect(store.getState().ttft).toBe(1_600);
+
+		// Bash runs for 20 s: the settled TTFT stays frozen instead of ticking up.
+		store.getState().handleEvent({
+			type: "tool_execution_start",
+			toolCallId: "call-1",
+			toolName: "bash",
+			args: { command: "sleep 20" },
+		} as never);
+		now = 22_600;
+		store.getState().handleEvent({
+			type: "tool_execution_end",
+			toolCallId: "call-1",
+			toolName: "bash",
+			result: { content: [{ type: "text", text: "done" }] },
+			durationMs: 20_000,
+		} as never);
+		store.getState().handleEvent({ type: "turn_end" } as never);
+		expect(store.getState().ttft).toBe(1_600);
+
+		// The next turn times only its own wait, not the bash execution ahead of it.
+		store.getState().handleEvent({ type: "turn_start" } as never);
+		expect(store.getState().ttft).toBeUndefined();
+		now = 24_000;
+		store.getState().handleEvent({ type: "message_start", message: { role: "assistant" } } as never);
+		now = 24_100;
+		store.getState().handleEvent({
+			type: "message_update",
+			assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "ok" },
+		} as never);
+		expect(store.getState().ttft).toBe(1_500);
+
+		spy.mockRestore();
+	});
+
+	it("clears an unfinished TTFT wait on tool execution, turn end, failed messages and retry backoff", async () => {
+		const store = await freshStore();
+		let now = 1_000;
+		const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+		// Case 1: tool_execution_start arrives while still waiting (no deltas / no message_end).
+		store.getState().handleEvent({ type: "agent_start" } as never);
+		store.getState().handleEvent({ type: "turn_start" } as never);
+		now = 2_000;
+		store.getState().handleEvent({
+			type: "tool_execution_start",
+			toolCallId: "call-2",
+			toolName: "bash",
+			args: { command: "make" },
+		} as never);
+		expect(store.getState().rateStartedAt).toBeUndefined();
+		expect(store.getState().ttft).toBeUndefined();
+
+		// Even if a later assistant message arrives without a fresh `turn_start`,
+		// bash execution time is not inherited as its TTFT baseline.
+		now = 32_000;
+		store.getState().handleEvent({ type: "message_start", message: { role: "assistant" } } as never);
+		now = 32_500;
+		store.getState().handleEvent({
+			type: "message_update",
+			assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "done" },
+		} as never);
+		expect(store.getState().ttft).toBe(500);
+
+		// Case 2: failed message followed by auto-retry backoff does not stay waiting.
+		now = 40_000;
+		store.getState().handleEvent({ type: "turn_start" } as never);
+		now = 41_000;
+		store.getState().handleEvent({
+			type: "message_end",
+			message: { role: "assistant", content: [], stopReason: "error", timestamp: now },
+		} as never);
+		expect(store.getState().rateStartedAt).toBeUndefined();
+		expect(store.getState().ttft).toBeUndefined();
+
+		// Case 3: direct auto_retry_start or turn_end also clears an unfinished wait.
+		now = 50_000;
+		store.getState().handleEvent({ type: "turn_start" } as never);
+		store.getState().handleEvent({
+			type: "auto_retry_start",
+			attempt: 1,
+			maxAttempts: 3,
+			delayMs: 5_000,
+			errorMessage: "429",
+		} as never);
+		expect(store.getState().rateStartedAt).toBeUndefined();
+
+		now = 60_000;
+		store.getState().handleEvent({ type: "turn_start" } as never);
+		store.getState().handleEvent({ type: "turn_end" } as never);
+		expect(store.getState().rateStartedAt).toBeUndefined();
+
+		spy.mockRestore();
+	});
+
+	it("excludes post-turn_start threshold compaction from TTFT", async () => {
+		const store = await freshStore();
+		let now = 1_000;
+		const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+		store.getState().handleEvent({ type: "agent_start" } as never);
+		store.getState().handleEvent({ type: "turn_start" } as never);
+		now = 1_100;
+		store.getState().handleEvent({ type: "compaction_start", reason: "threshold" } as never);
+		// Paused during compaction so the status bar does not tick as waiting for a token.
+		expect(store.getState().rateStartedAt).toBeUndefined();
+		expect(store.getState().ttft).toBeUndefined();
+
+		// 10 s of compaction finishes; the model request begins right after.
+		now = 11_100;
+		store.getState().handleEvent({ type: "compaction_end", reason: "threshold", aborted: false } as never);
+		expect(store.getState().rateStartedAt).toBe(11_100);
+
+		now = 13_100;
+		store.getState().handleEvent({ type: "message_start", message: { role: "assistant" } } as never);
+		now = 13_200;
+		store.getState().handleEvent({
+			type: "message_update",
+			assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "hi" },
+		} as never);
+		// 2.1 s on the model call, not 12.2 s including compaction.
+		expect(store.getState().ttft).toBe(2_100);
+
+		// A manual or aborted compaction while idle never starts a TTFT wait.
+		store.getState().handleEvent({ type: "agent_settled" } as never);
+		now = 20_000;
+		store.getState().handleEvent({ type: "compaction_start", reason: "manual" } as never);
+		now = 25_000;
+		store.getState().handleEvent({ type: "compaction_end", reason: "manual", aborted: false } as never);
+		expect(store.getState().ttft).toBe(2_100);
+
+		spy.mockRestore();
+	});
 });
 
 describe("live session in the sidebar", () => {

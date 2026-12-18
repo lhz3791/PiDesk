@@ -13,6 +13,7 @@ import {
 	liveRate,
 	nextRateSample,
 	settledRate,
+	settleFirstTokenWait,
 	timeToFirstToken,
 	rateTone,
 } from "../src/renderer/src/features/chat/lib/throughput";
@@ -181,5 +182,15 @@ describe("time to first token", () => {
 		expect(formatSeconds(undefined)).toBeUndefined();
 		expect(formatSeconds(-1)).toBeUndefined();
 		expect(formatSeconds(Number.NaN)).toBeUndefined();
+	});
+
+	it("settles non-streaming output and clears empty or failed waits", () => {
+		expect(settleFirstTokenWait(1000, undefined, 2500, true, "toolUse")).toEqual({ ttft: 1500 });
+		expect(settleFirstTokenWait(1000, undefined, 2500, false, "stop")).toEqual({ rateStartedAt: undefined });
+		expect(settleFirstTokenWait(1000, undefined, 2500, true, "error")).toEqual({ rateStartedAt: undefined });
+		expect(settleFirstTokenWait(1000, undefined, 2500, true, "aborted")).toEqual({ rateStartedAt: undefined });
+		// Already settled or never started: leave the existing reading untouched.
+		expect(settleFirstTokenWait(1000, 800, 2500, true, "stop")).toEqual({});
+		expect(settleFirstTokenWait(undefined, undefined, 2500, true, "stop")).toEqual({});
 	});
 });

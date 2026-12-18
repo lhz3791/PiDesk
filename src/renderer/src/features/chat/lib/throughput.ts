@@ -190,6 +190,27 @@ export function timeToFirstToken(startedAt: number | undefined, firstTokenAt: nu
 }
 
 /**
+ * Closes an unfinished TTFT wait when an assistant message settles without deltas.
+ *
+ * Non-streaming responses carry their output only in `message_end`, so settling
+ * TTFT there freezes the reading before any tool call runs; empty, errored or
+ * aborted messages clear the wait instead so bash runs and retry backoffs are
+ * never counted as waiting for a first token.
+ */
+export function settleFirstTokenWait(
+	startedAt: number | undefined,
+	ttft: number | undefined,
+	now: number,
+	hasOutput: boolean,
+	stopReason: string | undefined,
+): { ttft?: number; rateStartedAt?: undefined } {
+	if (ttft !== undefined || startedAt === undefined) return {};
+	const settled =
+		hasOutput && stopReason !== "error" && stopReason !== "aborted" ? timeToFirstToken(startedAt, now) : undefined;
+	return settled !== undefined ? { ttft: settled } : { rateStartedAt: undefined };
+}
+
+/**
  * Formats a measured duration for the status bar: `0.8s`, `5.3s`, `12s`, `2m 5s`.
  * Below ten seconds the decimal separates "connecting" from "slow"; past that the
  * extra digit is noise. Returns nothing for a missing or negative measurement
