@@ -29,7 +29,9 @@
 <br />
 
 <p align="center">
-  <img src="docs/images/preview-light.png" alt="PiDesk Light Mode" width="100%" />
+  <img src="docs/images/split-light.png" alt="PiDesk in light mode with four sessions showing a code diff, API tests, keyboard navigation and documentation" width="100%" />
+  <br />
+  <sub>Four sessions across three projects · <a href="docs/images/split-dark.png">View in dark mode (简体中文)</a></sub>
 </p>
 
 ## Why PiDesk?
@@ -56,22 +58,15 @@ Grab the latest prebuilt installer for your platform from **[GitHub Releases](ht
 
 ## Highlights
 
-### Light & Dark · Bilingual UI
+### From one session to four
 
-Crafted palettes for both day and night, with first-class **English** and **简体中文** support built in.
+Review an inline diff alongside the Git file tree and commit history. Drag another session from the sidebar into the conversation to split the view, then drag pane headers to rearrange them.
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/images/preview-light.png" alt="PiDesk Light Theme (English)" />
-      <p align="center"><sub>Light theme · English UI</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/images/preview-dark.png" alt="PiDesk Dark Theme (Simplified Chinese)" />
-      <p align="center"><sub>Dark theme · 简体中文界面</sub></p>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/preview-light.png" alt="A PiDesk session showing a search fix, its regression tests and Git changes" width="100%" />
+  <br />
+  <sub>Light theme · English · <a href="docs/images/preview-dark.png">View in dark mode (简体中文)</a></sub>
+</p>
 
 ### What You Can Do
 

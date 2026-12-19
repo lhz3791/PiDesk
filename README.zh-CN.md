@@ -29,7 +29,9 @@
 <br />
 
 <p align="center">
-  <img src="docs/images/preview-dark.png" alt="PiDesk 暗色主题中文界面" width="100%" />
+  <img src="docs/images/split-dark.png" alt="PiDesk 暗色四分屏：同时查看代码修改、接口测试、键盘操作和接口文档" width="100%" />
+  <br />
+  <sub>三个项目，四个并排会话 · <a href="docs/images/split-light.png">查看浅色英文界面</a></sub>
 </p>
 
 ## 为什么选择 PiDesk？
@@ -56,22 +58,15 @@ PiDesk 为你本机安装的 `pi` 编程 Agent 提供清爽流畅的原生桌面
 
 ## 核心特性
 
-### 浅色与暗色 · 原生中英双语
+### 从单会话到四分屏
 
-为长时间编码打磨的浅色/暗色双套配色，内置完整的 **简体中文** 与 **English** 界面一键切换。
+在对话里查看代码差异，右侧对照 Git 变更文件和提交历史。把左侧栏的其他会话拖进对话区就能分屏，拖动窗格标题栏还能调整排列顺序。
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/images/preview-light.png" alt="PiDesk 浅色主题（英文界面）" />
-      <p align="center"><sub>浅色主题 · English</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/images/preview-dark.png" alt="PiDesk 暗色主题（简体中文）" />
-      <p align="center"><sub>暗色主题 · 简体中文</sub></p>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/preview-dark.png" alt="PiDesk 单会话：查看搜索功能修复、回归测试和 Git 变更" width="100%" />
+  <br />
+  <sub>暗色主题 · 简体中文 · <a href="docs/images/preview-light.png">查看浅色英文界面</a></sub>
+</p>
 
 ### 高效工作流一览
 
