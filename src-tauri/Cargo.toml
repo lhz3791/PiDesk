@@ -4,7 +4,7 @@ version = "0.3.16"
 edition = "2021"
 description = "PiDesk - unofficial Tauri desktop client for the pi coding agent"
 license = "MIT"
-repository = "https://github.com/lhz3791/pi-desk"
+repository = "https://github.com/lhz3791/PiDesk"
 publish = false
 
 [build-dependencies]

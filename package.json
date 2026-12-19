@@ -3,13 +3,13 @@
 	"version": "0.3.16",
 	"private": true,
 	"description": "PiDesk - unofficial Tauri + React + TypeScript desktop client for the pi coding agent",
-	"homepage": "https://github.com/lhz3791/pi-desk#readme",
+	"homepage": "https://github.com/lhz3791/PiDesk#readme",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/lhz3791/pi-desk.git"
+		"url": "git+https://github.com/lhz3791/PiDesk.git"
 	},
 	"bugs": {
-		"url": "https://github.com/lhz3791/pi-desk/issues"
+		"url": "https://github.com/lhz3791/PiDesk/issues"
 	},
 	"author": {
 		"name": "PiDesk contributors"

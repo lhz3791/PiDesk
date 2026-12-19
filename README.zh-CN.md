@@ -6,11 +6,11 @@
     <a href="./README.md">English</a> · <strong>简体中文</strong>
   </p>
   <p>
-    <a href="https://github.com/lhz3791/pi-desk/releases/latest">
-      <img src="https://img.shields.io/github/v/release/lhz3791/pi-desk?style=flat-square&color=2563eb&label=Release" alt="最新版本" />
+    <a href="https://github.com/lhz3791/PiDesk/releases/latest">
+      <img src="https://img.shields.io/github/v/release/lhz3791/PiDesk?style=flat-square&color=2563eb&label=Release" alt="最新版本" />
     </a>
-    <a href="https://github.com/lhz3791/pi-desk/actions/workflows/ci.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/lhz3791/pi-desk/ci.yml?style=flat-square&label=CI" alt="CI" />
+    <a href="https://github.com/lhz3791/PiDesk/actions/workflows/ci.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/lhz3791/PiDesk/ci.yml?style=flat-square&label=CI" alt="CI" />
     </a>
     <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-475569?style=flat-square" alt="支持平台" />
     <a href="./LICENSE">
@@ -43,7 +43,7 @@ PiDesk 为你本机安装的 `pi` 编程 Agent 提供清爽流畅的原生桌面
 
 ## 下载安装
 
-前往 **[GitHub Releases](https://github.com/lhz3791/pi-desk/releases/latest)** 下载对应平台的最新安装包：
+前往 **[GitHub Releases](https://github.com/lhz3791/PiDesk/releases/latest)** 下载对应平台的最新安装包：
 
 | 平台                                  | 安装包                                       | 说明                                 |
 | ------------------------------------- | -------------------------------------------- | ------------------------------------ |

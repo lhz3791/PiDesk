@@ -6,11 +6,11 @@
     <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
   </p>
   <p>
-    <a href="https://github.com/lhz3791/pi-desk/releases/latest">
-      <img src="https://img.shields.io/github/v/release/lhz3791/pi-desk?style=flat-square&color=2563eb&label=Release" alt="Latest Release" />
+    <a href="https://github.com/lhz3791/PiDesk/releases/latest">
+      <img src="https://img.shields.io/github/v/release/lhz3791/PiDesk?style=flat-square&color=2563eb&label=Release" alt="Latest Release" />
     </a>
-    <a href="https://github.com/lhz3791/pi-desk/actions/workflows/ci.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/lhz3791/pi-desk/ci.yml?style=flat-square&label=CI" alt="CI" />
+    <a href="https://github.com/lhz3791/PiDesk/actions/workflows/ci.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/lhz3791/PiDesk/ci.yml?style=flat-square&label=CI" alt="CI" />
     </a>
     <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-475569?style=flat-square" alt="Platforms" />
     <a href="./LICENSE">
@@ -43,7 +43,7 @@ PiDesk gives your local `pi` coding agent a calm, fast desktop interface without
 
 ## Download
 
-Grab the latest prebuilt installer for your platform from **[GitHub Releases](https://github.com/lhz3791/pi-desk/releases/latest)**:
+Grab the latest prebuilt installer for your platform from **[GitHub Releases](https://github.com/lhz3791/PiDesk/releases/latest)**:
 
 | Platform | Installer | Notes |
 | --- | --- | --- |

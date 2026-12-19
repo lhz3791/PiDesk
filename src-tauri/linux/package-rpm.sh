@@ -48,7 +48,7 @@ Version:        ${rpm_version}
 Release:        1
 Summary:        PiDesk - Tauri desktop client for the pi coding agent
 License:        MIT
-URL:            https://github.com/lhz3791/pi-desk
+URL:            https://github.com/lhz3791/PiDesk
 AutoReqProv:    no
 Requires:       libwebkit2gtk-4.1.so.0${lib_suffix}
 Requires:       libgtk-3.so.0${lib_suffix}
