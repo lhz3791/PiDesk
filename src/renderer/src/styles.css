@@ -2081,6 +2081,7 @@ aside:has(> .panel-resizer[data-dragging]) {
 .pill {
 	display: inline-flex;
 	align-items: center;
+	font-variant-numeric: tabular-nums;
 	gap: 6px;
 	padding: 3px 10px;
 	border-radius: 999px;
@@ -3454,11 +3455,13 @@ button.split-pane-title:hover .split-pane-name {
 
 .markdown pre {
 	margin: 10px 0;
-	padding: 12px 14px;
+	/* WebKitGTK can add an auto scrollbar after positioning the next paragraph.
+	   Reserve its track on the first layout and count it as bottom padding. */
+	overflow-x: scroll;
+	padding: 12px 14px 2px;
 	background: var(--bg-sunken);
 	border: 1px solid var(--border);
 	border-radius: 12px;
-	overflow-x: auto;
 }
 
 .markdown pre code {
@@ -7557,7 +7560,7 @@ button.usage-row:hover {
 	}
 
 	.markdown pre {
-		padding: 10px 12px;
+		padding: 10px 12px 2px;
 	}
 
 	.composer {

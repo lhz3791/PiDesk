@@ -6,7 +6,7 @@
  * instead of relying on `as Promise<…>` casts.
  */
 import type { CompactOutcome } from "../domain/compaction";
-import type { SessionTreePayload } from "../domain/session-tree";
+import type { SessionTreeEntry } from "../domain/session-tree";
 import type { UiSettings } from "../domain/settings";
 import type {
 	AppUpdateCheckResult,
@@ -73,6 +73,7 @@ export interface PiInvokeMap {
 
 	"pi:start": { args: [options: StartOptions]; result: PiStatusPayload };
 	"pi:wake": { args: []; result: boolean };
+	"pi:restart-agent": { args: [sessionKey: string]; result: PiStatusPayload };
 	"pi:resume-interrupted": { args: []; result: void };
 	"pi:app-update-check": { args: []; result: AppUpdateCheckResult };
 	"pi:app-update-install": { args: []; result: AppUpdateInstallResult };
@@ -131,7 +132,10 @@ export interface PiInvokeMap {
 	 * An extension that vetoes the reload surfaces as a rejected promise.
 	 */
 	"pi:revert": { args: [entryId: string]; result: RevertOutcome };
-	"pi:session-tree": { args: [path?: string]; result: SessionTreePayload };
+	"pi:session-tree": {
+		args: [path?: string];
+		result: { sessionPath?: string; entries: SessionTreeEntry[]; leafId: string | null };
+	};
 	"pi:session-usage": { args: [path?: string]; result: unknown[] };
 
 	"pi:files-list": { args: [cwd: string, dir?: string]; result: FileListing };

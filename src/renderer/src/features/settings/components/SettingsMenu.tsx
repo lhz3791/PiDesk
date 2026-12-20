@@ -4,12 +4,57 @@ import { useT } from "../../../i18n";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
 import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
-import { ChevronRightIcon, GearIcon } from "../../../shared/ui";
+import { ChevronRightIcon, GearIcon, Icon } from "../../../shared/ui";
 import { AppVersionButton, useAppUpdate } from "./AppVersionButton";
 import { ContrastIcon, GlobeIcon, McpIcon, MoonIcon, ProviderIcon, SunIcon } from "./icons";
 
 const McpDialog = lazy(() => import("./McpDialog").then((m) => ({ default: m.McpDialog })));
 const ProviderDialog = lazy(() => import("./ProviderDialog").then((m) => ({ default: m.ProviderDialog })));
+
+function ShellOutputSetting() {
+	const t = useT();
+	const windows = usePiStore((state) => state.bootstrap?.platform === "win32");
+	const automatic = useUiStore((state) => state.autoShellEncoding === true);
+	const save = useUiStore((state) => state.setAutoShellEncoding);
+	const [saving, setSaving] = useState(false);
+	if (!windows) return null;
+	const change = async (enabled: boolean) => {
+		if (enabled === automatic || saving) return;
+		setSaving(true);
+		try {
+			await save(enabled);
+			usePiStore.getState().pushNotice("info", t("app.shellRestart"));
+		} catch {
+			usePiStore.getState().pushNotice("error", t("app.shellSaveFailed"));
+		} finally {
+			setSaving(false);
+		}
+	};
+	return (
+		<div className="settings-pref" role="group" aria-label={t("app.shellOutput")} title={t("app.shellHint")}>
+			<span className="settings-link-icon">
+				<Icon>
+					<rect x="3" y="4" width="18" height="16" rx="3" />
+					<path d="m7 9 3 3-3 3m6 0h4" />
+				</Icon>
+			</span>
+			<span className="settings-pref-name">{t("app.shellOutput")}</span>
+			<div className="settings-choices">
+				{[false, true].map((enabled) => (
+					<button
+						key={String(enabled)}
+						aria-pressed={automatic === enabled}
+						data-active={automatic === enabled}
+						disabled={saving}
+						onClick={() => void change(enabled)}
+					>
+						{t(enabled ? "app.shellAuto" : "app.shellUtf8")}
+					</button>
+				))}
+			</div>
+		</div>
+	);
+}
 
 /**
  * Language and theme change the shell, never the session, so they do not belong
@@ -109,6 +154,7 @@ export function SettingsMenu() {
 								</button>
 							</div>
 						</div>
+						<ShellOutputSetting />
 					</div>
 					<AppVersionButton version={appVersion} update={update} />
 				</div>

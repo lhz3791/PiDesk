@@ -218,6 +218,7 @@ impl Service {
                 Ok(Value::Null)
             }
             "pi:wake" => Ok(json!(self.agents.wake()?)),
+            "pi:restart-agent" => self.agents.restart_agent(string(first)?),
             "pi:git-quick-commit" => {
                 let cwd = self.root(first)?;
                 let model = self

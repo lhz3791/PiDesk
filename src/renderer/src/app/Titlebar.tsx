@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { adjacentVisit, EMPTY_NAVIGATION, recordVisit, type SessionVisit } from "../features/sessions/model";
 import { useT } from "../i18n";
-import { ArrowLeftIcon, ArrowRightIcon, PanelIcon, SearchIcon } from "../shared/ui";
+import { ArrowLeftIcon, ArrowRightIcon, PanelIcon, RefreshIcon, SearchIcon } from "../shared/ui";
 import { tauriCore } from "./bridge-tauri";
 import { usePiStore } from "./store";
+import { canRestartAgent } from "./restart-agent";
 import { WindowControls } from "./WindowControls";
 
 function SessionNavigation({ onNavigate }: { onNavigate: () => void }) {
@@ -79,6 +80,26 @@ function SessionNavigation({ onNavigate }: { onNavigate: () => void }) {
 	);
 }
 
+function RestartAgentButton() {
+	const t = useT();
+	const enabled = usePiStore(canRestartAgent);
+	const restartAgent = usePiStore((state) => state.restartAgent);
+	const missing = usePiStore((state) => state.runtimeMissing);
+	if (missing) return null;
+	return (
+		<button
+			type="button"
+			className="titlebar-button"
+			aria-label={t("window.restartAgent")}
+			title={t(enabled ? "window.restartAgent" : "window.restartAgentBusy")}
+			disabled={!enabled}
+			onClick={() => void restartAgent()}
+		>
+			<RefreshIcon />
+		</button>
+	);
+}
+
 interface TitlebarProps {
 	sidebarCollapsed: boolean;
 	rightbarCollapsed: boolean;
@@ -131,6 +152,7 @@ export function Titlebar({
 				</button>
 			</div>
 			<div className="titlebar-actions titlebar-end" data-tauri-drag-region="false">
+				<RestartAgentButton />
 				<button
 					type="button"
 					className="titlebar-button"

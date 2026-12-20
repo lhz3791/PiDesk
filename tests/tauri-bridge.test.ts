@@ -44,6 +44,43 @@ function connect(table: DispatchTable) {
 }
 
 describe("Tauri desktop bridge", () => {
+	it("builds the outline from native previews without replacing the live leaf with the last append", async () => {
+		const { bridge } = connect({
+			send: vi.fn(),
+			async invoke(channel, args) {
+				expect(channel).toBe("pi:session-tree");
+				expect(args).toEqual(["session.jsonl"]);
+				return {
+					sessionPath: "session.jsonl",
+					leafId: "r",
+					entries: [
+						{ type: "message", id: "u", message: { role: "user", content: "hello" } },
+						{
+							type: "message",
+							id: "a",
+							parentId: "u",
+							message: {
+								role: "assistant",
+								content: [{ type: "toolCall", id: "c", name: "read", arguments: { preview: "file.ts" } }],
+							},
+						},
+						{
+							type: "message",
+							id: "r",
+							parentId: "a",
+							message: { role: "toolResult", toolCallId: "c", content: "result" },
+						},
+						{ type: "message", id: "b", parentId: "u", message: { role: "user", content: "other" } },
+					],
+				};
+			},
+		});
+		const tree = await bridge.sessionTree("session.jsonl");
+		expect(tree.leafId).toBe("u");
+		expect(tree.sessionPath).toBe("session.jsonl");
+		expect(tree.rows[0]?.steps).toMatchObject([{ name: "read", preview: "file.ts" }]);
+		expect(tree.rows[1]?.active).toBe(false);
+	});
 	it("imports legacy desktop preferences once without transferring host credentials or network access", () => {
 		const root = mkdtempSync(join(tmpdir(), "pidesk-upgrade-"));
 		try {

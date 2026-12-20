@@ -234,6 +234,7 @@ export interface PiStore {
 	handleBootstrapChanged(bootstrap: BootstrapPayload): Promise<void>;
 	/** Boots the pi process behind a dormant resume; a no-op once one is booting. */
 	wake(): Promise<void>;
+	restartAgent(): Promise<void>;
 	/** Re-checks for a newly installed pi CLI and starts the active workspace if found. */
 	retryRuntime(): Promise<boolean>;
 	/**

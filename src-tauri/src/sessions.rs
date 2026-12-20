@@ -15,7 +15,7 @@ use std::{
 };
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-fn file_identity(meta: &fs::Metadata) -> u64 {
+pub(crate) fn file_identity(meta: &fs::Metadata) -> u64 {
     #[cfg(unix)]
     {
         meta.ino()
@@ -34,6 +34,7 @@ struct Cached {
     summary: Value,
 }
 pub struct Sessions {
+    pub(crate) reports: crate::reports::ReportCache,
     root: PathBuf,
     cache: Mutex<HashMap<PathBuf, Cached>>,
 }
@@ -43,8 +44,12 @@ impl Sessions {
             .or_else(|| env::var_os("PI_CODING_AGENT_DIR"))
             .map(PathBuf::from)
             .unwrap_or_else(|| settings::home_dir().join(".pi").join("agent"));
+        Self::with_root(agent.join("sessions"))
+    }
+    pub(crate) fn with_root(root: PathBuf) -> Self {
         Self {
-            root: agent.join("sessions"),
+            reports: Default::default(),
+            root,
             cache: Mutex::default(),
         }
     }
@@ -313,10 +318,7 @@ mod tests {
     #[test]
     fn index_tracks_edits_moves_and_incomplete_turns() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        let index = Sessions {
-            root: temp.path().to_owned(),
-            cache: Mutex::default(),
-        };
+        let index = Sessions::with_root(temp.path().to_owned());
         let cwd = "/tmp/project:work";
         let dir = index.dir(cwd);
         assert!(dir.ends_with("--tmp-project-work--"));
@@ -357,10 +359,7 @@ mod tests {
     #[test]
     fn rejects_other_workspaces_and_dangling_links() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        let index = Sessions {
-            root: temp.path().to_owned(),
-            cache: Mutex::default(),
-        };
+        let index = Sessions::with_root(temp.path().to_owned());
         let dir = index.dir("/one");
         fs::create_dir(&dir)?;
         let path = dir.join("test.jsonl");

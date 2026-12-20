@@ -17,6 +17,12 @@ import { SCROLLBAR_HIT_PX } from "../src/renderer/src/shared/lib/stick-to-bottom
 import { css, mediaBlock, rule } from "./helpers/layout";
 
 describe("app layout", () => {
+	it("reserves the Markdown scrollbar before WebKit positions the next line on first render", () => {
+		const pre = rule(".markdown pre");
+		expect(pre).toContain("overflow-x: scroll");
+		expect(pre).toContain("padding: 12px 14px 2px");
+		expect(mediaBlock("(max-width: 860px)")).toMatch(/\.markdown pre\s*\{\s*padding: 10px 12px 2px/);
+	});
 	it("wraps long edits without per-line scrollbars covering either half of the diff", () => {
 		expect(rule(".diff-split")).toContain("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)");
 		expect(rule('.diff-split-row[data-kind="change"]')).toContain("display: contents");
@@ -1352,6 +1358,7 @@ describe("soft surface transitions", () => {
 		expect(body).toMatch(/font-family:\s*"Ubuntu Sans"/);
 		expect(body).toContain('"Noto Sans CJK SC"');
 		expect(rule(".pill")).not.toContain("var(--mono)");
+		expect(rule(".pill")).toContain("font-variant-numeric: tabular-nums");
 		expect(rule(".file-row")).toContain("font-family: inherit");
 		expect(rule(".git-row")).toContain("font-family: inherit");
 		expect(rule(".session-config-control > button")).toContain("border-radius: 999px");

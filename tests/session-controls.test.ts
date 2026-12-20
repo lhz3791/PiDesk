@@ -1,0 +1,136 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { usePiStore } from "../src/renderer/src/app/store";
+import { Titlebar } from "../src/renderer/src/app/Titlebar";
+import { StatusPill } from "../src/renderer/src/features/status";
+import { sessionState } from "./helpers/session";
+
+// SSR normally reads the initial Zustand snapshot. Render the live store after each event instead.
+vi.mock("../src/renderer/src/app/store", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("../src/renderer/src/app/store")>();
+	const store = actual.usePiStore;
+	return {
+		usePiStore: Object.assign(
+			<T>(selector: (state: ReturnType<typeof store.getState>) => T) => selector(store.getState()),
+			store,
+		),
+	};
+});
+
+const session = sessionState("/a.jsonl", { messageCount: 2 });
+const ready = { status: "ready", sessionKey: "active", state: session };
+const restartAgent = vi.fn();
+const pill = () => renderToStaticMarkup(createElement(StatusPill));
+const title = () =>
+	renderToStaticMarkup(
+		createElement(Titlebar, {
+			sidebarCollapsed: false,
+			rightbarCollapsed: false,
+			toggleSidebar: vi.fn(),
+			toggleRightbar: vi.fn(),
+			onSearch: vi.fn(),
+			onNavigate: vi.fn(),
+		}),
+	);
+
+beforeEach(() => {
+	restartAgent.mockReset().mockResolvedValue(ready);
+	vi.stubGlobal("window", { pi: { restartAgent } });
+	usePiStore.setState({
+		...usePiStore.getInitialState(),
+		status: "ready",
+		activeSessionKey: "active",
+		activePath: session.sessionFile,
+		session,
+		refreshDetails: vi.fn(),
+		refreshSessions: vi.fn(),
+		refreshState: vi.fn(),
+	});
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+describe("session controls", () => {
+	it("keeps the run clock through compaction, drops it at idle and starts fresh", () => {
+		const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+		const { handleEvent } = usePiStore.getState();
+		handleEvent({ type: "agent_start", sessionKey: "active" });
+		now.mockReturnValue(17_000);
+		expect(pill()).toContain("进行中<span>00:16</span>");
+		usePiStore.setState({ session: { ...session, isStreaming: true, isCompacting: true } });
+		expect(pill()).toContain("正在压缩上下文<span>00:16</span>");
+		usePiStore.setState({ session: { ...session, isStreaming: true } });
+		now.mockReturnValue(3_724_000);
+		expect(pill()).toContain("1:02:03");
+		handleEvent({ type: "agent_settled", sessionKey: "active" });
+		expect(pill()).toContain("空闲");
+		expect(pill()).not.toContain("1:02:03");
+		handleEvent({ type: "agent_start", sessionKey: "active" });
+		expect(pill()).toContain("00:00");
+	});
+
+	it("puts restart directly before the workspace panel and only targets the active session", async () => {
+		usePiStore.setState({ runningSessions: { "/b.jsonl": true }, widgets: { old: ["stale"] } });
+		const actions = title().split("titlebar-end")[1] ?? "";
+		const labels = [...actions.matchAll(/aria-label="([^"]+)"/g)].map((match) => match[1]);
+		expect(labels.slice(0, 2)).toEqual(["重新加载配置", "收起右侧栏"]);
+		expect(actions).toContain('title="重新加载配置"');
+		const { restartAgent: restart, items } = usePiStore.getState();
+		const pending = restart();
+		expect(usePiStore.getState().status).toBe("starting");
+		await restart();
+		await pending;
+		expect(restartAgent).toHaveBeenCalledExactlyOnceWith("active");
+		const state = usePiStore.getState();
+		expect(state.status).toBe("ready");
+		expect(state.items).toBe(items);
+		expect(state.widgets).toEqual({});
+		expect(state.refreshDetails).toHaveBeenCalledOnce();
+		expect(state.notices.at(-1)).toMatchObject({ level: "success", message: "已重新加载配置" });
+	});
+
+	it.each([{ isStreaming: true }, { isCompacting: true }, { pendingMessageCount: 1 }])(
+		"blocks restart while pi is busy %o",
+		async (busy) => {
+			usePiStore.setState({ session: { ...session, ...busy } });
+			expect(title()).toMatch(/aria-label="重新加载配置"[^>]+disabled/);
+			await usePiStore.getState().restartAgent();
+			expect(restartAgent).not.toHaveBeenCalled();
+		},
+	);
+
+	it("guards the gap between a prompt submission and agent_start", async () => {
+		usePiStore.setState({ items: [{ kind: "user", id: "pending", timestamp: 1, streaming: true }] });
+		await usePiStore.getState().restartAgent();
+		expect(restartAgent).not.toHaveBeenCalled();
+	});
+
+	it("tracks the new reserved file after restarting an untouched session", async () => {
+		usePiStore.setState({ blankSessionPath: "/a.jsonl", session: sessionState("/a.jsonl") });
+		restartAgent.mockResolvedValueOnce({ ...ready, state: sessionState("/new.jsonl") });
+		await usePiStore.getState().restartAgent();
+		expect(usePiStore.getState()).toMatchObject({ activePath: "/new.jsonl", blankSessionPath: "/new.jsonl" });
+	});
+
+	it("restores the original controls if pi refuses and leaves a different session alone", async () => {
+		restartAgent.mockRejectedValueOnce(new Error("busy"));
+		usePiStore.setState({ widgets: { previous: ["text"] } });
+		await usePiStore.getState().restartAgent();
+		expect(usePiStore.getState()).toMatchObject({ status: "ready", opening: null, widgets: { previous: ["text"] } });
+		expect(usePiStore.getState().notices.at(-1)?.level).toBe("error");
+		const pending = usePiStore.getState().restartAgent();
+		usePiStore.setState({
+			activeSessionKey: "other",
+			session: sessionState("/b.jsonl"),
+			status: "ready",
+			opening: null,
+		});
+		await pending;
+		expect(usePiStore.getState().session?.sessionFile).toBe("/b.jsonl");
+	});
+});

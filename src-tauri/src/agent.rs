@@ -175,7 +175,10 @@ impl Agents {
         }
     }
     pub fn is_active(&self, a: &Agent) -> bool {
-        self.book.lock().unwrap().active == a.key()
+        // A manual restart keeps the session key. A pending action holding the
+        // retired child must fail the identity check after acquiring the lock.
+        self.active()
+            .is_some_and(|active| std::ptr::eq(active.as_ref(), a))
     }
     pub fn pinned(&self, a: &Agent) -> bool {
         self.book.lock().unwrap().pinned.contains(&a.key())
@@ -220,7 +223,7 @@ impl Agents {
             &a.runtime,
             a.approve,
             a.file().as_deref(),
-            &self.tools.idle_helper(),
+            &self.tools,
         )?;
         *a.rpc.lock().unwrap() = Some(Arc::new(rpc));
         let agent = a.clone();
@@ -264,6 +267,36 @@ impl Agents {
                 self.boot(a)
             }
         }
+    }
+    pub(crate) fn prepare_agent(
+        &self,
+        key: String,
+        cwd: &str,
+        file: Option<&str>,
+        allow_approval: bool,
+        runtime: Option<Value>,
+    ) -> Result<Arc<Agent>> {
+        let info = self
+            .tools
+            .execute(json!({"channel":"prepare","args":[cwd],"runtime":runtime}))?;
+        let runtime = info["runtime"].clone();
+        self.runtimes
+            .lock()
+            .unwrap()
+            .insert(cwd.to_owned(), runtime.clone());
+        Ok(Arc::new(Agent {
+            key: Mutex::new(key),
+            cwd: cwd.to_owned(),
+            runtime,
+            approve: info["approve"] == true && allow_approval,
+            path: Mutex::new(file.map(str::to_owned)),
+            rpc: Mutex::new(None),
+            run: Mutex::default(),
+            ready: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            generation: AtomicU64::new(0),
+            touched: Mutex::new(Instant::now()),
+        }))
     }
     pub fn open(self: &Arc<Self>, cwd: &str, options: &Value, background: bool) -> Result<Value> {
         let _switch = self.switch.lock().unwrap();
@@ -316,28 +349,14 @@ impl Agents {
             a
         } else {
             let runtime = self.runtimes.lock().unwrap().get(cwd).cloned();
-            let info = self
-                .tools
-                .execute(json!({"channel":"prepare","args":[cwd],"runtime":runtime}))?;
-            let runtime = info["runtime"].clone();
-            self.runtimes
-                .lock()
-                .unwrap()
-                .insert(cwd.to_owned(), runtime.clone());
             let key = next_key();
-            let a = Arc::new(Agent {
-                key: Mutex::new(key.clone()),
-                cwd: cwd.to_owned(),
+            let a = self.prepare_agent(
+                key.clone(),
+                cwd,
+                file,
+                options["approveProject"] != false,
                 runtime,
-                approve: info["approve"] == true && options["approveProject"] != false,
-                path: Mutex::new(file.map(str::to_owned)),
-                rpc: Mutex::new(None),
-                run: Mutex::default(),
-                ready: AtomicBool::new(false),
-                closed: AtomicBool::new(false),
-                generation: AtomicU64::new(0),
-                touched: Mutex::new(Instant::now()),
-            });
+            )?;
             self.book.lock().unwrap().list.insert(key, a.clone());
             a
         };

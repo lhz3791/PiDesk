@@ -16,12 +16,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MAX_STDOUT_LINE: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_STDOUT_LINE: usize = 32 * 1024 * 1024;
 const MAX_STDERR_LINE: usize = 16 * 1024;
 const MAX_STDERR_TAIL: usize = 16 * 1024;
 
 type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>;
 pub struct Rpc {
+    pub(crate) reports: crate::reports::ReportCache,
+    pub(crate) report_revision: Arc<AtomicU64>,
     pending: Pending,
     pub idle_hint: Option<crate::idle::IdleHint>,
     input: Mutex<Option<ChildStdin>>,
@@ -121,7 +123,7 @@ impl Rpc {
         runtime: &Value,
         approve: bool,
         path: Option<&str>,
-        helper: &Path,
+        tools: &crate::tools::Tools,
     ) -> Result<(Self, mpsc::Receiver<Incoming>)> {
         let mut cmd = crate::child(string(&runtime["nodePath"])?);
         // Keep the copying nursery small across multiple pi processes. Unlike
@@ -131,8 +133,10 @@ impl Rpc {
         if use_small_nursery(&options) {
             cmd.arg("--max-semi-space-size=4");
         }
+        #[cfg(windows)]
+        crate::shell_output::configure(&mut cmd, tools);
         let idle_hint = if use_small_nursery(&options) && !options.contains("--inspect") {
-            crate::idle::IdleHint::attach(&mut cmd, helper)
+            crate::idle::IdleHint::attach(&mut cmd, &tools.idle_helper())
         } else {
             None
         };
@@ -165,13 +169,12 @@ impl Rpc {
         thread::spawn(move || {
             let mut reader = BufReader::new(stderr);
             let mut buf = Vec::with_capacity(512);
-            // Lossy byte-wise reading keeps non-UTF-8 stderr from killing the
-            // reader thread and deadlocking pi on a full 64 KB stderr pipe.
+            // Diagnostics can use a Windows code page. RPC frames stay UTF-8.
             while let Ok(Some(_)) = read_bounded_line(&mut reader, &mut buf, MAX_STDERR_LINE) {
                 if buf.is_empty() {
                     continue;
                 }
-                let line: String = String::from_utf8_lossy(&buf).chars().take(2000).collect();
+                let line: String = crate::shell_output::decode(&buf).chars().take(2000).collect();
                 {
                     let mut tail = tail_sink.lock().unwrap();
                     if !tail.is_empty() {
@@ -192,6 +195,8 @@ impl Rpc {
             }
         });
         let (tx, rx) = mpsc::sync_channel(256);
+        let report_revision = Arc::new(AtomicU64::new(0));
+        let revision = Arc::clone(&report_revision);
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             let mut buf = Vec::with_capacity(4096);
@@ -203,6 +208,14 @@ impl Rpc {
                 let Ok(frame) = serde_json::from_slice::<Value>(&buf) else {
                     continue;
                 };
+                // Invalidate before batching: a panel may open before the UI
+                // receives the append, including changes to an unsaved session.
+                if matches!(
+                    frame["type"].as_str(),
+                    Some("entry_appended" | "message_end" | "compaction_end" | "agent_end")
+                ) {
+                    revision.fetch_add(1, Ordering::SeqCst);
+                }
                 if frame["type"] == "response" {
                     let Some(id) = frame["id"].as_str().and_then(|s| s.parse::<u64>().ok()) else {
                         continue;
@@ -259,6 +272,8 @@ impl Rpc {
         });
         Ok((
             Self {
+                reports: Default::default(),
+                report_revision,
                 input: Mutex::new(stdin),
                 idle_hint,
                 pending,
@@ -289,6 +304,11 @@ impl Rpc {
     }
     pub fn probe(&self) -> Result<Value> {
         self.timed_request(json!({"type":"get_state"}), Duration::from_secs(2))
+    }
+    // A saved report can fall back to the JSONL if the response exceeds
+    // the frame budget (the on-disk byte count is only an estimate).
+    pub(crate) fn report_entries(&self) -> Result<Value> {
+        self.timed_request(json!({"type":"get_entries"}), Duration::from_secs(5))
     }
     pub fn request(&self, cmd: Value) -> Result<Value> {
         let name = string(&cmd["type"])?.to_owned();
@@ -321,6 +341,12 @@ impl Rpc {
                 "{}",
                 response["error"].as_str().unwrap_or("pi command failed")
             )
+        }
+        if matches!(
+            name.as_str(),
+            "switch_session" | "new_session" | "fork" | "compact"
+        ) {
+            self.report_revision.fetch_add(1, Ordering::SeqCst);
         }
         Ok(response["data"].take())
     }

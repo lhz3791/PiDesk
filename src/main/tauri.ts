@@ -8,7 +8,6 @@ import { classifyCompactionFailure } from "@shared/domain/compaction";
 import { errorMessage } from "@shared/domain/errors";
 import { isPiMissingError } from "@shared/domain/runtime";
 import { draftFromEntry, type SessionLine } from "@shared/domain/revert";
-import { buildSessionTree, leafOfEntries, type SessionTreeEntry } from "@shared/domain/session-tree";
 import type { PiInvokeMap } from "@shared/protocol/ipc";
 import type { ModelSummary, PiRuntimeInfo } from "@shared/protocol/types";
 import { importDesktopSettings, patchUiSettings, readSettings, uiSettings, writeSettings } from "./app/settings-store";
@@ -28,9 +27,7 @@ import { resolvePiRuntime } from "./features/runtime";
 import {
 	archivePiSessions,
 	deletePiSessions,
-	readPiSessionEntries,
 	readPiSessionMessages,
-	readPiSessionUsageEntries,
 	renamePiSession,
 	repairSessionHeader,
 	restorePiSessions,
@@ -114,11 +111,6 @@ const commands: Commands = {
 		return getProjectTrust(cwd);
 	},
 	"pi:session-messages": readPiSessionMessages,
-	"pi:session-tree": async (path) => {
-		const entries = path ? await readPiSessionEntries(path) : [];
-		return { sessionPath: path, ...buildSessionTree(entries, leafOfEntries(entries)) };
-	},
-	"pi:session-usage": (path) => (path ? readPiSessionUsageEntries(path) : []),
 	"pi:archive-sessions": archivePiSessions,
 	"pi:restore-sessions": restorePiSessions,
 	"pi:delete-sessions": (paths) => deletePiSessions(paths),
@@ -179,8 +171,6 @@ async function execute({ channel, args, model, runtime }: ToolCall): Promise<unk
 		}
 		case "repair":
 			return repairSessionHeader(path, checked(String(args[1])));
-		case "tree":
-			return { sessionPath: path, ...buildSessionTree(args[1] as SessionTreeEntry[], args[2] as string | null) };
 		case "cut": {
 			const draft = draftFromEntry(args[2] as SessionLine);
 			if (!draft.text.trim() || !rewriteSessionAfterRevert(path, String(args[1])).removed)

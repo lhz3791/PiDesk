@@ -156,31 +156,6 @@ impl Agents {
         };
         Ok(data)
     }
-    fn history(&self, channel: &str, file: Option<&str>) -> Result<Value> {
-        let agent = self.find(file);
-        if let Some(a) = agent.as_ref().filter(|a| a.ready.load(SeqCst)) {
-            let state = a.state()?;
-            if file.is_none_or(|path| state["sessionFile"] == path) {
-                let mut data = a.ask(json!({"type":"get_entries"}))?;
-                if channel == "pi:session-usage" {
-                    return Ok(crate::history::usage_rows(data["entries"].take()));
-                }
-                return self.tools.run(
-                    "tree",
-                    json!([a.file(), data["entries"].take(), data["leafId"].take()]),
-                );
-            }
-        }
-        let path = file
-            .map(str::to_owned)
-            .or_else(|| agent.and_then(|a| a.file()));
-        let data = self.tools.run(channel, json!([path]))?;
-        Ok(if channel == "pi:session-usage" {
-            crate::history::usage_rows(data)
-        } else {
-            data
-        })
-    }
     fn edit_sessions(&self, channel: &str, args: &Value) -> Result<Value> {
         let _guard = self.switch.lock().unwrap();
         if channel == "pi:rename-session" {

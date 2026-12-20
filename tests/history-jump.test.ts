@@ -30,6 +30,7 @@ describe("transcriptTargetForRow", () => {
 			{ ...item("image", "user", ""), entryId: "c" },
 		];
 		const rows = ["b", "c", "d"].map((id) => ({ id, ...row("user", id === "c" ? "" : "hello") }));
+		expect(transcriptTargetForRow(items, rows[0]!)).toBe("second");
 		expect([...transcriptTargetsForRows(items, rows)]).toEqual([
 			["b", "second"],
 			["c", "image"],

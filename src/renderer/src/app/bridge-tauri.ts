@@ -1,3 +1,4 @@
+import { buildSessionTree } from "@shared/domain/session-tree";
 import type { DesktopFrame } from "@shared/protocol/desktop";
 import type { PiInvokeMap, PiSendMap } from "@shared/protocol/ipc";
 import type {
@@ -183,6 +184,7 @@ export function createTauriBridge(
 
 		start: invoke("pi:start"),
 		wake: invoke("pi:wake"),
+		restartAgent: invoke("pi:restart-agent"),
 		resumeInterrupted: invoke("pi:resume-interrupted"),
 		checkAppUpdate: invoke("pi:app-update-check"),
 		installAppUpdate: invoke("pi:app-update-install"),
@@ -233,7 +235,11 @@ export function createTauriBridge(
 		getForkMessages: invoke("pi:get-fork-messages"),
 		fork: invoke("pi:fork"),
 		revert: invoke("pi:revert"),
-		sessionTree: invoke("pi:session-tree"),
+		async sessionTree(path) {
+			// Rust supplies bounded previews and links, never the original JSONL.
+			const { sessionPath, entries, leafId } = await transport.request("pi:session-tree", [path]);
+			return { sessionPath, ...buildSessionTree(entries, leafId) };
+		},
 		sessionUsage: invoke("pi:session-usage"),
 
 		respondExtensionUi: send("pi:extension-ui-response"),

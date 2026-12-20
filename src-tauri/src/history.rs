@@ -99,37 +99,6 @@ const GEN_CAP: u64 = 64 * 1024 * 1024;
 const GEN_MAX_ENTRIES: usize = 8192;
 const MAX_ENTRY: usize = 24 * 1024 * 1024;
 
-// Opening the compact button also opens the usage report. Never serialize
-// every tool output, image and provider signature into WebKit for a meter.
-pub fn usage_rows(mut data: Value) -> Value {
-    if let Some(rows) = data.as_array_mut() {
-        rows.retain_mut(|entry| {
-            let Some(fields) = entry.as_object_mut() else {
-                return false;
-            };
-            if fields.get("type").and_then(Value::as_str) == Some("message") {
-                fields.retain(|key, _| matches!(key.as_str(), "type" | "message"));
-                let Some(msg) = fields.get_mut("message").and_then(Value::as_object_mut) else {
-                    return false;
-                };
-                msg.retain(|key, _| {
-                    matches!(
-                        key.as_str(),
-                        "role" | "provider" | "model" | "responseModel" | "usage"
-                    )
-                });
-                msg.contains_key("usage")
-            } else {
-                fields.retain(|key, _| {
-                    matches!(key.as_str(), "type" | "provider" | "model" | "usage")
-                });
-                fields.contains_key("usage")
-            }
-        });
-    }
-    data
-}
-
 #[derive(Default)]
 struct Generation {
     id: u64,
@@ -360,23 +329,6 @@ mod tests {
             event,
             json!({"type":"compaction_end","reason":"threshold","aborted":false,
             "willRetry":true,"sessionKey":"a"})
-        );
-    }
-    #[test]
-    fn usage_report_omits_history_but_preserves_billing_attribution() {
-        let rows = json!([
-            {"type":"message","message":{"role":"toolResult","content":"x".repeat(50000)}},
-            {"type":"message","message":{"role":"assistant","provider":"p","model":"m","responseModel":"actual","usage":{"input":5},"content":"x".repeat(50000)}},
-            {"type":"compaction","summary":"x".repeat(50000),"usage":{"output":3}},
-            {"type":"usage","provider":"p","model":"m","usage":{"output":2}}
-        ]);
-        assert_eq!(
-            usage_rows(rows),
-            json!([
-                {"type":"message","message":{"role":"assistant","provider":"p","model":"m","responseModel":"actual","usage":{"input":5}}},
-                {"type":"compaction","usage":{"output":3}},
-                {"type":"usage","provider":"p","model":"m","usage":{"output":2}}
-            ])
         );
     }
     #[test]

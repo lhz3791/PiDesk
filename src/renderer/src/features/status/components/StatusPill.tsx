@@ -6,11 +6,13 @@ import { usePiStore } from "../../../app/store";
 import { formatRunClock, rateTone } from "../../chat";
 import { useRunClock } from "../lib/use-run-clock";
 
-// Manual and pre-prompt compactions have no agent_start or token counter.
-function CompactionClock() {
-	const [start] = useState(Date.now);
-	const { runElapsed } = useRunClock(start);
-	return <span>{formatRunClock(runElapsed)}</span>;
+function ActivityClock({ compacting }: { compacting: boolean }) {
+	const startedAt = usePiStore((state) => (state.runSettledAt === undefined ? state.runStartedAt : undefined));
+	// Standalone compactions have no agent_start. An in-run compaction keeps the same clock.
+	const [visibleSince] = useState(Date.now);
+	const { runElapsed } = useRunClock(startedAt ?? (compacting ? visibleSince : undefined));
+	const clock = formatRunClock(runElapsed);
+	return clock ? <span>{clock.padStart(5, "0")}</span> : null;
 }
 
 /** Fixed pill label per process state; "ready" has none — the session activity names it instead. */
@@ -81,7 +83,7 @@ export function StatusPill() {
 			<span className="pill" data-tone={tone} data-rate={rate}>
 				<span className="dot" data-pulse={tone === "busy"} />
 				{label}
-				{isCompacting && status === "ready" ? <CompactionClock key={key} /> : null}
+				{busy && status === "ready" && !dormant ? <ActivityClock key={key} compacting={isCompacting} /> : null}
 			</span>
 			{custom.map((entry, index) => (
 				<span className="pill" key={index}>

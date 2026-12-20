@@ -60,6 +60,7 @@ interface UiStore extends UiSettings {
 	setLocale(locale: Locale): Promise<void>;
 	setTheme(theme: Theme): Promise<void>;
 	setDiffMode(mode: DiffMode): Promise<void>;
+	setAutoShellEncoding(enabled: boolean): Promise<void>;
 	/** Pins or unpins one session in the rail; the set survives a restart. */
 	togglePinnedSession(path: string): Promise<void>;
 	/** Folds or unfolds one project in the rail; the choice survives a restart. */
@@ -118,6 +119,11 @@ export const useUiStore = create<UiStore>((set, get) => ({
 		});
 		set({ theme, dirty: true });
 		await persist({ theme }, set, get);
+	},
+
+	async setAutoShellEncoding(autoShellEncoding) {
+		const saved = await window.pi.setUiSettings({ autoShellEncoding });
+		set(saved);
 	},
 
 	async setDiffMode(diffMode) {

@@ -38,7 +38,7 @@ fn git_bounded(dir: &Path, args: &[&str], max_bytes: u64, allow_truncate: bool) 
     let stderr = thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = err.take(65536).read_to_end(&mut buf);
-        String::from_utf8_lossy(&buf).trim().to_owned()
+        crate::shell_output::decode(&buf).trim().to_owned()
     });
     let mut out = Vec::new();
     let read = child
@@ -65,7 +65,7 @@ fn git_bounded(dir: &Path, args: &[&str], max_bytes: u64, allow_truncate: bool) 
     {
         bail!("git: {error}")
     }
-    Ok(String::from_utf8_lossy(&out).into_owned())
+    Ok(crate::shell_output::decode(&out).into_owned())
 }
 
 // Read one record at a time so a rare match can reach the first commit without
@@ -101,7 +101,7 @@ fn commit_log(root: &Path, search: &Value) -> Result<Value> {
                 break;
             }
             ensure!(record.pop() == Some(0), "git log entry too large");
-            let text = String::from_utf8_lossy(&record);
+            let text = crate::shell_output::decode(&record);
             let mut fields = text.splitn(5, '\x1f');
             let (Some(hash), Some(short), Some(author), Some(date), Some(subject)) = (
                 fields.next(),

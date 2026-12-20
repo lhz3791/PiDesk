@@ -1173,6 +1173,8 @@ export interface PiBridge {
 	start(options: StartOptions): Promise<PiStatusPayload>;
 	/** Boots the process behind a deferred open, if one is still dormant. */
 	wake(): Promise<boolean>;
+	/** Re-read pi configuration and replace only the current idle child. */
+	restartAgent(sessionKey: string): Promise<PiStatusPayload>;
 	/** Continues runs the last app process left unfinished; called once at launch. */
 	resumeInterrupted(): Promise<void>;
 	/** Reads the signed release feed and compares it with this desktop app. */

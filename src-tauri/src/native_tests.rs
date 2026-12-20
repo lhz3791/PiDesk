@@ -217,7 +217,7 @@ require('readline').createInterface({input:process.stdin}).on('line', line=>{
         &json!({"nodePath":"node","cliPath":cli}),
         false,
         None,
-        &temp.path().join("absent.cjs"),
+        &crate::tools::Tools::new(temp.path().into(), cli.clone())?,
     )?;
     assert!(rpc.idle_hint.is_none());
     std::thread::scope(|scope| {
@@ -265,7 +265,7 @@ require('readline').createInterface({input:process.stdin}).on('line',line=>{
         &json!({"nodePath":"node","cliPath":cli}),
         false,
         None,
-        &temp.path().join("absent.cjs"),
+        &crate::tools::Tools::new(temp.path().into(), cli.clone())?,
     )?;
     for command in ["prompt", "compact"] {
         std::thread::scope(|scope| -> Result<()> {
@@ -332,6 +332,86 @@ if (process.argv.includes('--mode')) {
     assert_eq!(reused["state"]["sessionFile"], "second.jsonl");
     assert_eq!(fs::read_to_string(temp.path().join("boots"))?, "x");
     assert_eq!(fs::read_to_string(temp.path().join("cmds"))?, "new\n");
+    agents.shutdown();
+    Ok(())
+}
+
+#[test]
+fn manual_restart_reloads_only_the_current_idle_agent() -> Result<()> {
+    use std::sync::Arc;
+
+    let temp = tempfile::tempdir()?;
+    let cwd = temp.path().to_str().unwrap();
+    let script = temp.path().join("restart.cjs");
+    fs::write(
+        &script,
+        r#"
+const fs = require('fs');
+if (process.argv.includes('--mode')) {
+  const index = process.argv.indexOf('--session');
+  const sessionFile = index === -1 ? undefined : process.argv[index + 1];
+  const config = fs.readFileSync('config', 'utf8');
+  require('readline').createInterface({input:process.stdin}).on('line', line => {
+    const cmd = JSON.parse(line);
+    const data = cmd.type === 'get_messages' ? {messages:[]} :
+      {isStreaming:false,messageCount:sessionFile ? 1 : 0,sessionFile,config};
+    console.log(JSON.stringify({type:'response',id:cmd.id,success:true,data}));
+  });
+} else {
+  const call = JSON.parse(fs.readFileSync(0,'utf8'));
+  const runtime = call.runtime ?? {nodePath:process.execPath,cliPath:__filename,probe:process.pid};
+  console.log(JSON.stringify({data:{runtime}}));
+}"#,
+    )?;
+    let tools = crate::tools::Tools::new(temp.path().into(), script)?;
+    let mut agents = crate::agent::Agents::new(Default::default(), Arc::new(tools));
+    Arc::get_mut(&mut agents).unwrap().sessions =
+        crate::sessions::Sessions::with_root(temp.path().join("sessions"));
+    let dir = agents.sessions.dir(cwd);
+    fs::create_dir_all(&dir)?;
+    let path = dir.join("saved.jsonl");
+    fs::write(&path, "original history")?;
+    fs::write(temp.path().join("config"), "before")?;
+    let first = agents.open(cwd, &json!({"sessionPath":path}), false)?;
+    let active = agents.active().unwrap();
+    let peer = agents.open(cwd, &json!({}), true)?;
+    let other = agents
+        .all()
+        .into_iter()
+        .find(|a| a.key() != active.key())
+        .unwrap();
+    other.run.lock().unwrap().streaming = true;
+    assert!(agents
+        .restart_agent(peer["sessionKey"].as_str().unwrap())
+        .is_err());
+    active.run.lock().unwrap().submitting = true;
+    assert!(agents.restart_agent(&active.key()).is_err());
+    active.run.lock().unwrap().submitting = false;
+    assert_eq!(active.state()?["config"], "before");
+
+    fs::write(temp.path().join("config"), "after")?;
+    let restarted = agents.restart_agent(&active.key())?;
+    assert_eq!(restarted["status"], "ready");
+    assert_eq!(restarted["sessionKey"], first["sessionKey"]);
+    assert_eq!(restarted["state"]["sessionFile"], json!(path));
+    assert_eq!(restarted["state"]["config"], "after");
+    assert_ne!(restarted["runtime"]["probe"], first["runtime"]["probe"]);
+    assert_eq!(fs::read_to_string(&path)?, "original history");
+    assert!(active.client().is_err());
+    assert!(!agents.is_active(&active));
+    assert_eq!(other.state()?["config"], "before");
+    other.run.lock().unwrap().streaming = false;
+    // A new session's reserved path has no file yet and must not be passed
+    // back to pi as a saved session on restart.
+    let blank = agents.open(cwd, &json!({}), false)?;
+    let blank_agent = agents.active().unwrap();
+    let reserved = dir.join("unsaved.jsonl");
+    *blank_agent.path.lock().unwrap() = Some(reserved.to_str().unwrap().to_owned());
+    let fresh = agents.restart_agent(&blank_agent.key())?;
+    assert_eq!(fresh["status"], "ready");
+    assert_eq!(fresh["sessionKey"], blank["sessionKey"]);
+    assert_eq!(fresh["state"]["messageCount"], 0);
+    assert!(!reserved.exists());
     agents.shutdown();
     Ok(())
 }

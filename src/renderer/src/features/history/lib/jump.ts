@@ -65,6 +65,14 @@ export function transcriptTargetsForRows(
 	return found;
 }
 
-export function transcriptTargetForRow(items: readonly TranscriptItem[], row: TargetRow): string | undefined {
-	return transcriptTargetsForRows(items, [{ ...row, id: "" }]).get("");
+export function transcriptTargetForRow(
+	items: readonly TranscriptItem[],
+	row: TargetRow & { id?: string },
+): string | undefined {
+	if (row.id) {
+		const exact = items.find((item) => item.entryId === row.id);
+		if (exact) return exact.id;
+	}
+	const id = row.id ?? "";
+	return transcriptTargetsForRows(items, [{ ...row, id }]).get(id);
 }

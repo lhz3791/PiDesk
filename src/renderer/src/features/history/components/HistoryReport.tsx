@@ -4,7 +4,8 @@ import type { SessionTreePayload, SessionTreeRow } from "@shared/domain/session-
 
 import { useT } from "../../../i18n";
 import { usePiStore } from "../../../app/store";
-import { transcriptTargetsForRows } from "../lib/jump";
+import { transcriptTargetForRow, transcriptTargetsForRows } from "../lib/jump";
+import { useOutlinePages } from "../lib/outline-pages";
 import { HistoryRowView } from "./HistoryRow";
 
 /**
@@ -18,7 +19,6 @@ import { HistoryRowView } from "./HistoryRow";
  */
 export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onClose: () => void }) {
 	const t = useT();
-	const items = usePiStore((state) => state.items);
 	const forkFromEntry = usePiStore((state) => state.forkFromEntry);
 	const focusTranscriptItem = usePiStore((state) => state.focusTranscriptItem);
 	const previewSession = usePiStore((state) => state.previewSession);
@@ -26,8 +26,12 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 	const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set());
 	const listRef = useRef<HTMLDivElement | null>(null);
 
-	const rows = useMemo(() => tree.rows, [tree]);
-	const targets = useMemo(() => transcriptTargetsForRows(items, rows), [items, rows]);
+	const rows = tree.rows;
+	const pages = useOutlinePages(listRef, tree);
+	// Saved rows always have a disk fallback. Resolve only the clicked row
+	// there, so streaming updates do not re-index an entire conversation.
+	const items = usePiStore((state) => (summary ? undefined : state.items));
+	const targets = useMemo(() => items && transcriptTargetsForRows(items, rows), [items, rows]);
 
 	// A long session starts at its live end, where the user came from; opening at
 	// the first message of a 200-entry file would hide everything they care about.
@@ -54,12 +58,13 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 	const jump = useCallback(
 		(entryId: string) => {
 			onClose();
-			const target = targets.get(entryId);
+			const row = summary && rows.find((candidate) => candidate.id === entryId);
+			const target = row ? transcriptTargetForRow(usePiStore.getState().items, row) : targets?.get(entryId);
 			if (target) focusTranscriptItem(target);
 			// Compaction and branching can leave a saved message outside pi's live context.
 			else if (summary) void previewSession(summary, entryId);
 		},
-		[focusTranscriptItem, onClose, previewSession, summary, targets],
+		[focusTranscriptItem, onClose, previewSession, rows, summary, targets],
 	);
 
 	const fork = useCallback(
@@ -96,21 +101,27 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 				</span>
 			</div>
 			<div className="history-list" ref={listRef}>
-				{rows.map((row) => {
-					const jumpable = targets.has(row.id) || Boolean(summary);
-					return (
-						<HistoryRowView
-							key={row.id}
-							row={row}
-							current={row.id === tree.leafId}
-							expanded={openSteps.has(row.id)}
-							onToggleSteps={toggleSteps}
-							onFork={row.forkable ? fork : undefined}
-							jumpTarget={row.id}
-							onJumpTarget={jumpable ? jump : undefined}
-						/>
-					);
-				})}
+				{pages.map((page) =>
+					page.folded ? (
+						<div key={page.start} data-outline-page={page.start} aria-hidden="true" style={{ height: page.height }} />
+					) : (
+						rows.slice(page.start, page.end).map((row) => {
+							const jumpable = Boolean(summary) || targets?.has(row.id);
+							return (
+								<HistoryRowView
+									key={row.id}
+									row={row}
+									current={row.id === tree.leafId}
+									expanded={openSteps.has(row.id)}
+									onToggleSteps={toggleSteps}
+									onFork={row.forkable ? fork : undefined}
+									jumpTarget={row.id}
+									onJumpTarget={jumpable ? jump : undefined}
+								/>
+							);
+						})
+					),
+				)}
 			</div>
 		</>
 	);

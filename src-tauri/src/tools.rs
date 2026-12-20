@@ -28,6 +28,10 @@ impl Tools {
     pub fn idle_helper(&self) -> PathBuf {
         self.script.with_file_name("idle.cjs")
     }
+    #[cfg(windows)]
+    pub fn shell_output_helper(&self) -> PathBuf {
+        self.script.with_file_name("shell-output.cjs")
+    }
     pub fn lock_writes(&self) -> std::sync::MutexGuard<'_, ()> {
         self.writes.lock().unwrap()
     }
@@ -83,7 +87,7 @@ impl Tools {
         let output = child.wait_with_output()?;
         sent?;
         if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
+            let stderr = crate::shell_output::decode(&output.stderr);
             let detail = stderr.trim();
             if detail.is_empty() {
                 bail!("Configuration tool exited: {}", output.status);

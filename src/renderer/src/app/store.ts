@@ -20,6 +20,7 @@ import { createSessionActions, runningSessionsFrom } from "../features/sessions/
 import { createSplitActions } from "../features/split/state";
 import { tauriCore } from "./bridge-tauri";
 import type { StoreApi } from "./store-api";
+import { restartAgent } from "./restart-agent";
 import { DEFAULT_CHARS_PER_TOKEN } from "../features/chat/model";
 import { createChatActions } from "../features/chat/state";
 import { createExtensionActions } from "../features/dialogs/state";
@@ -272,9 +273,8 @@ export const usePiStore = create<PiStore>((set, get) => {
 			});
 		},
 
-		wake() {
-			return wakeDormantSession(api);
-		},
+		wake: () => wakeDormantSession(api),
+		restartAgent: () => restartAgent(api),
 
 		retryRuntime() {
 			return retryPiRuntime(api);

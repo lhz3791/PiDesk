@@ -5,9 +5,10 @@ use crate::{
     runs::Run,
     string,
 };
-use anyhow::{bail, ensure, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
+    path::Path,
     sync::{atomic::Ordering::SeqCst, Arc},
     thread,
     time::{Duration, Instant},
@@ -70,6 +71,53 @@ impl Agents {
             }
         }
         Some(reply)
+    }
+
+    pub fn restart_agent(self: &Arc<Self>, key: &str) -> Result<Value> {
+        let _guard = self.switch.lock().unwrap();
+        ensure!(!self.draining.load(SeqCst), "pi is stopping");
+        let old = self.active().context("pi is not running")?;
+        ensure!(old.key() == key, "Session changed");
+        ensure!(!old.busy(), "Session is busy");
+        let state = if old.ready.load(SeqCst) {
+            let state = old.switch_state()?;
+            ensure!(idle(&state), "Session is busy");
+            Some(state)
+        } else {
+            ensure!(old.client().is_err(), "Session is loading");
+            None
+        };
+        // pi reserves a filename before saving the first message. Only a blank
+        // session can safely start without an existing file.
+        let mut file = old.file();
+        if let Some(path) = &file {
+            self.sessions.check(path, Some(&old.cwd))?;
+            if !Path::new(path).try_exists()? {
+                ensure!(state.is_some(), "Session file is missing");
+                file = None;
+            }
+        }
+        if let Some(state) = state {
+            ensure!(
+                file.is_some() || state["messageCount"] == 0,
+                "Session is not saved"
+            );
+        }
+        // Resolve the CLI and project trust again before retiring the old child.
+        // The key stays with this session, including its draft and split pane.
+        let next = self.prepare_agent(key.to_owned(), &old.cwd, file.as_deref(), true, None)?;
+        ensure!(old.confirmed_idle(), "Session is busy");
+        old.stop();
+        self.book
+            .lock()
+            .unwrap()
+            .list
+            .insert(key.to_owned(), next.clone());
+        Ok(self.boot(&next).unwrap_or_else(|error| {
+            let mut status = next.status("error");
+            status["message"] = json!(format!("{error:#}"));
+            status
+        }))
     }
 
     pub fn wake(self: &Arc<Self>) -> Result<bool> {

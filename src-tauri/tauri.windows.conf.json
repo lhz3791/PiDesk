@@ -2,6 +2,7 @@
 	"bundle": {
 		"active": true,
 		"targets": ["nsis", "msi"],
+		"resources": { "windows/shell-output.cjs": "tools/shell-output.cjs" },
 		"icon": ["../build/icon.ico", "../build/icons/128x128.png"]
 	}
 }
