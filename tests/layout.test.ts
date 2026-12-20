@@ -283,11 +283,16 @@ describe("scoped models in the model picker", () => {
 	);
 	const app = readFileSync(fileURLToPath(new URL("../src/renderer/src/app/App.tsx", import.meta.url)), "utf8");
 
-	it("shows only the scoped models in the picker, without a scope switch", () => {
+	it("keeps the scope tabs above the scrollable model list", () => {
 		expect(picker).toContain("scopedModelKeys");
 		expect(picker).toContain("modelsForScope");
 		expect(picker).toContain("window.pi.listModelProviders()");
-		expect(picker).not.toContain("picker-scope");
+		expect(picker).toContain("<ModelScopeTabs");
+		expect(rule(".picker-scope .panel-tab")).toContain("flex: 1");
+		expect(rule(".picker-panel")).toContain("min-height: 0");
+		expect(rule(".picker-list")).toContain("overflow-y: auto");
+		expect(rule(".picker-group .picker-option")).toContain("flex-wrap: wrap");
+		expect(rule(".picker-option-meta")).toContain("text-overflow: ellipsis");
 		expect(dialog).not.toContain("ScopedModelsCard");
 		expect(css).not.toContain(".scoped-models");
 	});

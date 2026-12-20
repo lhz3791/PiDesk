@@ -97,12 +97,6 @@ const en = {
 
 	// interface settings (sidebar footer)
 	"app.settings": "Settings",
-	"app.shellOutput": "Shell output",
-	"app.shellUtf8": "UTF-8",
-	"app.shellAuto": "Auto",
-	"app.shellHint": "Auto loads a helper for pi shell commands. It keeps UTF-8 and falls back to the Windows code page.",
-	"app.shellRestart": "Shell output settings saved. Restart the pi agent from the title bar to apply them.",
-	"app.shellSaveFailed": "Could not save the shell output setting",
 	"window.back": "Back to previous session",
 	"window.forward": "Forward to next session",
 	"window.resizeSidebar": "Resize sidebar",
@@ -268,6 +262,10 @@ const en = {
 	"provider.defaultNone": "Not set",
 	"provider.defaultHint": "New sessions start with this model.",
 	"provider.defaultSet": "Set as default model",
+	"provider.defaultSetAndEnable": "Set as default and add to scoped models",
+	"provider.defaultOutsideScope": "This model is outside pi’s scope. New sessions may use another model.",
+	"provider.defaultEnable": "Add to scoped models",
+	"provider.defaultUnavailable": "pi hasn't listed this model. Check the provider and credentials.",
 	"provider.defaultUnset": "Clear the default model",
 	"provider.defaultClear": "Clear default model",
 	"provider.defaultUseHere": "Use in this session",
@@ -395,6 +393,8 @@ const en = {
 
 	// session configuration pickers
 	"picker.searchModels": "Search models…",
+	"picker.scoped": "Scoped",
+	"picker.all": "All models",
 	"picker.searchLevels": "Search levels…",
 	"picker.noResults": "No matches",
 	"picker.current": "current",
@@ -723,12 +723,6 @@ const zh: Record<MessageKey, string> = {
 	"preview.failed": "无法读取此会话",
 
 	"app.settings": "设置",
-	"app.shellOutput": "终端输出",
-	"app.shellUtf8": "UTF-8",
-	"app.shellAuto": "自动",
-	"app.shellHint": "自动模式会为 pi 加载命令输出转换器，优先识别 UTF-8，其余文本尝试按 Windows 系统编码读取。",
-	"app.shellRestart": "终端输出设置已保存，点击标题栏的重启按钮后对当前 pi agent 生效。",
-	"app.shellSaveFailed": "无法保存终端输出设置",
 	"window.back": "后退到上一个会话",
 	"window.forward": "前进到下一个会话",
 	"window.resizeSidebar": "调整左侧栏宽度",
@@ -892,6 +886,10 @@ const zh: Record<MessageKey, string> = {
 	"provider.defaultNone": "未设置",
 	"provider.defaultHint": "新会话会使用该模型。",
 	"provider.defaultSet": "设为默认模型",
+	"provider.defaultSetAndEnable": "设为默认模型并加入已启用列表",
+	"provider.defaultOutsideScope": "该模型未加入已启用列表，新会话可能会使用其他模型。",
+	"provider.defaultEnable": "加入已启用列表",
+	"provider.defaultUnavailable": "pi 未列出该模型，请检查供应商配置和凭据。",
 	"provider.defaultUnset": "取消默认模型",
 	"provider.defaultClear": "清除默认模型",
 	"provider.defaultUseHere": "用于当前会话",
@@ -1012,6 +1010,8 @@ const zh: Record<MessageKey, string> = {
 
 	// session configuration pickers
 	"picker.searchModels": "搜索模型…",
+	"picker.scoped": "已启用",
+	"picker.all": "全部模型",
 	"picker.searchLevels": "搜索级别…",
 	"picker.noResults": "没有匹配项",
 	"picker.current": "当前",

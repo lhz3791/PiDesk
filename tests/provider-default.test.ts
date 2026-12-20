@@ -229,7 +229,7 @@ describe("default model rows", () => {
 				busy: false,
 				offered: true,
 				onApply: async () => {},
-				onClear: () => {},
+				onChoose: () => {},
 				...next,
 			}),
 		);
@@ -329,5 +329,15 @@ describe("default model rows", () => {
 		const builtin = card({ config: { ...config, defaultModel: { provider: "anthropic", id: "claude-sonnet" } } });
 		expect(builtin).toContain(" · anthropic");
 		expect(builtin).toContain(">claude-sonnet<");
+	});
+
+	it("offers to enable a previously excluded default and distinguishes a missing RPC model", () => {
+		const excluded = card({ config: { ...config, enabledModels: ["other/*"] } });
+		expect(excluded).toContain("加入已启用列表");
+		expect(excluded).toContain("新会话可能会使用其他模型");
+		expect(excluded).toContain("用于当前会话");
+		expect(card({ config: { ...config, enabledModels: ["acme/*"] } })).not.toContain("加入已启用列表");
+		const missing = card({ offered: false, sessionModel: { provider: "other", id: "chat" } });
+		expect(missing).toContain("请检查供应商配置和凭据");
 	});
 });

@@ -5415,6 +5415,20 @@ button.usage-row:hover {
 	width: 200px;
 }
 
+.picker-scope .panel-tab {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.picker-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-height: 0;
+}
+
 .session-config-popover input {
 	min-width: 0;
 	padding: 6px 10px;
@@ -5465,6 +5479,12 @@ button.usage-row:hover {
 	text-align: left;
 }
 
+.picker-group .picker-option {
+	width: 100%;
+	flex-wrap: wrap;
+	gap: 2px 8px;
+}
+
 .picker-option:hover,
 .picker-option[data-active="true"] {
 	background: var(--accent-soft);
@@ -5485,6 +5505,10 @@ button.usage-row:hover {
 
 .picker-option-meta {
 	flex: none;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-family: var(--mono);
 	font-size: 10px;
 	color: var(--text-faint);

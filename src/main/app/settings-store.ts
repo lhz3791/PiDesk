@@ -33,7 +33,6 @@ export interface StoredSettings {
 	locale?: string;
 	theme?: string;
 	diffMode?: string;
-	autoShellEncoding?: boolean;
 	/** Session paths pinned in the rail; only trusted session paths are written here. */
 	pinnedSessions?: string[];
 	/** Folder paths whose rail group the user folded away. */
@@ -89,7 +88,6 @@ function normalizeSettings(value: unknown): StoredSettings {
 	}
 	if (typeof raw.locale === "string") settings.locale = raw.locale;
 	if (typeof raw.theme === "string") settings.theme = raw.theme;
-	if (typeof raw.autoShellEncoding === "boolean") settings.autoShellEncoding = raw.autoShellEncoding;
 	if (typeof raw.diffMode === "string") settings.diffMode = raw.diffMode;
 	if (isStringList(raw.pinnedSessions)) {
 		// The file is hand-editable, so only well-formed non-empty paths survive, and
@@ -124,7 +122,6 @@ export function writeSettings(patch: Partial<StoredSettings>): StoredSettings {
 export function uiSettings(): UiSettings {
 	const settings = readSettings();
 	return {
-		...(settings.autoShellEncoding !== undefined ? { autoShellEncoding: settings.autoShellEncoding } : {}),
 		locale: pickSetting(settings.locale, isLocale, DEFAULT_UI_SETTINGS.locale),
 		theme: pickSetting(settings.theme, isTheme, DEFAULT_UI_SETTINGS.theme),
 		diffMode: pickSetting(settings.diffMode, isDiffMode, DEFAULT_UI_SETTINGS.diffMode),
@@ -137,7 +134,6 @@ export function patchUiSettings(patch: Partial<UiSettings>): UiSettings {
 	const current = uiSettings();
 	const next = {
 		...current,
-		...(typeof patch.autoShellEncoding === "boolean" ? { autoShellEncoding: patch.autoShellEncoding } : {}),
 		locale: pickSetting(patch.locale, isLocale, current.locale),
 		theme: pickSetting(patch.theme, isTheme, current.theme),
 		diffMode: pickSetting(patch.diffMode, isDiffMode, current.diffMode),

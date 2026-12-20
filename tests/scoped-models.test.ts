@@ -6,6 +6,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -20,8 +22,9 @@ import {
 	scopeModelKey,
 	splitScopePattern,
 } from "../src/shared/domain/model-scope";
-import { listModelProviders, saveModelProvider } from "../src/main/features/providers";
-import { modelsForScope, scopedModelKeys } from "../src/renderer/src/features/models/model";
+import { listModelProviders, saveModelProvider, setDefaultModel } from "../src/main/features/providers";
+import { initialModelTab, modelsForScope, scopedModelKeys } from "../src/renderer/src/features/models/model";
+import { ModelScopeTabs } from "../src/renderer/src/features/models/components/ModelScopeTabs";
 import type { ModelProviderInput, ModelSummary } from "../src/shared/protocol/types";
 
 type Raw = Record<string, unknown>;
@@ -139,6 +142,21 @@ describe("scope pattern resolution", () => {
 });
 
 describe("model picker scope", () => {
+	it("shows both tabs and selects the current model's list when the picker opens", () => {
+		const keys = scopedModelKeys(["openai/*"], models);
+		expect(initialModelTab(keys, models[1])).toBe("scoped");
+		expect(initialModelTab(keys, models[0])).toBe("all");
+		expect(initialModelTab(null, models[1])).toBe("all");
+		expect(modelsForScope(models, keys, "all")).toBe(models);
+		expect(modelsForScope(models, keys, "scoped")).toEqual([models[1]]);
+		const markup = renderToStaticMarkup(
+			createElement(ModelScopeTabs, { tab: "all", panelId: "models", onChange: () => {} }),
+		);
+		expect(markup).toContain('role="tablist"');
+		expect(markup).toMatch(/aria-selected="false"[^>]*>已启用/);
+		expect(markup).toMatch(/aria-selected="true"[^>]*>全部模型/);
+	});
+
 	it("resolves the picker's scoped keys from pi's patterns and falls back when none match", () => {
 		expect(scopedModelKeys(undefined, models)).toBeNull();
 		expect(scopedModelKeys([], models)).toBeNull();
@@ -176,6 +194,47 @@ describe("scoped models on disk", () => {
 	afterEach(() => {
 		rmSync(agentDir, { recursive: true, force: true });
 		delete process.env.PI_AGENT_DIR;
+	});
+
+	it("keeps a new custom default selectable after reopening a scoped configuration", async () => {
+		const original = { theme: "dark", enabledModels: ["openai/gpt-5:high", "other/*"] };
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify(original));
+		await saveModelProvider(provider);
+		expect(readSettings()).toEqual(original);
+
+		const chosen = { provider: "acme", id: "one" };
+		const enabledModels = [...original.enabledModels, "acme/one"];
+		expect((await setDefaultModel(chosen)).enabledModels).toEqual(enabledModels);
+		expect(readSettings()).toEqual({ ...original, defaultProvider: "acme", defaultModel: "one", enabledModels });
+
+		const reopened = await listModelProviders();
+		const available = [...models, model("acme", "one"), model("acme", "two")];
+		const visible = modelsForScope(available, scopedModelKeys(reopened.enabledModels, available));
+		expect(visible.map(scopeModelKey)).toEqual(["openai/gpt-5", "acme/one"]);
+		expect((await setDefaultModel(chosen)).enabledModels).toEqual(enabledModels);
+		expect((await setDefaultModel(null)).enabledModels).toEqual(enabledModels);
+	});
+
+	it.each([null, "acme/*:high", "one", "acme/one:max", "acme/{one,two}"])(
+		"preserves an empty or already matching scope %j",
+		async (pattern) => {
+			const patterns = pattern ? [pattern] : [];
+			await saveModelProvider(provider);
+			writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enabledModels: patterns }));
+			await setDefaultModel({ provider: "acme", id: "one" });
+			expect(readSettings().enabledModels).toEqual(patterns);
+		},
+	);
+
+	it("repairs an existing default without treating an ambiguous prefix as an exact match", async () => {
+		await saveModelProvider(provider);
+		const enabledModels = ["openai/*", "acme/o"];
+		const raw = { defaultProvider: "acme", defaultModel: "one", enabledModels };
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify(raw));
+		const config = await listModelProviders();
+		expect(readSettings()).toEqual(raw);
+		await setDefaultModel(config.defaultModel!);
+		expect(readSettings().enabledModels).toEqual([...enabledModels, "acme/one"]);
 	});
 
 	it("reads enabledModels from disk for the picker without rewriting settings", async () => {

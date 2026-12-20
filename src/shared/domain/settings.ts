@@ -16,8 +16,6 @@ export type Theme = "light" | "dark";
 export type DiffMode = "unified" | "split";
 
 export interface UiSettings {
-	/** Opt in to legacy Windows shell output decoding for newly launched agents. */
-	autoShellEncoding?: boolean;
 	locale: Locale;
 	theme: Theme;
 	diffMode: DiffMode;

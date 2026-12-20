@@ -1,5 +1,6 @@
 import { memo } from "react";
 
+import { needsScopeEntry } from "@shared/domain/model-scope";
 import type { BuiltinProviderSummary, DefaultModel, ModelProviderSummary } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
@@ -20,6 +21,7 @@ import { DefaultCheckIcon } from "./icons";
 export const ProviderRow = memo(function ProviderRow({
 	provider,
 	defaultModel,
+	enabledModels,
 	expanded,
 	busy,
 	pendingDelete,
@@ -33,6 +35,7 @@ export const ProviderRow = memo(function ProviderRow({
 }: {
 	provider: ModelProviderSummary | BuiltinProviderSummary;
 	defaultModel?: DefaultModel;
+	enabledModels?: string[];
 	expanded: boolean;
 	busy: boolean;
 	pendingDelete: boolean;
@@ -133,7 +136,11 @@ export const ProviderRow = memo(function ProviderRow({
 				<div className="provider-model-rows">
 					{provider.models.map((model) => {
 						const chosen = isDefaultModel(defaultModel, provider.id, model.id);
-						const label = chosen ? t("provider.defaultUnset") : t("provider.defaultSet");
+						const label = chosen
+							? t("provider.defaultUnset")
+							: needsScopeEntry(enabledModels, { provider: provider.id, id: model.id })
+								? t("provider.defaultSetAndEnable")
+								: t("provider.defaultSet");
 						return (
 							<div key={model.id} className="provider-model-row" data-default={chosen}>
 								<button

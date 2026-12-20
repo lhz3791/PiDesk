@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { sameDefaultModel } from "@shared/domain/agent-settings";
 import { errorMessage } from "@shared/domain/errors";
+import { needsScopeEntry } from "@shared/domain/model-scope";
 import type { BuiltinProviderSummary, DefaultModel, ModelProviderConfig } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
@@ -25,7 +26,7 @@ export function ProviderDefaultCard({
 	sessionModel,
 	offered,
 	onApply,
-	onClear,
+	onChoose,
 }: {
 	config: ModelProviderConfig;
 	builtinProviders?: BuiltinProviderSummary[];
@@ -35,7 +36,7 @@ export function ProviderDefaultCard({
 	/** Whether the running pi offers the default: it has the model and a key for it. */
 	offered: boolean;
 	onApply: (model: DefaultModel) => Promise<void>;
-	onClear: () => void;
+	onChoose: (model: DefaultModel | null) => void;
 }) {
 	const t = useT();
 	const [applying, setApplying] = useState(false);
@@ -43,6 +44,13 @@ export function ProviderDefaultCard({
 	const model = config.defaultModel;
 	const provider = providerOfDefault(config.providers, model, builtinProviders);
 	const inUse = sameDefaultModel(sessionModel, model);
+	const outsideScope =
+		model && provider?.models.some((entry) => entry.id === model.id) && needsScopeEntry(config.enabledModels, model);
+	const hint = outsideScope
+		? "provider.defaultOutsideScope"
+		: model && sessionModel && !offered && !inUse
+			? "provider.defaultUnavailable"
+			: "provider.defaultHint";
 
 	const applyHere = async (target: DefaultModel) => {
 		if (applying) return;
@@ -76,8 +84,13 @@ export function ProviderDefaultCard({
 						{t("provider.defaultNone")}
 					</span>
 				)}
-				<span className="provider-default-hint">{t("provider.defaultHint")}</span>
+				<span className="provider-default-hint">{t(hint)}</span>
 			</div>
+			{model && outsideScope ? (
+				<button className="text-button" disabled={busy || applying} onClick={() => onChoose(model)}>
+					{t("provider.defaultEnable")}
+				</button>
+			) : null}
 			{model && inUse ? <span className="provider-default-now">{t("provider.defaultInUse")}</span> : null}
 			{model && offered && !inUse ? (
 				<button className="text-button" disabled={busy || applying} onClick={() => void applyHere(model)}>
@@ -90,7 +103,7 @@ export function ProviderDefaultCard({
 					disabled={busy}
 					title={t("provider.defaultClear")}
 					aria-label={t("provider.defaultClear")}
-					onClick={onClear}
+					onClick={() => onChoose(null)}
 				>
 					<CrossIcon />
 				</button>

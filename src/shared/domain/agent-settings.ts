@@ -2,9 +2,9 @@
  * pi's user-level `settings.json`, kept as the JSON pi itself reads.
  *
  * Only the default model the provider screen writes and the scoped-model
- * patterns its pickers read are modelled: `defaultProvider`/`defaultModel`
- * choose what a new session starts with, while `enabledModels` limits which
- * models the desktop pickers show and Ctrl+P cycles. Everything else in the file
+ * patterns its pickers use are modelled: `defaultProvider`/`defaultModel`
+ * choose what a new session starts with, while `enabledModels` defines the
+ * scoped tab and Ctrl+P cycle. Everything else in the file
  * (compaction, retry, theme, packages, …) stays in the document and is written
  * back untouched.
  *
@@ -13,6 +13,7 @@
  * file is strict JSON: pi parses it with `JSON.parse` after stripping a BOM.
  */
 import type { DefaultModel } from "../protocol/types";
+import { needsScopeEntry, scopeModelKey } from "./model-scope";
 
 /** pi's user-level settings file, relative to the agent data directory. */
 export const AGENT_SETTINGS_FILE = "settings.json";
@@ -94,6 +95,11 @@ export function withDefaultModel(document: AgentSettingsDocument, model: Default
 	if (model) {
 		raw.defaultProvider = model.provider;
 		raw.defaultModel = model.id;
+		// pi falls back to another scoped model if the default is outside enabledModels.
+		// Append to the original array to retain the user's order and thinking levels.
+		if (Array.isArray(raw.enabledModels) && needsScopeEntry(enabledModelsOf(document), model)) {
+			raw.enabledModels = [...raw.enabledModels, scopeModelKey(model)];
+		}
 	} else {
 		delete raw.defaultProvider;
 		delete raw.defaultModel;

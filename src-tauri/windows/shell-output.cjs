@@ -1,4 +1,4 @@
-// Explicit Windows compatibility option. Convert only shell output pipes before
+// Automatic Windows code page fallback. Convert only shell output pipes before
 // pi reads them. Commands, stdin, RPC, MCP transports and saved data stay intact.
 const { isUtf8 } = require("node:buffer");
 const { subscribe } = require("node:diagnostics_channel");

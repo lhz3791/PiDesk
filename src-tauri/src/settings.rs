@@ -111,9 +111,6 @@ fn normalize_settings(value: Value) -> Map<String, Value> {
             out.insert(key.into(), Value::String(s.to_owned()));
         }
     }
-    if let Some(value) = raw.get("autoShellEncoding").filter(|v| v.is_boolean()) {
-        out.insert("autoShellEncoding".into(), value.clone());
-    }
     if let Some(arr) = raw.get("openWorkspaces").and_then(Value::as_array) {
         let filtered: Vec<Value> = arr
             .iter()
@@ -224,7 +221,6 @@ fn ui_from_map(map: &Map<String, Value>) -> Value {
         "locale": locale,
         "theme": theme,
         "diffMode": diff_mode,
-        "autoShellEncoding": map.get("autoShellEncoding") == Some(&Value::Bool(true)),
         "pinnedSessions": pinned,
         "foldedProjects": folded,
     })
@@ -268,9 +264,6 @@ pub fn patch_ui_settings(profile: &Path, patch: &Value) -> Value {
         .map(bounded_paths)
         .unwrap_or_else(|| bounded_paths(&current["foldedProjects"]));
 
-    if let Some(enabled) = patch["autoShellEncoding"].as_bool() {
-        stored.insert("autoShellEncoding".into(), Value::Bool(enabled));
-    }
     stored.insert("locale".into(), Value::String(locale));
     stored.insert("theme".into(), Value::String(theme));
     stored.insert("diffMode".into(), Value::String(diff_mode));
@@ -425,8 +418,6 @@ mod tests {
         .unwrap();
 
         let defaults = get_ui_settings(dir.path());
-        assert_eq!(defaults["autoShellEncoding"], false);
-        patch_ui_settings(dir.path(), &json!({"autoShellEncoding":true}));
         assert_eq!(defaults["locale"], "zh");
         assert_eq!(defaults["theme"], "light");
         assert_eq!(defaults["diffMode"], "unified");
@@ -438,7 +429,6 @@ mod tests {
         );
         assert_eq!(updated["locale"], "en");
         assert_eq!(updated["theme"], "dark");
-        assert_eq!(updated["autoShellEncoding"], true);
         assert_eq!(updated["pinnedSessions"], json!(["/a.jsonl"]));
         assert_eq!(updated["foldedProjects"], json!(["/tmp/work"]));
 
@@ -446,6 +436,19 @@ mod tests {
         let stored = read_settings(dir.path());
         assert_eq!(stored.get("lastCwd"), Some(&json!("/tmp/work")));
         assert_eq!(stored.get("openWorkspaces"), Some(&json!(["/tmp/work"])));
+    }
+
+    #[test]
+    fn ignores_retired_shell_encoding_preference() {
+        let dir = tempdir().unwrap();
+        let path = settings_path(dir.path());
+        fs::write(&path, r#"{"autoShellEncoding":false,"theme":"dark"}"#).unwrap();
+        assert!(get_ui_settings(dir.path()).get("autoShellEncoding").is_none());
+        let result = patch_ui_settings(dir.path(), &json!({"autoShellEncoding":true}));
+        assert_eq!(result["theme"], "dark");
+        assert!(result.get("autoShellEncoding").is_none());
+        let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(saved.get("autoShellEncoding").is_none());
     }
 
     #[test]

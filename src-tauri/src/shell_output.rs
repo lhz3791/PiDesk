@@ -11,14 +11,18 @@ fn code_pages() -> [u32; 2] {
 
 #[cfg(windows)]
 pub fn configure(cmd: &mut std::process::Command, tools: &crate::tools::Tools) {
-    if crate::settings::get_ui_settings(&tools.profile)["autoShellEncoding"] != true {
-        return;
-    }
-    let helper = tools.shell_output_helper();
-    let [oem, ansi] = code_pages();
-    if helper.is_file() && (oem != 65001 || ansi != 65001) {
-        // pi decodes child pipes before sending tool events. Limit the opt-in
-        // converter to this Node process, without changing the user's pi setup.
+    configure_for_pages(cmd, &tools.shell_output_helper(), code_pages());
+}
+
+#[cfg(any(windows, test))]
+fn configure_for_pages(
+    cmd: &mut std::process::Command,
+    helper: &std::path::Path,
+    [oem, ansi]: [u32; 2],
+) {
+    if (oem != 65001 || ansi != 65001) && helper.is_file() {
+        // pi decodes shell pipes before sending tool events. Keep the fallback
+        // local to this Node process and skip it on UTF-8-only systems.
         cmd.arg("--require").arg(helper);
         cmd.env("PIDESK_SHELL_CODE_PAGES", format!("{oem},{ansi}"));
     }
@@ -67,6 +71,30 @@ fn decode_page(bytes: &[u8], page: u32) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn enables_shell_fallback_only_when_a_legacy_page_and_helper_are_available() {
+        use std::{ffi::OsStr, process::Command};
+        let helper = tempfile::NamedTempFile::new().unwrap();
+        let mut cmd = Command::new("node");
+        super::configure_for_pages(&mut cmd, helper.path(), [65001, 65001]);
+        super::configure_for_pages(&mut cmd, &helper.path().join("missing"), [936, 936]);
+        assert_eq!(cmd.get_args().count(), 0);
+        assert_eq!(cmd.get_envs().count(), 0);
+
+        for pages in [[936, 936], [65001, 936], [437, 65001]] {
+            let mut cmd = Command::new("node");
+            super::configure_for_pages(&mut cmd, helper.path(), pages);
+            assert!(cmd
+                .get_args()
+                .eq([OsStr::new("--require"), helper.path().as_os_str()]));
+            let value = format!("{},{}", pages[0], pages[1]);
+            assert!(cmd.get_envs().eq([(
+                OsStr::new("PIDESK_SHELL_CODE_PAGES"),
+                Some(OsStr::new(&value))
+            )]));
+        }
+    }
+
     #[test]
     fn unicode_output_is_unchanged() {
         let output = "中文 + café 🎉\r\n";

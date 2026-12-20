@@ -192,7 +192,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 										),
 									)}
 									onApply={(model) => setModel(model.provider, model.id)}
-									onClear={() => void choose(null)}
+									onChoose={choose}
 								/>
 							) : null}
 							{config ? (
@@ -203,6 +203,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 												key={provider.id}
 												provider={provider}
 												defaultModel={config.defaultModel}
+												enabledModels={config.enabledModels}
 												expanded={expanded === provider.id}
 												busy={busy}
 												pendingDelete={pendingDelete === provider.id}

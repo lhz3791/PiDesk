@@ -134,6 +134,15 @@ function exactMatches<M extends ScopeCandidate>(base: string, models: readonly M
 	return models.filter((model) => model.id.toLowerCase() === lower);
 }
 
+/** A fuzzy reference can resolve to a different model when pi loads the full catalog. */
+export function needsScopeEntry(patterns: readonly string[] | undefined, model: ScopeCandidate): boolean {
+	if (!patterns?.length) return false;
+	return !patterns.some((pattern) => {
+		const { base } = splitScopePattern(pattern);
+		return (hasGlob(base) ? matchPattern(base, [model]) : exactMatches(base, [model])).length > 0;
+	});
+}
+
 function splitProviderPrefix<M extends ScopeCandidate>(
 	base: string,
 	models: readonly M[],

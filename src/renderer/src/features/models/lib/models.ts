@@ -1,5 +1,12 @@
 import { resolveEnabledModels, scopeModelKey } from "@shared/domain/model-scope";
-import type { ModelSummary } from "@shared/protocol/types";
+import type { DefaultModel, ModelSummary } from "@shared/protocol/types";
+
+export type ModelTab = "scoped" | "all";
+
+/** Open on the current model's list, even after switching to a model outside the scope. */
+export function initialModelTab(keys: readonly string[] | null, current?: DefaultModel): ModelTab {
+	return keys && (!current || keys.includes(scopeModelKey(current))) ? "scoped" : "all";
+}
 
 /**
  * Groups models by provider for the open dropdown.
@@ -47,8 +54,12 @@ export function scopedModelKeys(patterns: readonly string[] | undefined, models:
 }
 
 /** The rows the picker lists: the scoped models in scope order, or all when unscoped. */
-export function modelsForScope(models: ModelSummary[], scopedKeys: readonly string[] | null): ModelSummary[] {
-	if (!scopedKeys) return models;
+export function modelsForScope(
+	models: ModelSummary[],
+	scopedKeys: readonly string[] | null,
+	tab: ModelTab = "scoped",
+): ModelSummary[] {
+	if (!scopedKeys || tab === "all") return models;
 	const byKey = new Map(models.map((model) => [scopeModelKey(model), model]));
 	const scoped: ModelSummary[] = [];
 	for (const key of scopedKeys) {

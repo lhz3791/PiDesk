@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
 import type { ModelSummary, ThinkingLevel } from "@shared/protocol/types";
@@ -6,8 +6,16 @@ import type { ModelSummary, ThinkingLevel } from "@shared/protocol/types";
 import { ChevronDownIcon } from "../../../shared/ui";
 import { useT } from "../../../i18n";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
-import { groupModelsByProvider, modelDetail, modelsForScope, scopedModelKeys } from "../lib/models";
+import {
+	groupModelsByProvider,
+	initialModelTab,
+	modelDetail,
+	modelsForScope,
+	scopedModelKeys,
+	type ModelTab,
+} from "../lib/models";
 import { usePiStore } from "../../../app/store";
+import { ModelScopeTabs } from "./ModelScopeTabs";
 
 export type SessionConfigKind = "model" | "thinking";
 
@@ -30,6 +38,9 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	const [query, setQuery] = useState("");
 	const [activeIndex, setActiveIndex] = useState(0);
 	const [scopePatterns, setScopePatterns] = useState<string[] | undefined>(undefined);
+	const [selectedTab, setSelectedTab] = useState<ModelTab>();
+	const panelId = useId();
+	const searchRef = useRef<HTMLInputElement>(null);
 	const ref = useRef<HTMLDivElement | null>(null);
 	const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -61,10 +72,17 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 		() => (kind === "model" ? scopedModelKeys(scopePatterns, models) : null),
 		[kind, scopePatterns, models],
 	);
+	const tab = selectedTab ?? initialModelTab(scopedKeys, session?.model);
+	const changeTab = (next: ModelTab) => {
+		setSelectedTab(next);
+		setActiveIndex(0);
+		if (listRef.current) listRef.current.scrollTop = 0;
+		searchRef.current?.focus();
+	};
 
 	const groups = useMemo<ModelGroup[]>(() => {
-		if (kind !== "model") return [];
-		const visible = modelsForScope(models, scopedKeys);
+		if (!open || kind !== "model") return [];
+		const visible = modelsForScope(models, scopedKeys, tab);
 		const filtered = normalized
 			? visible.filter((model) => `${model.provider}/${model.id} ${model.name}`.toLowerCase().includes(normalized))
 			: visible;
@@ -73,7 +91,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 			provider,
 			entries: entries.map((model) => ({ model, index: index++ })),
 		}));
-	}, [kind, models, normalized, scopedKeys]);
+	}, [open, kind, models, normalized, scopedKeys, tab]);
 
 	const levels = useMemo(
 		() =>
@@ -103,6 +121,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 			return;
 		}
 		setQuery("");
+		setSelectedTab(undefined);
 		setActiveIndex(0);
 		setOpen(true);
 	};
@@ -171,62 +190,70 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 					role="dialog"
 					aria-label={kind === "model" ? t("composer.model") : t("composer.thinkingLevel")}
 				>
-					<input
-						autoFocus
-						value={query}
-						placeholder={kind === "model" ? t("picker.searchModels") : t("picker.searchLevels")}
-						onChange={(event) => {
-							setQuery(event.target.value);
-							setActiveIndex(0);
-						}}
-						onKeyDown={onKeyDown}
-					/>
-					<div className="picker-list" ref={listRef} role="listbox">
-						{kind === "model"
-							? groups.map((group) => (
-									<div className="picker-group" key={group.provider}>
-										<div className="picker-group-label">{group.provider}</div>
-										{group.entries.map(({ model, index }) => (
-											<button
-												key={`${model.provider}/${model.id}`}
-												type="button"
-												className="picker-option"
-												role="option"
-												aria-selected={index === active}
-												data-active={index === active}
-												data-current={isCurrentModel(model)}
-												onMouseEnter={() => setActiveIndex(index)}
-												onClick={() => choose(index)}
-											>
-												<span className="picker-option-label">{model.name || model.id}</span>
-												{/* The id only appears when it says something the name
-												    doesn't; a name derived from the id would print twice. */}
-												<span className="picker-option-meta">
-													{isCurrentModel(model) ? t("picker.current") : modelDetail(model)}
-												</span>
-											</button>
-										))}
-									</div>
-								))
-							: levels.map((level: ThinkingLevel, index: number) => (
-									<button
-										key={level}
-										type="button"
-										className="picker-option"
-										role="option"
-										aria-selected={index === active}
-										data-active={index === active}
-										data-current={session.thinkingLevel === level}
-										onMouseEnter={() => setActiveIndex(index)}
-										onClick={() => choose(index)}
-									>
-										<span className="picker-option-label">{level}</span>
-										{session.thinkingLevel === level ? (
-											<span className="picker-option-meta">{t("picker.current")}</span>
-										) : null}
-									</button>
-								))}
-						{optionCount === 0 ? <div className="picker-empty">{emptyMessage}</div> : null}
+					{scopedKeys ? <ModelScopeTabs tab={tab} panelId={panelId} onChange={changeTab} /> : null}
+					<div
+						className="picker-panel"
+						id={panelId}
+						role={scopedKeys ? "tabpanel" : undefined}
+						aria-labelledby={scopedKeys ? `${panelId}-${tab}` : undefined}
+					>
+						<input
+							ref={searchRef}
+							autoFocus
+							value={query}
+							placeholder={kind === "model" ? t("picker.searchModels") : t("picker.searchLevels")}
+							onChange={(event) => {
+								setQuery(event.target.value);
+								setActiveIndex(0);
+							}}
+							onKeyDown={onKeyDown}
+						/>
+						<div className="picker-list" ref={listRef} role="listbox">
+							{kind === "model"
+								? groups.map((group) => (
+										<div className="picker-group" key={group.provider}>
+											<div className="picker-group-label">{group.provider}</div>
+											{group.entries.map(({ model, index }) => (
+												<button
+													key={`${model.provider}/${model.id}`}
+													title={`${model.provider}/${model.id}`}
+													type="button"
+													className="picker-option"
+													role="option"
+													aria-selected={index === active}
+													data-active={index === active}
+													data-current={isCurrentModel(model)}
+													onMouseEnter={() => setActiveIndex(index)}
+													onClick={() => choose(index)}
+												>
+													<span className="picker-option-label">{model.name || model.id}</span>
+													<span className="picker-option-meta">
+														{isCurrentModel(model) ? t("picker.current") : modelDetail(model)}
+													</span>
+												</button>
+											))}
+										</div>
+									))
+								: levels.map((level: ThinkingLevel, index: number) => (
+										<button
+											key={level}
+											type="button"
+											className="picker-option"
+											role="option"
+											aria-selected={index === active}
+											data-active={index === active}
+											data-current={session.thinkingLevel === level}
+											onMouseEnter={() => setActiveIndex(index)}
+											onClick={() => choose(index)}
+										>
+											<span className="picker-option-label">{level}</span>
+											{session.thinkingLevel === level ? (
+												<span className="picker-option-meta">{t("picker.current")}</span>
+											) : null}
+										</button>
+									))}
+							{optionCount === 0 ? <div className="picker-empty">{emptyMessage}</div> : null}
+						</div>
 					</div>
 					<span className="picker-hint">{t("picker.hint")}</span>
 				</div>
