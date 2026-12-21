@@ -168,7 +168,9 @@ describe("markdown audio rendering", () => {
 		// Fallback text inside <audio> is dropped instead of leaking as escaped markup.
 		expect(html).not.toContain("fallback");
 		// Ordinary links stay links and never emit a player.
-		expect(html).toContain("<a>普通</a>");
+		expect(html).toContain(
+			'<a href="file:///home/lhz/proj/docs/readme.md" title="/home/lhz/proj/docs/readme.md">普通</a>',
+		);
 		expect(html).not.toContain('src="./generated/voice.wav"');
 	});
 

@@ -40,11 +40,40 @@ export function pathFromFileUri(uri: string): string | null {
 	return decoded;
 }
 
-/** Classifies a non-URL media source as a local filesystem path or invalid. */
+/** Converts a `sandbox:` URI (emitted by OpenAI/Codex models) into a filesystem path. */
+export function pathFromSandboxUri(uri: string): string | null {
+	let path: string;
+	if (/^sandbox:\/\//i.test(uri)) {
+		const withoutScheme = uri.slice("sandbox://".length);
+		if (withoutScheme.startsWith("/")) {
+			path = withoutScheme;
+		} else if (withoutScheme.toLowerCase().startsWith("localhost/")) {
+			path = withoutScheme.slice("localhost".length);
+		} else {
+			// Reject remote hosts such as `sandbox://evil.host/x`.
+			return null;
+		}
+	} else {
+		const withoutScheme = uri.slice("sandbox:".length);
+		if (!withoutScheme.startsWith("/")) return null;
+		path = withoutScheme;
+	}
+	const decoded = cleanLocalPath(path);
+	if (/^\/[a-zA-Z]:[\\/]/.test(decoded)) return decoded.slice(1);
+	return decoded;
+}
+
+/** Classifies a non-URL media or link source as a local filesystem path or invalid. */
 export function classifyLocalPath(trimmed: string): LocalMarkdownPath {
 	if (!trimmed) return { kind: "invalid" };
+	// Reject UNC and protocol-relative network paths (`//host/share`, `\\host\share`).
+	if (trimmed.startsWith("//") || trimmed.startsWith("\\\\")) return { kind: "invalid" };
 	if (/^file:\/\//i.test(trimmed)) {
 		const path = pathFromFileUri(trimmed);
+		return path ? { kind: "local", path } : { kind: "invalid" };
+	}
+	if (/^sandbox:/i.test(trimmed)) {
+		const path = pathFromSandboxUri(trimmed);
 		return path ? { kind: "local", path } : { kind: "invalid" };
 	}
 	if (WINDOWS_DRIVE_PATH.test(trimmed)) {
@@ -62,7 +91,7 @@ export function classifyLocalPath(trimmed: string): LocalMarkdownPath {
 }
 
 /** Collapses `.` and `..` segments; returns null if `..` climbs above the root. */
-function normalizeSegments(raw: string): string[] | null {
+export function normalizeSegments(raw: string): string[] | null {
 	const out: string[] = [];
 	for (const part of raw.split("/")) {
 		if (!part || part === ".") continue;
@@ -114,6 +143,10 @@ export function resolveWorkspacePath(localPath: string, cwd: string | undefined)
 				rootParts.every((segment, index) => targetParts[index] === segment)
 			) {
 				return targetParts.slice(rootParts.length).join("/");
+			}
+			// Preserve `/mnt/data/...` deliverable paths so `files.rs` can preview them securely.
+			if (targetParts[0] === "mnt" && targetParts[1] === "data" && targetParts.length > 2) {
+				return `/${targetParts.join("/")}`;
 			}
 		}
 		// Treat `/docs/a.png` as a repo-root-relative path (standard README convention);

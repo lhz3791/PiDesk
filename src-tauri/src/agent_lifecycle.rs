@@ -208,7 +208,19 @@ impl Agents {
 
     pub fn shutdown(&self) {
         self.draining.store(true, SeqCst);
-        let _guard = self.switch.lock().unwrap();
+        // Bound the wait so `RunEvent::Exit` on the GTK main thread cannot
+        // deadlock if a lifecycle call is stuck waiting on an RPC reply;
+        // stopping the child processes below unblocks those requests promptly.
+        let lock_deadline = Instant::now() + Duration::from_millis(500);
+        let _guard = loop {
+            if let Ok(guard) = self.switch.try_lock() {
+                break Some(guard);
+            }
+            if Instant::now() >= lock_deadline {
+                break None;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
         let agents = self.all();
         for a in &agents {
             // The retry timer is no longer running. Leave any pending retry

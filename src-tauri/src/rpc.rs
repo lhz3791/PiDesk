@@ -17,6 +17,7 @@ use std::{
 };
 
 pub(crate) const MAX_STDOUT_LINE: usize = 32 * 1024 * 1024;
+pub(crate) const RPC_FRAME_OVERFLOW_ERROR: &str = "pi response exceeded the RPC frame limit";
 const MAX_STDERR_LINE: usize = 16 * 1024;
 const MAX_STDERR_TAIL: usize = 16 * 1024;
 
@@ -99,6 +100,96 @@ fn preserve_explicit_node_heap_policy() {
     assert!(!use_small_nursery("--max-semi-space-size=16"));
     assert!(!use_small_nursery("--max_semi_space_size 8"));
     assert!(!use_small_nursery("--max-old-space-size=2048"));
+}
+
+/// Scans a JSON string token starting at `"` and returns `(content, rest)`.
+fn take_json_string(input: &str) -> Option<(&str, &str)> {
+    let bytes = input.as_bytes();
+    if bytes.first() != Some(&b'"') {
+        return None;
+    }
+    let mut i = 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'"' => return Some((&input[1..i], &input[i + 1..])),
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// Extracts the numeric `id` from the leading bytes of an overflowed JSONL
+/// response line so the waiting request fails immediately instead of timing out.
+fn overflow_response_id(prefix: &[u8]) -> Option<u64> {
+    let limit = prefix.len().min(512);
+    let head = String::from_utf8_lossy(&prefix[..limit]);
+    let mut rest = head.trim_start().strip_prefix('{')?;
+    let mut kind: Option<&str> = None;
+    let mut id: Option<&str> = None;
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() || rest.starts_with('}') {
+            break;
+        }
+        let (key, after_key) = take_json_string(rest)?;
+        rest = after_key.trim_start().strip_prefix(':')?.trim_start();
+        if rest.starts_with('"') {
+            let (value, after_val) = take_json_string(rest)?;
+            if key == "type" {
+                kind = Some(value);
+            } else if key == "id" {
+                id = Some(value);
+            }
+            rest = after_val;
+        } else if rest.starts_with('{') || rest.starts_with('[') {
+            // Stop before descending so a nested `data.id` can never match.
+            break;
+        } else {
+            let end = rest
+                .find(|c: char| c == ',' || c == '}' || c.is_ascii_whitespace())
+                .unwrap_or(rest.len());
+            if end == 0 {
+                break;
+            }
+            rest = &rest[end..];
+        }
+        if kind.is_some() && id.is_some() {
+            break;
+        }
+        rest = rest.trim_start();
+        let Some(after_comma) = rest.strip_prefix(',') else {
+            break;
+        };
+        rest = after_comma;
+    }
+    if kind == Some("response") {
+        id.and_then(|s| s.parse::<u64>().ok())
+    } else {
+        None
+    }
+}
+
+#[test]
+fn overflow_response_id_matches_top_level_responses_only() {
+    assert_eq!(
+        overflow_response_id(br#"{"id":"42","type":"response","command":"get_messages","success":true,"data":{"#),
+        Some(42)
+    );
+    assert_eq!(
+        overflow_response_id(br#"{"type": "response", "success": true, "id": "7", "data": {"#),
+        Some(7)
+    );
+    assert_eq!(
+        overflow_response_id(br#"{"type":"message_update","id":"9","delta":"x"}"#),
+        None
+    );
+    assert_eq!(
+        overflow_response_id(br#"{"type":"response","data":{"id":"9"}}"#),
+        None
+    );
+    assert_eq!(overflow_response_id(br#"{"type":"respo"#), None);
+    assert_eq!(overflow_response_id(b"not-json"), None);
 }
 
 #[test]
@@ -202,7 +293,20 @@ impl Rpc {
             let mut buf = Vec::with_capacity(4096);
             while let Ok(Some(overflow)) = read_bounded_line(&mut reader, &mut buf, MAX_STDOUT_LINE)
             {
-                if overflow || buf.is_empty() {
+                if overflow {
+                    if let Some(id) = overflow_response_id(&buf) {
+                        if let Some(sender) = replies.lock().unwrap().remove(&id) {
+                            let _ = sender.send(json!({
+                                "type": "response",
+                                "id": id.to_string(),
+                                "success": false,
+                                "error": RPC_FRAME_OVERFLOW_ERROR,
+                            }));
+                        }
+                    }
+                    continue;
+                }
+                if buf.is_empty() {
                     continue;
                 }
                 let Ok(frame) = serde_json::from_slice::<Value>(&buf) else {

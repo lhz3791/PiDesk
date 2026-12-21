@@ -236,8 +236,55 @@ fn preview(root: &Path, path: &Path) -> Result<Value> {
     Ok(answer)
 }
 
+#[cfg(unix)]
+const SANDBOX_DATA_ROOT: &str = "/mnt/data";
+
+#[cfg(unix)]
+const SANDBOX_MEDIA_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "ico", "svg", "avif", "bmp", "gif", "png", "webp", "wav", "mp3", "ogg", "oga",
+    "opus", "m4a", "aac", "flac", "weba",
+];
+
+#[cfg(unix)]
+fn preview_sandbox_media_in(sandbox_root: &Path, raw: &str) -> Option<Result<Value>> {
+    let target = Path::new(raw);
+    if !target.is_absolute()
+        || !target.starts_with(sandbox_root)
+        || target == sandbox_root
+        || target.components().any(|c| c == Component::ParentDir)
+    {
+        return None;
+    }
+    let ext = target
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !SANDBOX_MEDIA_EXTENSIONS.contains(&ext.as_str()) {
+        return None;
+    }
+    Some(preview(sandbox_root, target))
+}
+
+#[cfg(unix)]
+fn preview_sandbox_media(raw: &str) -> Option<Result<Value>> {
+    preview_sandbox_media_in(Path::new(SANDBOX_DATA_ROOT), raw)
+}
+
+#[cfg(not(unix))]
+fn preview_sandbox_media(_raw: &str) -> Option<Result<Value>> {
+    None
+}
+
 pub fn call(channel: &str, root: &Path, args: &Value) -> Result<Value> {
-    let path = inside(root, args[1].as_str().unwrap_or(""))?;
+    let raw = args[1].as_str().unwrap_or("");
+    if channel == "pi:files-preview" {
+        return match inside(root, raw) {
+            Ok(path) => preview(root, &path),
+            Err(err) => preview_sandbox_media(raw).unwrap_or(Err(err)),
+        };
+    }
+    let path = inside(root, raw)?;
     match channel {
         "pi:files-list" => listing(root, &path),
         "pi:files-save" => {
@@ -260,7 +307,6 @@ pub fn call(channel: &str, root: &Path, args: &Value) -> Result<Value> {
             tmp.persist(&target)?;
             preview(root, &path)
         }
-        "pi:files-preview" => preview(root, &path),
         _ => anyhow::bail!("Unknown file command"),
     }
 }
@@ -299,6 +345,37 @@ mod tests {
         let wav = preview(root, &root.join("a.wav"))?;
         assert_eq!(wav["kind"], "audio");
         assert_eq!(wav["dataUrl"], "data:audio/wav;base64,UklGRg==");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandbox_media_preview_allows_media_and_blocks_text_and_escapes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let sandbox = dir.path().join("data");
+        let outside = dir.path().join("outside.png");
+        fs::create_dir(&sandbox)?;
+        fs::write(&outside, [1, 2, 3])?;
+
+        let img = sandbox.join("preview.png");
+        fs::write(&img, [1, 2, 3])?;
+        let preview = preview_sandbox_media_in(&sandbox, img.to_str().unwrap())
+            .expect("media file should be handled")?;
+        assert_eq!(preview["kind"], "image");
+        assert_eq!(preview["dataUrl"], "data:image/png;base64,AQID");
+
+        let note = sandbox.join("notes.txt");
+        fs::write(&note, "hello")?;
+        assert!(preview_sandbox_media_in(&sandbox, note.to_str().unwrap()).is_none());
+
+        let escape = sandbox.join("escape.png");
+        std::os::unix::fs::symlink(&outside, &escape)?;
+        assert!(preview_sandbox_media_in(&sandbox, escape.to_str().unwrap())
+            .expect("symlinked media extension should be rejected")
+            .is_err());
+
+        let traversal = format!("{}/../outside.png", sandbox.display());
+        assert!(preview_sandbox_media_in(&sandbox, &traversal).is_none());
         Ok(())
     }
 }

@@ -9,7 +9,51 @@ fn is_external_url(target: &str) -> bool {
     lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")
 }
 
-/// Only allow safe external web/mail links or existing files inside an approved workspace.
+#[cfg(unix)]
+const SANDBOX_DATA_ROOT: &str = "/mnt/data";
+
+#[cfg(unix)]
+const BLOCKED_SANDBOX_EXTENSIONS: &[&str] = &[
+    "sh", "bash", "zsh", "desktop", "appimage", "run", "command", "exe", "bat", "cmd", "ps1", "vbs",
+];
+
+/// Allow non-executable deliverables and directories under `/mnt/data` (codex/sandbox outputs).
+#[cfg(unix)]
+pub(crate) fn is_approved_sandbox_file_in(canonical: &Path, sandbox_root: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(base) = std::fs::canonicalize(sandbox_root) else {
+        return false;
+    };
+    if !canonical.starts_with(&base) {
+        return false;
+    }
+    let Ok(meta) = std::fs::metadata(canonical) else {
+        return false;
+    };
+    if meta.is_dir() {
+        return true;
+    }
+    if !meta.is_file() {
+        return false;
+    }
+    if meta.permissions().mode() & 0o111 != 0 {
+        return false;
+    }
+    let ext = canonical
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    !BLOCKED_SANDBOX_EXTENSIONS.contains(&ext.as_str())
+}
+
+#[cfg(unix)]
+fn is_approved_sandbox_file(canonical: &Path) -> bool {
+    is_approved_sandbox_file_in(canonical, Path::new(SANDBOX_DATA_ROOT))
+}
+
+/// Only allow safe external web/mail links or existing files inside an approved workspace
+/// (or non-executable deliverables inside `/mnt/data` on Unix).
 pub(crate) fn validate_open_target(target: &str, roots: &[String]) -> Result<String> {
     let trimmed = target.trim();
     ensure!(
@@ -26,9 +70,13 @@ pub(crate) fn validate_open_target(target: &str, roots: &[String]) -> Result<Str
     let path = Path::new(trimmed);
     ensure!(path.is_absolute(), "Only approved workspace paths can be opened");
     let canonical = std::fs::canonicalize(path).context("Path not found")?;
-    let approved = roots.iter().any(|root| {
+    let approved_workspace = roots.iter().any(|root| {
         std::fs::canonicalize(root).is_ok_and(|base| canonical.starts_with(&base))
     });
+    #[cfg(unix)]
+    let approved = approved_workspace || is_approved_sandbox_file(&canonical);
+    #[cfg(not(unix))]
+    let approved = approved_workspace;
     ensure!(approved, "Path is outside open workspaces");
     let clean = crate::settings::strip_verbatim(canonical);
     let text = clean.to_string_lossy().into_owned();
@@ -59,10 +107,20 @@ pub fn call(
         }
         "pi:open-path" => {
             let path = validate_open_target(string(value)?, roots)?;
-            ensure!(
-                crate::child("xdg-open").arg(path).status()?.success(),
-                "Could not open path"
-            );
+            let mut opened = crate::child("xdg-open").arg(&path).status()?.success();
+            if !opened {
+                // Fall back to the containing directory when no MIME handler is registered (e.g. `.glb`).
+                let target = Path::new(&path);
+                if target.is_file() {
+                    if let Some(parent) = target.parent() {
+                        opened = crate::child("xdg-open")
+                            .arg(parent)
+                            .status()
+                            .is_ok_and(|s| s.success());
+                    }
+                }
+            }
+            ensure!(opened, "Could not open path");
         }
         _ => {
             let text = string(value)?.to_owned();
@@ -270,6 +328,51 @@ mod tests {
             std::os::unix::fs::symlink(&outside, &escape)?;
             assert!(validate_open_target(escape.to_str().unwrap(), &roots).is_err());
         }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sandbox_file_check_allows_deliverables_and_blocks_executables_and_escapes() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir()?;
+        let sandbox = dir.path().join("data");
+        let outside = dir.path().join("secret.glb");
+        fs::create_dir(&sandbox)?;
+        fs::write(&outside, "secret")?;
+
+        let sub = sandbox.join("models");
+        fs::create_dir(&sub)?;
+        assert!(is_approved_sandbox_file_in(&fs::canonicalize(&sub)?, &sandbox));
+
+        for name in ["model.glb", "scene.blend", "pack.zip", "preview.jpg"] {
+            let file = sandbox.join(name);
+            fs::write(&file, "data")?;
+            assert!(
+                is_approved_sandbox_file_in(&fs::canonicalize(&file)?, &sandbox),
+                "expected sandbox deliverable {name} to be allowed"
+            );
+        }
+
+        let exec_file = sandbox.join("tool.glb");
+        fs::write(&exec_file, "bin")?;
+        let mut perms = fs::metadata(&exec_file)?.permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&exec_file, perms)?;
+        assert!(!is_approved_sandbox_file_in(&fs::canonicalize(&exec_file)?, &sandbox));
+
+        for blocked in ["run.sh", "evil.desktop", "app.AppImage", "script.bat"] {
+            let file = sandbox.join(blocked);
+            fs::write(&file, "script")?;
+            assert!(
+                !is_approved_sandbox_file_in(&fs::canonicalize(&file)?, &sandbox),
+                "expected sandbox file {blocked} to be rejected"
+            );
+        }
+
+        let escape = sandbox.join("escape.glb");
+        std::os::unix::fs::symlink(&outside, &escape)?;
+        assert!(!is_approved_sandbox_file_in(&fs::canonicalize(&escape)?, &sandbox));
         Ok(())
     }
 }

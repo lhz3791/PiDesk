@@ -1,4 +1,4 @@
-import { isValidElement, memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -13,7 +13,8 @@ import { remarkHtmlAudio } from "../lib/markdown-html-audio";
 import { markdownUrlTransform } from "../lib/markdown-image";
 import { isAudioMarkdownTarget } from "../lib/markdown-audio";
 import { useHistoryContent } from "../lib/use-history-content";
-import { InsideMarkdownLinkContext, MarkdownImage } from "./MarkdownImage";
+import { MarkdownImage } from "./MarkdownImage";
+import { MarkdownLink } from "./MarkdownLink";
 import { MarkdownAudio } from "./MarkdownAudio";
 import { diffPatchFromDetails, previewToolOutput } from "../lib/tool-preview";
 import { useUiStore } from "../../../app/settings-store";
@@ -73,53 +74,10 @@ function LiveCodeBlock({ className, children }: { className?: string; children?:
 	);
 }
 
-/** Only http(s) and mailto links from model markdown may invoke the OS opener. */
-export function isExternalHref(href: string | undefined): href is string {
-	return typeof href === "string" && /^(?:https?:\/\/|mailto:)/i.test(href.trim());
-}
-
-/** Text label of a link whose target is an audio file. */
-function linkLabel(children: React.ReactNode): string | undefined {
-	if (typeof children === "string" || typeof children === "number") return String(children).trim() || undefined;
-	if (Array.isArray(children)) {
-		const parts = children.map((child) => linkLabel(child)).filter(Boolean);
-		return parts.length > 0 ? parts.join(" ") : undefined;
-	}
-	if (isValidElement<{ children?: React.ReactNode }>(children)) return linkLabel(children.props.children);
-	return undefined;
-}
+export { isExternalHref } from "../lib/markdown-link";
 
 const SHARED_MARKDOWN_ELEMENTS = {
-	a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
-		// Audio links (`[语音](clip.wav)`) become inline players instead of a
-		// navigation target the WebView cannot load from `tauri://localhost`.
-		if (isAudioMarkdownTarget(href)) {
-			const trimmedHref = href?.trim();
-			const isDataUrl = Boolean(trimmedHref && /^data:/i.test(trimmedHref));
-			const label = linkLabel(children);
-			// Autolinked bare URLs use the URL as their text; don't print it twice.
-			// Never leak inline `data:` URLs into titles.
-			return (
-				<MarkdownAudio
-					src={href}
-					label={label === trimmedHref ? undefined : label}
-					title={isDataUrl ? undefined : trimmedHref}
-				/>
-			);
-		}
-		const external = isExternalHref(href) ? href.trim() : undefined;
-		return (
-			<a
-				href={external}
-				onClick={(event) => {
-					event.preventDefault();
-					if (external) void window.pi.openPath(external);
-				}}
-			>
-				<InsideMarkdownLinkContext.Provider value={true}>{children}</InsideMarkdownLinkContext.Provider>
-			</a>
-		);
-	},
+	a: MarkdownLink,
 	// Remote URLs render directly (CSP allows http/https for images with no-referrer),
 	// and workspace-local paths load through the native `pi:files-preview` IPC.
 	img: ({

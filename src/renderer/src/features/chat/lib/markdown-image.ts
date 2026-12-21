@@ -12,6 +12,7 @@ import type { FilePreview } from "@shared/protocol/types";
 import { RenderCache } from "../../../shared/lib/render-cache";
 import { classifyLocalPath, PROTOCOL_RELATIVE_HOST, resolveWorkspacePath } from "./markdown-local";
 import { classifyMarkdownAudio, isAudioMarkdownTarget } from "./markdown-audio";
+import { classifyMarkdownLink } from "./markdown-link";
 
 export type MarkdownImageSource =
 	| { kind: "remote"; url: string }
@@ -40,11 +41,13 @@ export function classifyMarkdownImage(src: string | undefined): MarkdownImageSou
 /**
  * Custom `react-markdown` URL transform.
  *
- * Links keep the default sanitizer (blocking `javascript:`, `data:`, etc.) except
- * audio targets, which render as an in-app player instead of navigating.
- * Image `src` attributes additionally preserve `file://`, Windows drive paths,
- * inline `data:image/...;base64,...` URLs and audio URLs (so `![voice](clip.wav)`
- * can reach the audio player).
+ * `<a href>` preserves `http(s)`, `mailto:`, audio targets, and validated
+ * local paths (`file://`, `sandbox:`, relative/absolute paths) while blocking
+ * unsafe protocols (`javascript:`, `data:`, `blob:`, remote `file://host/...`,
+ * and UNC network paths).
+ * Image `src` attributes additionally preserve `file://`, `sandbox:`, Windows
+ * drive paths, inline `data:image/...;base64,...` URLs and audio URLs (so
+ * `![voice](clip.wav)` can reach the audio player).
  */
 export const markdownUrlTransform: UrlTransform = (url, key, node) => {
 	const trimmed = url.trim();
@@ -55,8 +58,9 @@ export const markdownUrlTransform: UrlTransform = (url, key, node) => {
 	if (key === "src" && node.tagName === "audio") {
 		return classifyMarkdownAudio(trimmed).kind === "invalid" ? "" : trimmed;
 	}
-	if (key === "href" && node.tagName === "a" && isAudioMarkdownTarget(trimmed)) {
-		return trimmed;
+	if (key === "href" && node.tagName === "a") {
+		if (isAudioMarkdownTarget(trimmed)) return trimmed;
+		return classifyMarkdownLink(trimmed).kind === "invalid" ? "" : trimmed;
 	}
 	return defaultUrlTransform(url);
 };

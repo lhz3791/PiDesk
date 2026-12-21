@@ -60,6 +60,13 @@ describe("markdown image classification and path resolution", () => {
 			kind: "local",
 			path: "D:\\Gamespace\\flash-delivery\\docs\\a.png",
 		});
+		expect(classifyMarkdownImage("sandbox:/mnt/data/Toki_07_Preview.jpg")).toEqual({
+			kind: "local",
+			path: "/mnt/data/Toki_07_Preview.jpg",
+		});
+		expect(classifyMarkdownImage("sandbox://evil.host/a.png")).toEqual({ kind: "invalid" });
+		expect(classifyMarkdownImage("//attacker/share/a.png")).toEqual({ kind: "invalid" });
+		expect(classifyMarkdownImage("\\\\attacker\\share\\a.png")).toEqual({ kind: "invalid" });
 		expect(classifyMarkdownImage("javascript:alert(1)")).toEqual({ kind: "invalid" });
 		expect(classifyMarkdownImage("data:text/html;base64,PHNjcmlwdD4=")).toEqual({ kind: "invalid" });
 		expect(classifyMarkdownImage("data:image/png;base64,   ")).toEqual({ kind: "invalid" });
@@ -73,6 +80,9 @@ describe("markdown image classification and path resolution", () => {
 		expect(resolveWorkspaceImagePath("docs/../assets/lobby.png", "/home/lhz/proj")).toBe("assets/lobby.png");
 		expect(resolveWorkspaceImagePath("/home/lhz/proj/docs/lobby.png", "/home/lhz/proj")).toBe("docs/lobby.png");
 		expect(resolveWorkspaceImagePath("/docs/lobby.png", "/home/lhz/proj")).toBe("docs/lobby.png");
+		expect(resolveWorkspaceImagePath("/mnt/data/Toki_07_Preview.jpg", "/home/lhz/proj")).toBe(
+			"/mnt/data/Toki_07_Preview.jpg",
+		);
 		expect(resolveWorkspaceImagePath("../outside.png", "/home/lhz/proj")).toBeNull();
 		expect(
 			resolveWorkspaceImagePath("D:\\Gamespace\\flash-delivery\\docs\\lobby.png", "d:\\gamespace\\flash-delivery"),

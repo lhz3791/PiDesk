@@ -29,9 +29,21 @@ describe("transcript disclosure defaults", () => {
 		expect(transcript).not.toContain("defaultOpen");
 	});
 
-	it("restricts markdown link clicks to external http(s) and mailto URLs", () => {
-		expect(markdown).toContain("isExternalHref");
-		expect(markdown).toContain("if (external) void window.pi.openPath(external)");
+	it("delegates markdown link clicks to MarkdownLink with safe external and local routing", () => {
+		const linkComponent = readFileSync(
+			fileURLToPath(new URL("../src/renderer/src/features/chat/components/MarkdownLink.tsx", import.meta.url)),
+			"utf8",
+		);
+		const linkHelper = readFileSync(
+			fileURLToPath(new URL("../src/renderer/src/features/chat/lib/markdown-link.ts", import.meta.url)),
+			"utf8",
+		);
+		expect(markdown).toContain("a: MarkdownLink");
+		expect(linkHelper).toContain("isExternalHref");
+		expect(linkHelper).toContain("/^(?:https?:\\/\\/|mailto:)/i");
+		expect(linkComponent).toContain('target.kind === "external"');
+		expect(linkComponent).toContain("window.pi.openPath(target.url)");
+		expect(linkComponent).toContain("resolveLocalLinkTarget");
 	});
 
 	it("keeps a bounded result preview under the newest chip only", () => {

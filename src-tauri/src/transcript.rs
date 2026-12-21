@@ -16,8 +16,30 @@ impl Agents {
         transcript(BufReader::new(file), &self.events.history)
     }
     pub fn live_messages(&self, agent: &Agent) -> Result<Value> {
-        let mut data = agent.ask(json!({"type":"get_messages"}))?;
-        Ok(self.events.history.rows(data["messages"].take()))
+        let path = agent.file();
+        // Large sessions exceed the single-line RPC frame budget; read the saved
+        // transcript directly instead of waiting on an overflowed `get_messages` reply.
+        if let Some(file) = path.as_deref() {
+            if let Ok(len) = self.sessions.open(file).and_then(|f| Ok(f.metadata()?.len())) {
+                if len >= crate::rpc::MAX_STDOUT_LINE as u64 {
+                    return self.stored_messages(file);
+                }
+            }
+        }
+        match agent.ask(json!({"type":"get_messages"})) {
+            Ok(mut data) => Ok(self.events.history.rows(data["messages"].take())),
+            Err(err) => {
+                if err
+                    .to_string()
+                    .contains(crate::rpc::RPC_FRAME_OVERFLOW_ERROR)
+                {
+                    if let Some(file) = path.as_deref() {
+                        return self.stored_messages(file);
+                    }
+                }
+                Err(err)
+            }
+        }
     }
 }
 

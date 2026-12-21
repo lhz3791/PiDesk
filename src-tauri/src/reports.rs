@@ -112,9 +112,12 @@ impl Rpc {
             .or_else(|error| {
                 // A display-only fallback must never affect fork/revert operations.
                 if let (Some(path), Some(_)) = (path, stamp) {
-                    if error.downcast_ref::<std::sync::mpsc::RecvTimeoutError>()
-                        == Some(&std::sync::mpsc::RecvTimeoutError::Timeout)
-                    {
+                    let timed_out = error.downcast_ref::<std::sync::mpsc::RecvTimeoutError>()
+                        == Some(&std::sync::mpsc::RecvTimeoutError::Timeout);
+                    let overflowed = error
+                        .to_string()
+                        .contains(crate::rpc::RPC_FRAME_OVERFLOW_ERROR);
+                    if timed_out || overflowed {
                         return disk_reports(sessions, path);
                     }
                 }
