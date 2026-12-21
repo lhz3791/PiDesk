@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
+	dispatchEscape,
 	IDLE_BACKDROP,
 	reduceBackdrop,
 	type BackdropGesture,
@@ -55,5 +56,32 @@ describe("modal backdrop", () => {
 		expect(scrims.map((file) => relative(root, file).replaceAll("\\", "/"))).toEqual([
 			"src/renderer/src/shared/ui/DialogBackdrop.tsx",
 		]);
+	});
+});
+
+describe("Escape overlay stack", () => {
+	it("closes only the topmost overlay on Escape", () => {
+		const calls: string[] = [];
+		let prevented = false;
+		const stack = [
+			{ close: () => calls.push("pane"), skipWhileTyping: false },
+			{ close: () => calls.push("lightbox"), skipWhileTyping: false },
+		];
+		expect(dispatchEscape(stack, { key: "Enter" })).toBe(false);
+		expect(calls).toEqual([]);
+		expect(dispatchEscape(stack, { key: "Escape", preventDefault: () => (prevented = true) })).toBe(true);
+		expect(prevented).toBe(true);
+		expect(calls).toEqual(["lightbox"]);
+	});
+
+	it("respects skipWhileTyping on the topmost layer without falling through", () => {
+		const calls: string[] = [];
+		const stack = [
+			{ close: () => calls.push("dialog"), skipWhileTyping: false },
+			{ close: () => calls.push("pane"), skipWhileTyping: true },
+		];
+		const inputTarget = { isContentEditable: false, tagName: "INPUT" } as unknown as EventTarget;
+		expect(dispatchEscape(stack, { key: "Escape", target: inputTarget })).toBe(false);
+		expect(calls).toEqual([]);
 	});
 });

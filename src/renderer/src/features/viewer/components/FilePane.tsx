@@ -10,7 +10,7 @@ import { detectLineEnding, toLineFeeds, withLineEnding, type LineEnding } from "
 import { lastPathSegment } from "../../../shared/lib/path";
 import { useEscapeToClose } from "../../../shared/lib/use-dismiss";
 import { usePiStore } from "../../../app/store";
-import { CheckIcon, CrossIcon, OpenExternalIcon, PencilIcon, UndoIcon } from "../../../shared/ui";
+import { AudioPlayer, CheckIcon, CrossIcon, OpenExternalIcon, PencilIcon, UndoIcon } from "../../../shared/ui";
 
 /** One text preview. Highlighting runs once per content, not per render. */
 const TextView = memo(function TextView({ content, language }: { content: string; language?: string }) {
@@ -42,6 +42,8 @@ export function FilePreviewBody({ preview }: { preview: FilePreview }) {
 			);
 		case "image":
 			return <img className="viewer-image" src={preview.dataUrl} alt={t("viewer.imageAlt")} />;
+		case "audio":
+			return <AudioPlayer className="viewer-audio" src={preview.dataUrl} ariaLabel={t("viewer.audioAlt")} />;
 		case "binary":
 			return <div className="viewer-message">{t("viewer.binary")}</div>;
 		case "too-large":

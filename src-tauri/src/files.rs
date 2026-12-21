@@ -15,6 +15,7 @@ use std::{
 
 const TEXT: u64 = 512 * 1024;
 const IMAGE: u64 = 10 * 1024 * 1024;
+const AUDIO: u64 = 25 * 1024 * 1024;
 
 pub fn inside(root: &Path, name: &str) -> Result<PathBuf> {
     let path = root.join(name);
@@ -191,7 +192,28 @@ fn preview(root: &Path, path: &Path) -> Result<Value> {
         "avif" | "bmp" | "gif" | "png" | "webp" => ext.as_str(),
         _ => "",
     };
+    let audio_mime = match ext.as_str() {
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "flac" => "audio/flac",
+        "weba" => "audio/webm",
+        _ => "",
+    };
     let mut buf = Vec::new();
+    if !audio_mime.is_empty() {
+        if size <= AUDIO {
+            file.take(AUDIO + 1).read_to_end(&mut buf)?;
+        }
+        if size > AUDIO || buf.len() as u64 > AUDIO {
+            return Ok(json!({"kind":"too-large","size":size,"path":path}));
+        }
+        return Ok(
+            json!({"kind":"audio","size":size,"path":path,"dataUrl":format!("data:{};base64,{}",audio_mime,STANDARD.encode(buf))}),
+        );
+    }
     if !mime.is_empty() {
         if size <= IMAGE {
             file.take(IMAGE + 1).read_to_end(&mut buf)?;
@@ -273,6 +295,10 @@ mod tests {
             preview(root, &root.join("a.png"))?["dataUrl"],
             "data:image/png;base64,AQID"
         );
+        fs::write(root.join("a.wav"), b"RIFF")?;
+        let wav = preview(root, &root.join("a.wav"))?;
+        assert_eq!(wav["kind"], "audio");
+        assert_eq!(wav["dataUrl"], "data:audio/wav;base64,UklGRg==");
         Ok(())
     }
 }

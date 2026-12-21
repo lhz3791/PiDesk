@@ -16,7 +16,8 @@ export function HistoryImages({ images, displayKey }: { images?: ImageContent[];
 		const element = row.current;
 		if (!element || typeof IntersectionObserver === "undefined") return;
 		const observer = new IntersectionObserver(
-			([entry]) => {
+			(entries) => {
+				const entry = entries.at(-1);
 				if (!entry) return;
 				if (entry.isIntersecting) setFolded(null);
 				else if (

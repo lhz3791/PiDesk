@@ -256,3 +256,20 @@ export function RefreshIcon({ size = 16 }: IconSize) {
 		</Icon>
 	);
 }
+
+export function PlayIcon({ size = 14 }: IconSize) {
+	return (
+		<Icon size={size}>
+			<path d="M8 5.2v13.6L19 12 8 5.2Z" fill="currentColor" stroke="none" />
+		</Icon>
+	);
+}
+
+export function PauseIcon({ size = 14 }: IconSize) {
+	return (
+		<Icon size={size}>
+			<rect x="6.5" y="5" width="3.5" height="14" rx="1.2" fill="currentColor" stroke="none" />
+			<rect x="14" y="5" width="3.5" height="14" rx="1.2" fill="currentColor" stroke="none" />
+		</Icon>
+	);
+}

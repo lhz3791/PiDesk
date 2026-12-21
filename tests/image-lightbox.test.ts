@@ -135,6 +135,7 @@ describe("zoomable images", () => {
 		const overlay = rule(".image-lightbox");
 		expect(overlay).toMatch(/position:\s*fixed/);
 		expect(overlay).toContain("inset: 0");
+		expect(overlay).toContain("display: flex");
 		expect(Number(/z-index:\s*(\d+)/.exec(overlay)?.[1])).toBeGreaterThan(
 			Number(/z-index:\s*(\d+)/.exec(rule(".dialog-backdrop"))?.[1]),
 		);
@@ -149,11 +150,15 @@ describe("zoomable images", () => {
 		// The Escape listener is the shared one, so a new overlay cannot forget the
 		// dismissal its own copy would have to repeat.
 		expect(source).toContain("useEscapeToClose(onClose)");
+		expect(source).toContain("event.stopPropagation()");
 	});
 
 	it("scales the enlarged picture down to the viewport without cropping", () => {
 		const image = rule(".image-lightbox img");
+		expect(image).toMatch(/min-width:\s*0/);
+		expect(image).toMatch(/min-height:\s*0/);
 		expect(image).toMatch(/max-width:\s*100%/);
 		expect(image).toMatch(/max-height:\s*100%/);
+		expect(image).toMatch(/object-fit:\s*contain/);
 	});
 });

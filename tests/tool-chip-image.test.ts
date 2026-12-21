@@ -24,6 +24,7 @@ describe("ToolChip images", () => {
 				latest: true,
 			}),
 		);
+		expect(html).toContain('class="zoomable-image tool-image"');
 		expect(html).toContain('src="data:image/png;base64,iVBORw0KGgo="');
 	});
 

@@ -64,11 +64,41 @@ export function useBackdropDismiss(dismiss: () => void): {
 	};
 }
 
+interface EscapeEntry {
+	close: () => void;
+	skipWhileTyping: boolean;
+}
+
+const escapeStack: EscapeEntry[] = [];
+
+/** Invokes only the topmost Escape listener so overlays close one layer at a time. */
+export function dispatchEscape(
+	stack: readonly EscapeEntry[],
+	event: { key: string; target?: EventTarget | null; preventDefault?: () => void },
+): boolean {
+	if (event.key !== "Escape") return false;
+	const top = stack.at(-1);
+	if (!top) return false;
+	if (top.skipWhileTyping) {
+		const target = event.target as HTMLElement | null | undefined;
+		if (target && (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+			return false;
+		}
+	}
+	event.preventDefault?.();
+	top.close();
+	return true;
+}
+
+function handleEscapeKeyDown(event: KeyboardEvent): void {
+	dispatchEscape(escapeStack, event);
+}
+
 /**
- * Runs `close` when Escape is pressed.
+ * Runs `close` when Escape is pressed on the topmost active layer.
  *
- * Modals and viewer panes all need this; the guard lives here so each place that
- * closes on Escape does not grow its own copy of the listener and its cleanup.
+ * Modals, the image lightbox, and viewer panes share one LIFO stack so pressing
+ * Escape closes only the top overlay instead of tearing down underlying panes.
  * `enabled: false` keeps a request in flight from being torn down mid-answer, and
  * `skipWhileTyping` keeps Escape inside a text field as text editing rather than
  * a dismissal.
@@ -77,19 +107,22 @@ export function useEscapeToClose(
 	close: () => void,
 	{ enabled = true, skipWhileTyping = false }: { enabled?: boolean; skipWhileTyping?: boolean } = {},
 ): void {
+	const entryRef = useRef<EscapeEntry>({ close, skipWhileTyping });
+	useEffect(() => {
+		entryRef.current.close = close;
+		entryRef.current.skipWhileTyping = skipWhileTyping;
+	});
 	useEffect(() => {
 		if (!enabled) return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== "Escape") return;
-			if (skipWhileTyping) {
-				const target = event.target as HTMLElement | null;
-				if (target && (target.isContentEditable || target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-			}
-			close();
+		const entry = entryRef.current;
+		if (escapeStack.length === 0) window.addEventListener("keydown", handleEscapeKeyDown);
+		escapeStack.push(entry);
+		return () => {
+			const index = escapeStack.indexOf(entry);
+			if (index !== -1) escapeStack.splice(index, 1);
+			if (escapeStack.length === 0) window.removeEventListener("keydown", handleEscapeKeyDown);
 		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [close, enabled, skipWhileTyping]);
+	}, [enabled]);
 }
 
 /**

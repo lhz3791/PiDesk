@@ -90,6 +90,8 @@ export interface TranscriptItem {
 	durationMs?: number;
 }
 
+const IMAGE_MIME_TYPE = /^image\/[a-z0-9.+-]+$/i;
+
 export function imagesOfContent(content: unknown): ImageContent[] {
 	if (!Array.isArray(content)) return [];
 	return content
@@ -100,7 +102,7 @@ export function imagesOfContent(content: unknown): ImageContent[] {
 					typeof image.data === "string" &&
 					image.data.length > 0 &&
 					typeof image.mimeType === "string" &&
-					image.mimeType
+					IMAGE_MIME_TYPE.test(image.mimeType)
 				) {
 					return { type: "image" as const, data: image.data, mimeType: image.mimeType };
 				}

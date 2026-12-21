@@ -1452,3 +1452,39 @@ describe("soft surface transitions", () => {
 		expect(ghost).toContain("font-size: var(--font-body)");
 	});
 });
+
+describe("audio players", () => {
+	it("draws a cross-platform two-column media card that collapses to a pill when untitled", () => {
+		// The native WebKitGTK controls showed a spinner and clashed with the app
+		// chrome, and styled range inputs differ across WebView engines, so the
+		// <audio> element is hidden and the scrubber is plain CSS elements.
+		const player = rule(".audio-player");
+		expect(player).toContain("display: inline-flex");
+		expect(player).toContain("max-width: 100%");
+		expect(player).toContain("border-radius: 999px");
+		expect(rule('.audio-player[data-titled="true"]')).toContain("border-radius: 12px");
+		expect(rule(".audio-player audio")).toContain("display: none");
+		expect(rule(".audio-player-toggle")).toContain("flex: none");
+		expect(rule(".audio-player-toggle")).toContain("border-radius: 50%");
+		expect(rule(".audio-player-body")).toContain("flex-direction: column");
+		expect(rule(".audio-player-meta")).toContain("justify-content: space-between");
+		expect(rule(".audio-player-label")).toContain("text-overflow: ellipsis");
+		expect(rule(".audio-player-controls")).toContain("display: flex");
+		expect(rule(".audio-player-scrubber")).toContain("min-width: 72px");
+		expect(rule(".audio-player-rail")).toContain("border-radius: 999px");
+		expect(rule(".audio-player-fill")).toContain("background: var(--accent)");
+		expect(rule(".audio-player-thumb")).toContain("pointer-events: none");
+		expect(rule(".audio-player-track")).toContain("opacity: 0");
+		expect(rule(".audio-player-track")).toContain("appearance: none");
+		expect(rule(".audio-player-time")).toContain("font-variant-numeric: tabular-nums");
+		expect(rule(".audio-player-time")).toContain("font-size: var(--font-caption)");
+	});
+
+	it("centers a wider audio player card in the file viewer", () => {
+		const audio = rule(".viewer-audio");
+		expect(audio).toContain("display: flex");
+		expect(audio).toContain("width: min(500px, calc(100% - 32px))");
+		expect(audio).toContain("margin: 32px auto");
+		expect(audio).toContain("border-radius: 14px");
+	});
+});

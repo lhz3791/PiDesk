@@ -8,6 +8,8 @@
  */
 import type { Plugin } from "unified";
 
+import { parseHtmlAttributes } from "./markdown-html-attrs";
+
 interface MdastNode {
 	type: string;
 	value?: string;
@@ -18,20 +20,11 @@ interface MdastNode {
 	children?: MdastNode[];
 }
 
-const IMG_TAG = /<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)\/?>/gi;
-const ATTR_PAIR = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+const IMG_TAG = /^<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)\/?>/i;
+const IMG_TAG_ALL = /<img\b((?:"[^"]*"|'[^']*'|[^>"'])*)\/?>/gi;
+const WRAP_TAG = /^<(p|div)\b(?:"[^"]*"|'[^']*'|[^>"'])*>([\s\S]*?)<\/\1>/i;
+const GAP = /^(?:\s|<br\s*\/?>)*/i;
 const SAFE_DIMENSION = /^\d+(?:\.\d+)?(?:px|%)?$/i;
-
-function decodeBasicEntities(value: string): string {
-	return value
-		.replaceAll("&quot;", '"')
-		.replaceAll("&#34;", '"')
-		.replaceAll("&#39;", "'")
-		.replaceAll("&apos;", "'")
-		.replaceAll("&lt;", "<")
-		.replaceAll("&gt;", ">")
-		.replaceAll("&amp;", "&");
-}
 
 function parseDimension(raw: string | undefined): string | undefined {
 	const trimmed = raw?.trim();
@@ -40,14 +33,7 @@ function parseDimension(raw: string | undefined): string | undefined {
 }
 
 function imageNodeFromAttrs(attrSource: string): MdastNode | null {
-	const attrs: Record<string, string> = {};
-	for (const match of attrSource.matchAll(ATTR_PAIR)) {
-		const name = match[1]?.toLowerCase();
-		const rawValue = match[2] ?? match[3] ?? match[4];
-		if (name && rawValue !== undefined && !(name in attrs)) {
-			attrs[name] = decodeBasicEntities(rawValue);
-		}
-	}
+	const attrs = parseHtmlAttributes(attrSource.replace(/\/\s*$/, ""));
 	const src = attrs.src?.trim();
 	if (!src) return null;
 
@@ -61,7 +47,7 @@ function imageNodeFromAttrs(attrSource: string): MdastNode | null {
 		type: "image",
 		url: src,
 		alt: attrs.alt ?? "",
-		title: attrs.title ?? null,
+		title: attrs.title || null,
 	};
 	if (Object.keys(hProperties).length > 0) {
 		node.data = { hProperties };
@@ -69,19 +55,11 @@ function imageNodeFromAttrs(attrSource: string): MdastNode | null {
 	return node;
 }
 
-/**
- * Extracts `image` nodes only when the entire HTML fragment consists solely of
- * `<img>` tags (optionally wrapped in `<p>`/`<div>` with `<br>`/whitespace).
- */
-function parseImagesOnlyHtml(raw: string): MdastNode[] | null {
-	let body = raw.trim();
-	const wrapped = /^<(?:p|div)\b[^>]*>([\s\S]*)<\/(?:p|div)>$/i.exec(body);
-	if (wrapped) body = wrapped[1]!.trim();
-	if (!body) return null;
-
+/** Extracts bare `<img>` tags separated only by whitespace or `<br>`. */
+function parseBareImages(body: string): MdastNode[] | null {
 	const images: MdastNode[] = [];
 	let cursor = 0;
-	for (const match of body.matchAll(IMG_TAG)) {
+	for (const match of body.matchAll(IMG_TAG_ALL)) {
 		const gap = body.slice(cursor, match.index);
 		if (!/^(?:\s|<br\s*\/?>)*$/i.test(gap)) return null;
 		const node = imageNodeFromAttrs(match[1] ?? "");
@@ -92,6 +70,44 @@ function parseImagesOnlyHtml(raw: string): MdastNode[] | null {
 	const tail = body.slice(cursor);
 	if (!images.length || !/^(?:\s|<br\s*\/?>)*$/i.test(tail)) return null;
 	return images;
+}
+
+/**
+ * Extracts `image` nodes only when the entire HTML fragment consists solely of
+ * `<img>` tags (optionally grouped in one or more `<p>`/`<div>` blocks with
+ * `<br>`/whitespace between them).
+ */
+function parseImagesOnlyHtml(raw: string): MdastNode[] | null {
+	const body = raw.trim();
+	if (!body) return null;
+
+	const images: MdastNode[] = [];
+	let cursor = 0;
+	while (cursor < body.length) {
+		const gap = GAP.exec(body.slice(cursor));
+		cursor += gap ? gap[0].length : 0;
+		if (cursor >= body.length) break;
+
+		const slice = body.slice(cursor);
+		const wrapped = WRAP_TAG.exec(slice);
+		if (wrapped) {
+			const inner = parseBareImages(wrapped[2] ?? "");
+			if (!inner) return null;
+			images.push(...inner);
+			cursor += wrapped[0].length;
+			continue;
+		}
+		const img = IMG_TAG.exec(slice);
+		if (img) {
+			const node = imageNodeFromAttrs(img[1] ?? "");
+			if (!node) return null;
+			images.push(node);
+			cursor += img[0].length;
+			continue;
+		}
+		return null;
+	}
+	return images.length > 0 ? images : null;
 }
 
 const PHRASING_PARENTS = new Set(["paragraph", "heading", "emphasis", "strong", "delete", "link", "tableCell"]);

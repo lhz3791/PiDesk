@@ -994,6 +994,7 @@ export type FilePreview =
 			truncated: boolean;
 	  }
 	| { kind: "image"; path: string; dataUrl: string; size: number }
+	| { kind: "audio"; path: string; dataUrl: string; size: number }
 	| { kind: "binary"; path: string; size: number }
 	| { kind: "too-large"; path: string; size: number };
 

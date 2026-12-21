@@ -63,6 +63,7 @@ describe("markdown image classification and path resolution", () => {
 		expect(classifyMarkdownImage("javascript:alert(1)")).toEqual({ kind: "invalid" });
 		expect(classifyMarkdownImage("data:text/html;base64,PHNjcmlwdD4=")).toEqual({ kind: "invalid" });
 		expect(classifyMarkdownImage("data:image/png;base64,   ")).toEqual({ kind: "invalid" });
+		expect(classifyMarkdownImage("data:image/svg+xml,   ")).toEqual({ kind: "invalid" });
 		expect(classifyMarkdownImage("file://evil.host/share/a.png")).toEqual({ kind: "invalid" });
 		expect(classifyMarkdownImage("")).toEqual({ kind: "invalid" });
 	});
@@ -90,13 +91,21 @@ describe("markdown image classification and path resolution", () => {
 			loadMarkdownImage("/home/lhz/proj", "docs/lobby.png", fetcher),
 			loadMarkdownImage("/home/lhz/proj", "docs/lobby.png", fetcher),
 		]);
-		expect(first).toBe(SAMPLE_PNG);
-		expect(second).toBe(SAMPLE_PNG);
+		expect(first).toEqual({ status: "ready", dataUrl: SAMPLE_PNG });
+		expect(second).toEqual({ status: "ready", dataUrl: SAMPLE_PNG });
 		expect(calls).toBe(1);
 		expect(getCachedMarkdownImage("/home/lhz/proj", "docs/lobby.png")).toBe(SAMPLE_PNG);
 
+		const large = await loadMarkdownImage("/home/lhz/proj", "docs/huge.png", async () => ({
+			kind: "too-large",
+			path: "docs/huge.png",
+			size: 12 * 1024 * 1024,
+		}));
+		expect(large).toEqual({ status: "too-large", size: 12 * 1024 * 1024 });
+		expect(getCachedMarkdownImage("/home/lhz/proj", "docs/huge.png")).toBeUndefined();
+
 		const missFetcher = vi.fn(async () => ({ kind: "binary" as const, path: "docs/missing.png", size: 0 }));
-		expect(await loadMarkdownImage("/home/lhz/proj", "docs/missing.png", missFetcher)).toBeNull();
+		expect(await loadMarkdownImage("/home/lhz/proj", "docs/missing.png", missFetcher)).toEqual({ status: "failed" });
 		expect(getCachedMarkdownImage("/home/lhz/proj", "docs/missing.png")).toBeUndefined();
 	});
 });
@@ -115,9 +124,21 @@ describe("markdown image rendering and CSP", () => {
 		);
 		expect(html).toContain('src="https://example.com/lobby.png"');
 		expect(html).toContain('alt="接单大厅"');
+		expect(html).toContain('class="zoomable-image markdown-image"');
 		expect(html).toContain('referrerPolicy="no-referrer"');
 		expect(html).toContain(`src="${SAMPLE_PNG}"`);
 		expect(html).not.toContain("javascript:alert");
+	});
+
+	it("keeps linked badge images as plain img tags instead of nesting a zoom button inside a link", () => {
+		const html = renderToStaticMarkup(
+			createElement(Markdown, {
+				text: "[![badge](https://example.com/b.png)](https://example.com)",
+			}),
+		);
+		expect(html).toContain('<a href="https://example.com">');
+		expect(html).toContain('src="https://example.com/b.png"');
+		expect(html).not.toContain("zoomable-image");
 	});
 
 	it("renders cached workspace images via TranscriptCwdContext and avoids broken relative img tags", async () => {
@@ -157,6 +178,7 @@ describe("markdown image rendering and CSP", () => {
 						'<img src="build/icons/128x128.png" alt="PiDesk 128px 图标" width="128" onerror="alert(1)" />',
 						'行内 <img src="https://example.com/badge.png" alt="a > b" height="24"> 图标',
 						'<p align="center"><img src="data:image/png;base64,iVBORw0KGgo=" alt="center" width="64px" /></p>',
+						'<p><img src="https://example.com/one.png" alt="one" /></p>\n<p><img src="https://example.com/two.png" alt="two" /></p>',
 						'<p><img src="https://example.com/a.png" /><script>alert(1)</script></p>',
 						"<script>alert(2)</script>",
 					].join("\n\n"),
@@ -169,6 +191,9 @@ describe("markdown image rendering and CSP", () => {
 		expect(html).toContain('src="https://example.com/badge.png"');
 		expect(html).toContain('alt="a &gt; b"');
 		expect(html).toContain('height="24"');
+		expect(html).toContain("max-height:min(24px, 70vh)");
+		expect(html).toContain('src="https://example.com/one.png"');
+		expect(html).toContain('src="https://example.com/two.png"');
 		expect(html).toContain('alt="center"');
 		expect(html).toContain('width="64"');
 		expect(html).not.toContain("onerror");
@@ -182,12 +207,14 @@ describe("markdown image rendering and CSP", () => {
 		expect(indexHtml).toMatch(/img-src 'self' data: blob: https: http:;/);
 	});
 
-	it("ignores malformed image blocks without data or mimeType", () => {
+	it("ignores malformed image blocks without data or a valid image mimeType", () => {
 		expect(
 			imagesOfContent([
 				{ type: "image", data: "", mimeType: "image/png" },
 				{ type: "image", mimeType: "image/png" },
 				{ type: "image", data: "abc" },
+				{ type: "image", data: "abc", mimeType: "text/html" },
+				{ type: "image", data: "abc", mimeType: "application/octet-stream" },
 				{ type: "image", data: "abc", mimeType: "image/png" },
 			]),
 		).toEqual([{ type: "image", data: "abc", mimeType: "image/png" }]);

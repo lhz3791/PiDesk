@@ -1,17 +1,20 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { isValidElement, memo, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { useT } from "../../../i18n";
-import { DisclosureIcon } from "../../../shared/ui";
+import { DisclosureIcon, ZoomableImage } from "../../../shared/ui";
 import { countDiffChanges } from "../../../shared/lib/diff";
 import { highlightCode } from "../../../shared/lib/highlight";
 import { splitStreamedSegments } from "../lib/stream-markdown";
 import { cacheSettledMarkdown } from "../lib/markdown-cache";
 import { remarkHtmlImages } from "../lib/markdown-html-images";
+import { remarkHtmlAudio } from "../lib/markdown-html-audio";
 import { markdownUrlTransform } from "../lib/markdown-image";
+import { isAudioMarkdownTarget } from "../lib/markdown-audio";
 import { useHistoryContent } from "../lib/use-history-content";
-import { MarkdownImage } from "./MarkdownImage";
+import { InsideMarkdownLinkContext, MarkdownImage } from "./MarkdownImage";
+import { MarkdownAudio } from "./MarkdownAudio";
 import { diffPatchFromDetails, previewToolOutput } from "../lib/tool-preview";
 import { useUiStore } from "../../../app/settings-store";
 import { DiffView } from "../../viewer";
@@ -21,8 +24,8 @@ interface MarkdownProps {
 	text: string;
 }
 
-const LIVE_PLUGINS = [remarkGfm, remarkHtmlImages];
-const REMARK_PLUGINS = [remarkGfm, remarkHtmlImages, cacheSettledMarkdown];
+const LIVE_PLUGINS = [remarkGfm, remarkHtmlAudio, remarkHtmlImages];
+const REMARK_PLUGINS = [remarkGfm, remarkHtmlAudio, remarkHtmlImages, cacheSettledMarkdown];
 
 /**
  * Renders a code block with the languages registered in lib/highlight.ts.
@@ -75,8 +78,35 @@ export function isExternalHref(href: string | undefined): href is string {
 	return typeof href === "string" && /^(?:https?:\/\/|mailto:)/i.test(href.trim());
 }
 
+/** Text label of a link whose target is an audio file. */
+function linkLabel(children: React.ReactNode): string | undefined {
+	if (typeof children === "string" || typeof children === "number") return String(children).trim() || undefined;
+	if (Array.isArray(children)) {
+		const parts = children.map((child) => linkLabel(child)).filter(Boolean);
+		return parts.length > 0 ? parts.join(" ") : undefined;
+	}
+	if (isValidElement<{ children?: React.ReactNode }>(children)) return linkLabel(children.props.children);
+	return undefined;
+}
+
 const SHARED_MARKDOWN_ELEMENTS = {
 	a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
+		// Audio links (`[语音](clip.wav)`) become inline players instead of a
+		// navigation target the WebView cannot load from `tauri://localhost`.
+		if (isAudioMarkdownTarget(href)) {
+			const trimmedHref = href?.trim();
+			const isDataUrl = Boolean(trimmedHref && /^data:/i.test(trimmedHref));
+			const label = linkLabel(children);
+			// Autolinked bare URLs use the URL as their text; don't print it twice.
+			// Never leak inline `data:` URLs into titles.
+			return (
+				<MarkdownAudio
+					src={href}
+					label={label === trimmedHref ? undefined : label}
+					title={isDataUrl ? undefined : trimmedHref}
+				/>
+			);
+		}
 		const external = isExternalHref(href) ? href.trim() : undefined;
 		return (
 			<a
@@ -86,13 +116,31 @@ const SHARED_MARKDOWN_ELEMENTS = {
 					if (external) void window.pi.openPath(external);
 				}}
 			>
-				{children}
+				<InsideMarkdownLinkContext.Provider value={true}>{children}</InsideMarkdownLinkContext.Provider>
 			</a>
 		);
 	},
 	// Remote URLs render directly (CSP allows http/https for images with no-referrer),
 	// and workspace-local paths load through the native `pi:files-preview` IPC.
-	img: MarkdownImage,
+	img: ({
+		src,
+		alt,
+		title,
+		width,
+		height,
+	}: {
+		src?: string;
+		alt?: string;
+		title?: string;
+		width?: string | number;
+		height?: string | number;
+	}) =>
+		isAudioMarkdownTarget(src) ? (
+			<MarkdownAudio src={src} label={alt} title={title} />
+		) : (
+			<MarkdownImage src={src} alt={alt} title={title} width={width} height={height} />
+		),
+	audio: ({ src, title }: { src?: string; title?: string }) => <MarkdownAudio src={src} label={title} title={title} />,
 };
 
 const MARKDOWN_COMPONENTS = { ...SHARED_MARKDOWN_ELEMENTS, code: CodeBlock };
@@ -238,8 +286,7 @@ export const ToolChip = memo(function ToolChip({
 	const images = deferred?.images ?? inlineImages;
 	// A tool result is often just an image (`read`). It stands in for the preview:
 	// shown for the active call and while the chip is open, folded in the history
-	// like every other result. Clicking one switches thumbnail and full size.
-	const [zoomed, setZoomed] = useState<number | null>(null);
+	// like every other result. Clicking one opens the full-screen lightbox.
 	const headline = useMemo(() => headlineArgument(args), [args]);
 	const summary = useMemo(() => {
 		if (!headline) return "";
@@ -314,21 +361,12 @@ export const ToolChip = memo(function ToolChip({
 			{images && images.length > 0 && (open || latest) ? (
 				<div className="tool-images">
 					{images.map((image, index) => (
-						<button
+						<ZoomableImage
 							key={index}
-							type="button"
 							className="tool-image"
-							data-zoom={zoomed === index}
-							title={t(zoomed === index ? "tool.imageShrink" : "tool.imageEnlarge")}
-							onClick={() => setZoomed(zoomed === index ? null : index)}
-						>
-							<img
-								src={`data:${image.mimeType};base64,${image.data}`}
-								alt={t("tool.imageAlt")}
-								loading="lazy"
-								decoding="async"
-							/>
-						</button>
+							src={`data:${image.mimeType};base64,${image.data}`}
+							alt={t("tool.imageAlt")}
+						/>
 					))}
 				</div>
 			) : null}
