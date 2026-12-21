@@ -15,6 +15,7 @@ import {
 	flattenGitTree,
 	orderedGitChanges,
 } from "../src/renderer/src/features/workspace/lib/git-tree";
+import { nextTreeWindow, TREE_BUFFER } from "../src/renderer/src/features/workspace/lib/tree-window";
 
 const change = (path: string, over: Partial<GitChange> = {}): GitChange => ({
 	path,
@@ -22,6 +23,49 @@ const change = (path: string, over: Partial<GitChange> = {}): GitChange => ({
 	unstaged: true,
 	status: "modified",
 	...over,
+});
+
+describe("nextTreeWindow", () => {
+	const stride = 30;
+	const viewport = 300;
+	const settled = (start: number) => ({
+		start,
+		count: Math.ceil(viewport / stride) + TREE_BUFFER * 2,
+		stride,
+	});
+
+	it("restores the first rows when scrolling back to the top", () => {
+		// A tree that scrolled down a little, nudged up a few rows, then returned
+		// to the top used to keep its old start because the old-start tolerance
+		// swallowed the final difference, leaving the leading rows unmounted
+		// under an empty padding block.
+		const scrolled = nextTreeWindow(settled(0), 100, stride, viewport, 22 * stride);
+		const nudged = nextTreeWindow(scrolled, 100, stride, viewport, 16 * stride);
+		const back = nextTreeWindow(nudged, 100, stride, viewport, 0);
+		expect(back.start).toBe(0);
+	});
+
+	it("always recenters a stale window at the top edge", () => {
+		const stale = { start: 4, count: 34, stride };
+		expect(nextTreeWindow(stale, 100, stride, viewport, 0).start).toBe(0);
+	});
+
+	it("recenters once the visible rows escape the mounted window", () => {
+		const initial = settled(0);
+		const beyond = (initial.count + 1) * stride;
+		const next = nextTreeWindow(initial, 500, stride, viewport, beyond);
+		expect(next.start).toBeGreaterThan(0);
+	});
+
+	it("keeps the window while the visible slice remains covered", () => {
+		const initial = settled(0);
+		expect(nextTreeWindow(initial, 500, stride, viewport, stride)).toBe(initial);
+	});
+
+	it("clamps the start near the end of a long tree", () => {
+		const next = nextTreeWindow(settled(0), 100, stride, viewport, 100 * stride);
+		expect(next.start).toBe(100 - next.count);
+	});
 });
 
 describe("buildGitTree", () => {

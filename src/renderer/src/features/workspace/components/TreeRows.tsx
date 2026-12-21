@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
-// Overscan keeps the next keyboard target mounted and lets short scrolls reuse
-// the same DOM. Long trees otherwise make even changing "inert" expensive.
-const BUFFER = 12;
+import { nextTreeWindow, type TreeWindow } from "../lib/tree-window";
+
 const INITIAL_COUNT = 48;
 
 interface TreeRowsProps<T> {
@@ -17,7 +16,7 @@ export function TreeRows<T>({ rows, children }: TreeRowsProps<T>) {
 
 function WindowedRows<T>({ rows, children }: TreeRowsProps<T>) {
 	const list = useRef<HTMLDivElement>(null);
-	const [range, setRange] = useState({ start: 0, count: INITIAL_COUNT, stride: 0 });
+	const [range, setRange] = useState<TreeWindow>({ start: 0, count: INITIAL_COUNT, stride: 0 });
 
 	useLayoutEffect(() => {
 		const node = list.current;
@@ -29,13 +28,7 @@ function WindowedRows<T>({ rows, children }: TreeRowsProps<T>) {
 		let stride = 0;
 		const update = () => {
 			if (!stride) return;
-			const top = Math.floor(viewport.scrollTop / stride);
-			const count = Math.ceil(viewport.clientHeight / stride) + BUFFER * 2;
-			const start = Math.max(0, Math.min(top - BUFFER, rows.length - count));
-			setRange((prev) => {
-				if (prev.count === count && prev.stride === stride && Math.abs(prev.start - start) < BUFFER / 2) return prev;
-				return { start, count, stride };
-			});
+			setRange((prev) => nextTreeWindow(prev, rows.length, stride, viewport.clientHeight, viewport.scrollTop));
 		};
 		const measure = () => {
 			const first = node.children[0];
