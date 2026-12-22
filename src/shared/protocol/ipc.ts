@@ -5,6 +5,7 @@
  * bridge and the backend handlers are both checked against one definition
  * instead of relying on `as Promise<…>` casts.
  */
+import type { HarnessConfigOption, HarnessId, HarnessInfo } from "../domain/harness";
 import type { CompactOutcome } from "../domain/compaction";
 import type { SessionTreeEntry } from "../domain/session-tree";
 import type { UiSettings } from "../domain/settings";
@@ -50,6 +51,7 @@ import type {
 	SystemNotification,
 	ThinkingLevel,
 	TranscriptMessage,
+	TranscriptPage,
 	WorkspaceBrowse,
 	WorkspaceResolution,
 	QuickCommitResult,
@@ -79,37 +81,43 @@ export interface PiInvokeMap {
 	"pi:app-update-install": { args: []; result: AppUpdateInstallResult };
 	"pi:app-update-restart": { args: []; result: void };
 
-	"pi:mcp-list": { args: []; result: McpConfig };
-	"pi:mcp-save": { args: [input: McpServerInput]; result: McpConfig };
-	"pi:mcp-delete": { args: [name: string]; result: McpConfig };
-	"pi:mcp-set-enabled": { args: [name: string, enabled: boolean]; result: McpConfig };
+	"pi:mcp-list": { args: [harnessId?: HarnessId]; result: McpConfig };
+	"pi:mcp-save": { args: [input: McpServerInput, harnessId?: HarnessId]; result: McpConfig };
+	"pi:mcp-delete": { args: [name: string, harnessId?: HarnessId]; result: McpConfig };
+	"pi:mcp-set-enabled": { args: [name: string, enabled: boolean, harnessId?: HarnessId]; result: McpConfig };
 
-	"pi:model-providers-list": { args: []; result: ModelProviderConfig };
-	"pi:model-builtin-providers": { args: []; result: BuiltinProviderSummary[] };
-	"pi:model-provider-save": { args: [input: ModelProviderInput]; result: ModelProviderConfig };
-	"pi:model-provider-delete": { args: [id: string]; result: ModelProviderConfig };
-	"pi:model-provider-default": { args: [model: DefaultModel | null]; result: ModelProviderConfig };
-	"pi:model-provider-catalog": { args: [input: ProviderCatalogInput]; result: ProviderCatalog };
+	"pi:model-providers-list": { args: [harnessId?: HarnessId]; result: ModelProviderConfig };
+	"pi:model-builtin-providers": { args: [harnessId?: HarnessId]; result: BuiltinProviderSummary[] };
+	"pi:model-provider-save": { args: [input: ModelProviderInput, harnessId?: HarnessId]; result: ModelProviderConfig };
+	"pi:model-provider-delete": { args: [id: string, harnessId?: HarnessId]; result: ModelProviderConfig };
+	"pi:model-provider-default": {
+		args: [model: DefaultModel | null, harnessId?: HarnessId];
+		result: ModelProviderConfig;
+	};
+	"pi:model-provider-catalog": { args: [input: ProviderCatalogInput, harnessId?: HarnessId]; result: ProviderCatalog };
 
 	"pi:get-ui-settings": { args: []; result: UiSettings };
 	"pi:set-ui-settings": { args: [patch: Partial<UiSettings>]; result: UiSettings };
 
 	"pi:prompt": { args: [payload: SendPromptPayload]; result: PromptAccepted };
-	"pi:steer": { args: [message: string, images?: ImageContent[]]; result: "queued" | "handled" };
+	"pi:steer": { args: [message: string, images?: ImageContent[]]; result: "queued" | "handled" | "steered" };
 	"pi:follow-up": { args: [message: string, images?: ImageContent[]]; result: "queued" | "handled" };
 	"pi:clear-queue": { args: []; result: { steering: string[]; followUp: string[] } };
 	"pi:abort": { args: []; result: void };
 
 	"pi:get-state": { args: [sessionPath?: string]; result: SessionState };
-	"pi:get-messages": { args: []; result: TranscriptMessage[] };
+	"pi:get-messages": { args: [sessionKey: string]; result: TranscriptMessage[] };
+	"pi:get-messages-page": { args: [sessionKey: string, before: number, limit?: number]; result: TranscriptPage };
 	"pi:get-models": { args: []; result: ModelSummary[] };
 	"pi:set-model": { args: [provider: string, modelId: string]; result: void };
 	"pi:cycle-model": { args: []; result: { provider: string; id: string } | null };
 	"pi:get-thinking-levels": { args: []; result: ThinkingLevel[] };
 	"pi:set-thinking-level": { args: [level: ThinkingLevel]; result: void };
 	"pi:cycle-thinking-level": { args: []; result: ThinkingLevel | null };
+	"pi:list-harnesses": { args: []; result: HarnessInfo[] };
+	"pi:set-config-option": { args: [optionId: string, value: string]; result: HarnessConfigOption[] };
 
-	"pi:new-session": { args: [cwd?: string]; result: PiStatusPayload };
+	"pi:new-session": { args: [cwd?: string, harnessId?: HarnessId]; result: PiStatusPayload };
 	"pi:switch-session": { args: [path: string, cwd?: string]; result: PiStatusPayload };
 	"pi:open-background": { args: [path: string, cwd?: string, hasTranscript?: boolean]; result: PiStatusPayload };
 	"pi:retain-sessions": { args: [keys: string[]]; result: void };

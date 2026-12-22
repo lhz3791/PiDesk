@@ -50,6 +50,13 @@ describe("transcript disclosure defaults", () => {
 		expect(html).not.toContain("line 0\n");
 	});
 
+	it("keeps the full command available when the tool title itself is truncated", () => {
+		const name = "blender -b --factory-startup --python " + "long-file-name".repeat(20) + ".py";
+		const html = renderToStaticMarkup(createElement(ToolChip, { name, args: {}, status: "error", output: "" }));
+		expect(html).toContain(`class="tool-name" title="${name}"`);
+		expect(html).toContain('class="tool-status" data-status="error"');
+	});
+
 	it("keeps older tool chips collapsed without a result preview", () => {
 		const html = renderToStaticMarkup(
 			createElement(ToolChip, {

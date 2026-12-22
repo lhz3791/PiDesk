@@ -5,17 +5,81 @@ use crate::{
     history::History,
     sessions::scan,
 };
-use anyhow::Result;
+use anyhow::{ensure, Result};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
+pub const INITIAL_TRANSCRIPT_TAIL: usize = 80;
+pub const TRANSCRIPT_PAGE_SIZE: usize = 80;
+const MAX_TOOL_ALIGN_STEPS: usize = 40;
+
+/// Slices `[start..end]` ending at `before` (or `rows.len()`), backing up past
+/// any leading `toolResult` rows so a page never splits a tool result from its
+/// preceding assistant `toolCall`. Returns `(page, offset, total)`.
+pub fn slice_page(messages: Value, before: Option<usize>, limit: usize) -> (Value, usize, usize) {
+    let Value::Array(mut rows) = messages else {
+        return (messages, 0, 0);
+    };
+    let total = rows.len();
+    let end = before.map_or(total, |b| b.min(total));
+    let mut start = end.saturating_sub(limit);
+    let mut steps = 0;
+    while start > 0 && steps < MAX_TOOL_ALIGN_STEPS && rows[start]["role"] == "toolResult" {
+        start -= 1;
+        steps += 1;
+    }
+    let page = rows.drain(start..end).collect();
+    (Value::Array(page), start, total)
+}
+
+#[cfg(test)]
+pub fn slice_tail(messages: Value, limit: usize) -> (Value, usize, usize) {
+    slice_page(messages, None, limit)
+}
+
+pub fn attach_transcript_tail(reply: &mut Value, messages: Value) {
+    let (tail, offset, total) = slice_page(messages, None, INITIAL_TRANSCRIPT_TAIL);
+    reply["transcript"] = tail;
+    if offset > 0 {
+        reply["transcriptOffset"] = json!(offset);
+        reply["transcriptTotal"] = json!(total);
+    }
+}
+
 impl Agents {
+    pub fn messages_page(&self, agent: &Agent, before: usize, limit: usize) -> Result<Value> {
+        let messages = if agent.has_backend() {
+            self.live_messages(agent)?
+        } else {
+            let path = agent.file();
+            ensure!(
+                agent.harness == crate::harness::HarnessId::Pi,
+                "agent is not running"
+            );
+            match path {
+                Some(file) => self.stored_messages(&file)?,
+                None => Value::Array(Vec::new()),
+            }
+        };
+        let (page, offset, total) = slice_page(messages, Some(before), limit);
+        Ok(json!({
+            "messages": page,
+            "offset": offset,
+            "total": total,
+            "hasMore": offset > 0,
+        }))
+    }
+
     pub fn stored_messages(&self, path: &str) -> Result<Value> {
         let file = self.sessions.open(path)?;
         transcript(BufReader::new(file), &self.events.history)
     }
     pub fn live_messages(&self, agent: &Agent) -> Result<Value> {
+        if agent.harness != crate::harness::HarnessId::Pi {
+            let mut data = agent.backend()?.get_messages()?;
+            return Ok(self.events.history.rows(data["messages"].take()));
+        }
         let path = agent.file();
         // Large sessions exceed the single-line RPC frame budget; read the saved
         // transcript directly instead of waiting on an overflowed `get_messages` reply.
@@ -166,5 +230,32 @@ not-json
         }
         assert!(serde_json::to_vec(&disk)?.len() < input.len() / 40);
         Ok(())
+    }
+
+    #[test]
+    fn slice_page_aligns_tool_results_and_pages_to_start() {
+        let short = json!([{"role":"user"},{"role":"assistant"}]);
+        let (page, offset, total) = slice_tail(short.clone(), 80);
+        assert_eq!((page, offset, total), (short, 0, 2));
+
+        let rows = json!([
+            {"role":"user","i":0},
+            {"role":"assistant","i":1},
+            {"role":"toolResult","i":2},
+            {"role":"toolResult","i":3},
+            {"role":"assistant","i":4},
+            {"role":"user","i":5}
+        ]);
+        // Limit 4 starts at index 2 (toolResult); should back up to index 1 (assistant).
+        let (tail, off, tot) = slice_tail(rows.clone(), 4);
+        assert_eq!(tot, 6);
+        assert_eq!(off, 1);
+        assert_eq!(tail.as_array().unwrap().len(), 5);
+        assert_eq!(tail[0]["i"], 1);
+
+        let (prev, off2, tot2) = slice_page(rows, Some(off), 4);
+        assert_eq!(tot2, 6);
+        assert_eq!(off2, 0);
+        assert_eq!(prev, json!([{"role":"user","i":0}]));
     }
 }

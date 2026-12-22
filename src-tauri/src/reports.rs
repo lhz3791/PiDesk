@@ -126,10 +126,43 @@ impl Rpc {
     }
 }
 
+pub(crate) fn reports_from_messages(messages: &[Value]) -> Reports {
+    let mut reports = Reports::default();
+    let mut prev_id: Option<String> = None;
+    for (idx, msg) in messages.iter().enumerate() {
+        let id = msg["entryId"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("msg-{idx}"));
+        let mut entry = json!({
+            "id": id,
+            "type": "message",
+            "message": msg,
+        });
+        if let Some(parent) = &prev_id {
+            entry["parentId"] = Value::String(parent.clone());
+        }
+        if let Ok(parsed) = serde_json::from_value(entry) {
+            reports.push(parsed);
+            prev_id = Some(id);
+        }
+    }
+    reports
+}
+
 impl Agents {
     pub(crate) fn history(&self, channel: &str, file: Option<&str>) -> Result<Value> {
         let agent = self.find(file);
         if let Some(a) = agent.as_ref().filter(|a| a.ready.load(SeqCst)) {
+            if a.harness != crate::harness::HarnessId::Pi {
+                let live = a.backend()?.get_messages()?;
+                let messages = live["messages"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                return Ok(reports_from_messages(messages).panel(channel, a.file().as_deref()));
+            }
             let key = a.key();
             let rpc = a.client()?;
             let state = a.state()?;
@@ -146,6 +179,13 @@ impl Agents {
         let path = file
             .map(str::to_owned)
             .or_else(|| agent.and_then(|a| a.file()));
+        if let Some(raw) = path.as_deref() {
+            if crate::harness::SessionRef::parse(raw)
+                .is_ok_and(|parsed| parsed.harness != crate::harness::HarnessId::Pi)
+            {
+                return Ok(Reports::default().panel(channel, Some(raw)));
+            }
+        }
         let data = match &path {
             Some(path) => disk_reports(&self.sessions, path)?,
             None => Arc::default(),

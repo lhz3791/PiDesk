@@ -159,7 +159,7 @@ export function parseModelsDocument(path: string, source: string, exists = true)
  * folded out first because a `//` inside one is still a comment, not a marker
  * the line scanner should stop at.
  */
-function stripJsonComments(source: string): string {
+export function stripJsonComments(source: string): string {
 	const noBlocks = source.replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\//g, (match) =>
 		match.startsWith('"') ? match : "",
 	);

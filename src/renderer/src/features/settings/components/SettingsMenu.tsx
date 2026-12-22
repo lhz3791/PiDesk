@@ -4,9 +4,17 @@ import { useT } from "../../../i18n";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
 import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
-import { ChevronRightIcon, GearIcon } from "../../../shared/ui";
+import { ChevronDownIcon, ChevronRightIcon, GearIcon, HarnessLogo } from "../../../shared/ui";
 import { AppVersionButton, useAppUpdate } from "./AppVersionButton";
 import { ContrastIcon, GlobeIcon, McpIcon, MoonIcon, ProviderIcon, SunIcon } from "./icons";
+
+/** Extracts the version token from CLI output (e.g. `"opencode v2.6.6"` -> `"v2.6.6"`). */
+export function formatHarnessVersion(version?: string): string | undefined {
+	const trimmed = version?.trim();
+	if (!trimmed) return undefined;
+	const tokens = trimmed.split(/\s+/);
+	return tokens.find((token) => /\d/.test(token)) ?? tokens[tokens.length - 1];
+}
 
 const McpDialog = lazy(() => import("./McpDialog").then((m) => ({ default: m.McpDialog })));
 const ProviderDialog = lazy(() => import("./ProviderDialog").then((m) => ({ default: m.ProviderDialog })));
@@ -21,14 +29,30 @@ export function SettingsMenu() {
 	const theme = useUiStore((state) => state.theme);
 	const setLocale = useUiStore((state) => state.setLocale);
 	const setTheme = useUiStore((state) => state.setTheme);
+	const defaultHarness = useUiStore((state) => state.defaultHarness);
+	const setDefaultHarness = useUiStore((state) => state.setDefaultHarness);
 	const appVersion = usePiStore((state) => state.bootstrap?.appVersion);
+	const harnesses = usePiStore((state) => state.harnesses);
+	const activeHarness = usePiStore((state) => state.activeHarness);
+	const session = usePiStore((state) => state.session);
+	const hasItems = usePiStore((state) => state.items.length > 0);
+	const newSession = usePiStore((state) => state.newSession);
+	const pushNotice = usePiStore((state) => state.pushNotice);
 	const update = useAppUpdate();
 	const [open, setOpen] = useState(false);
+	const [harnessOpen, setHarnessOpen] = useState(false);
 	const [mcpOpen, setMcpOpen] = useState(false);
 	const [providersOpen, setProvidersOpen] = useState(false);
 	const ref = useRef<HTMLDivElement | null>(null);
-	const close = useCallback(() => setOpen(false), []);
+	const harnessMenuRef = useRef<HTMLDivElement | null>(null);
+	const close = useCallback(() => {
+		setOpen(false);
+		setHarnessOpen(false);
+	}, []);
+	const closeHarness = useCallback(() => setHarnessOpen(false), []);
 	useDismissPopover(open, ref, close);
+	useDismissPopover(harnessOpen, harnessMenuRef, closeHarness);
+	const selectedHarness = harnesses.find((item) => item.id === defaultHarness) ?? harnesses[0];
 
 	useEffect(() => {
 		const openProviders = () => {
@@ -63,6 +87,74 @@ export function SettingsMenu() {
 						))}
 					</div>
 					<div className="settings-appearance">
+						{harnesses.length > 1 ? (
+							<div className="settings-pref">
+								<span className="settings-link-icon">
+									<ProviderIcon />
+								</span>
+								<span className="settings-pref-name">{t("harness.default")}</span>
+								<div className="settings-harness-control" ref={harnessMenuRef}>
+									<button
+										type="button"
+										className="settings-harness-trigger"
+										aria-haspopup="listbox"
+										aria-expanded={harnessOpen}
+										data-open={harnessOpen}
+										onClick={() => setHarnessOpen((value) => !value)}
+									>
+										<HarnessLogo harness={selectedHarness?.id ?? defaultHarness} size={13} />
+										<span>{selectedHarness?.name ?? defaultHarness}</span>
+										<ChevronDownIcon size={11} />
+									</button>
+									{harnessOpen ? (
+										<div className="settings-harness-popover" role="listbox" aria-label={t("harness.default")}>
+											{harnesses.map((item) => (
+												<button
+													key={item.id}
+													type="button"
+													role="option"
+													aria-selected={item.id === defaultHarness}
+													className="settings-harness-item"
+													disabled={!item.available}
+													data-active={item.id === defaultHarness}
+													title={
+														item.available
+															? item.version
+															: item.missingReason === "desktop-binary-only"
+																? t("harness.desktopOnly")
+																: t("harness.unavailable")
+													}
+													onClick={() => {
+														setHarnessOpen(false);
+														void setDefaultHarness(item.id);
+														if (session?.isStreaming || session?.isCompacting) {
+															pushNotice("info", t("harness.switchNextSession", { name: item.name }));
+														} else if (activeHarness !== item.id) {
+															void newSession({
+																force: !session || (session.messageCount === 0 && !hasItems),
+																harnessId: item.id,
+															});
+														}
+													}}
+												>
+													<span className="settings-harness-label">
+														<HarnessLogo harness={item.id} size={13} />
+														<span>{item.name}</span>
+													</span>
+													<span className="settings-harness-meta">
+														{item.available
+															? (formatHarnessVersion(item.version) ?? t("harness.available"))
+															: item.missingReason === "desktop-binary-only"
+																? t("harness.desktopOnlyShort")
+																: t("harness.missingShort")}
+													</span>
+												</button>
+											))}
+										</div>
+									) : null}
+								</div>
+							</div>
+						) : null}
 						<div className="settings-pref">
 							<span className="settings-link-icon">
 								<GlobeIcon />
@@ -129,12 +221,12 @@ export function SettingsMenu() {
 			</button>
 			{mcpOpen ? (
 				<Suspense fallback={null}>
-					<McpDialog onClose={() => setMcpOpen(false)} />
+					<McpDialog key={activeHarness} onClose={() => setMcpOpen(false)} />
 				</Suspense>
 			) : null}
 			{providersOpen ? (
 				<Suspense fallback={null}>
-					<ProviderDialog onClose={() => setProvidersOpen(false)} />
+					<ProviderDialog key={activeHarness} onClose={() => setProvidersOpen(false)} />
 				</Suspense>
 			) : null}
 		</div>

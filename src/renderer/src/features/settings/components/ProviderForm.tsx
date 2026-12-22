@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import type { HarnessId } from "@shared/domain/harness";
 import { errorMessage } from "@shared/domain/errors";
 import type { ModelApi, ModelProviderInput, ModelProviderSummary } from "@shared/protocol/types";
 
@@ -38,10 +39,12 @@ const API_LABELS: Record<ModelApi, MessageKey> = {
  */
 export function ProviderForm({
 	provider,
+	harness,
 	onCancel,
 	onSaved,
 }: {
 	provider?: ModelProviderSummary;
+	harness: HarnessId;
 	onCancel: () => void;
 	onSaved: (config: Awaited<ReturnType<typeof window.pi.saveModelProvider>>) => void;
 }) {
@@ -94,14 +97,17 @@ export function ProviderForm({
 		setError(null);
 		setFetchNote(null);
 		try {
-			const catalog = await window.pi.fetchProviderModels({
-				...(provider ? { providerId: provider.id } : {}),
-				baseUrl: baseUrl.trim(),
-				api,
-				authHeader,
-				...(catalogUrl.trim() ? { catalogUrl: catalogUrl.trim() } : {}),
-				...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-			});
+			const catalog = await window.pi.fetchProviderModels(
+				{
+					...(provider ? { providerId: provider.id } : {}),
+					baseUrl: baseUrl.trim(),
+					api,
+					authHeader,
+					...(catalogUrl.trim() ? { catalogUrl: catalogUrl.trim() } : {}),
+					...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+				},
+				harness,
+			);
 			setModels((rows) => mergeFetchedModels(rows, catalog.models));
 			const summary = t("provider.fetchedModels", { count: catalog.models.length });
 			setFetchNote(
@@ -142,7 +148,7 @@ export function ProviderForm({
 		setBusy(true);
 		setError(null);
 		try {
-			onSaved(await window.pi.saveModelProvider(input));
+			onSaved(await window.pi.saveModelProvider(input, harness));
 		} catch (cause) {
 			setError(errorMessage(cause));
 		} finally {

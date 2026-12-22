@@ -30,6 +30,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	const session = usePiStore((state) => state.session);
 	const models = usePiStore((state) => state.models);
 	const thinkingLevels = usePiStore((state) => state.thinkingLevels);
+	const hasProviderScope = usePiStore((state) => state.activeHarness === "pi");
 	const setModel = usePiStore((state) => state.setModel);
 	const setThinkingLevel = usePiStore((state) => state.setThinkingLevel);
 	const pushNotice = usePiStore((state) => state.pushNotice);
@@ -54,6 +55,10 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	// second copy in the store. A failed read simply leaves the full list.
 	useEffect(() => {
 		if (!open || kind !== "model") return;
+		if (!hasProviderScope) {
+			setScopePatterns(undefined);
+			return;
+		}
 		let cancelled = false;
 		window.pi.listModelProviders().then(
 			(config) => {
@@ -66,7 +71,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 		return () => {
 			cancelled = true;
 		};
-	}, [open, kind]);
+	}, [open, kind, hasProviderScope]);
 
 	const scopedKeys = useMemo(
 		() => (kind === "model" ? scopedModelKeys(scopePatterns, models) : null),

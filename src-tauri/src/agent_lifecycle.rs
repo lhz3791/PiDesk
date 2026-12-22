@@ -8,24 +8,31 @@ use crate::{
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::Path,
     sync::{atomic::Ordering::SeqCst, Arc},
     thread,
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+mod tests;
+
+const WARM_HARNESS_GRACE: Duration = Duration::from_secs(120);
+
 impl Agents {
-    /// Reuses an idle live `pi` process in the same workspace via `switch_session`
-    /// or `new_session` RPC, avoiding a cold Node + MCP server restart.
+    /// Reuses an idle live backend (`pi`, `codex app-server`, or ACP) in the
+    /// same workspace outside `self.switch`, avoiding a cold subprocess restart.
     /// Assigns a fresh `sessionKey` so the renderer treats the target as a new
-    /// transcript view instead of restoring the previous session's snapshot.
-    pub(crate) fn try_reuse_idle(
+    /// transcript view instead of restoring the previous session's live buffer.
+    pub(crate) fn try_reuse_idle_unlocked(
         &self,
         prev: &Arc<Agent>,
         cwd: &str,
         file: Option<&str>,
         next_id: impl FnOnce() -> String,
-    ) -> Option<Value> {
+        seq: Option<u64>,
+    ) -> Option<Result<Value>> {
         if prev.cwd != cwd
             || !prev.ready.load(SeqCst)
             || prev.busy()
@@ -34,46 +41,101 @@ impl Agents {
         {
             return None;
         }
-        let cmd = match file {
-            Some(path) => json!({"type": "switch_session", "sessionPath": path}),
-            None => json!({"type": "new_session"}),
-        };
-        let answer = prev.ask(cmd).ok()?;
-        if answer["cancelled"] == true {
-            return None;
-        }
         let old_key = prev.key();
         let old_path = prev.file();
-        *prev.path.lock().unwrap() = file.map(str::to_owned);
-        *prev.run.lock().unwrap() = Run::default();
-        let Ok(state) = prev.state() else {
-            return None;
+        let (state, transcript) = if prev.harness == crate::harness::HarnessId::Pi {
+            let cmd = match file {
+                Some(path) => json!({"type": "switch_session", "sessionPath": path}),
+                None => json!({"type": "new_session"}),
+            };
+            let answer = prev.ask(cmd).ok()?;
+            if answer["cancelled"] == true {
+                return None;
+            }
+            *prev.path.lock().unwrap() = file.map(str::to_owned);
+            *prev.run.lock().unwrap() = Run::default();
+            let (state_res, msgs_res) = thread::scope(|scope| {
+                let msgs_handle = file.is_some().then(|| scope.spawn(|| self.live_messages(prev)));
+                let state_res = prev.state();
+                let msgs_res = msgs_handle.and_then(|h| h.join().ok()).and_then(Result::ok);
+                (state_res, msgs_res)
+            });
+            let Ok(state) = state_res else {
+                return None;
+            };
+            (state, msgs_res)
+        } else {
+            let backend = prev.backend().ok()?;
+            let native_id = match file {
+                Some(raw) => Some(crate::harness::SessionRef::parse(raw).ok()?.native_id),
+                None => None,
+            };
+            let switched = match backend.switch_session(native_id.as_deref()) {
+                Ok(Some(info)) => info,
+                Ok(None) => return None,
+                Err(_) => {
+                    if backend.ended() {
+                        let _switch = self.switch.lock().unwrap();
+                        self.remove(prev);
+                    }
+                    return None;
+                }
+            };
+            *prev.path.lock().unwrap() = Some(switched.session_ref);
+            *prev.capabilities.lock().unwrap() = switched.capabilities;
+            *prev.run.lock().unwrap() = Run::default();
+            let Ok(state) = prev.state() else {
+                return None;
+            };
+            let msgs = file.is_some().then(|| self.live_messages(prev).ok()).flatten();
+            (state, msgs)
         };
+
         let new_key = next_id();
+        let is_stale = seq.is_some_and(|n| self.open_seq.load(SeqCst) != n);
         {
+            let _switch = self.switch.lock().unwrap();
             let mut book = self.book.lock().unwrap();
             book.list.remove(&old_key);
             prev.set_key(new_key.clone());
             book.list.insert(new_key.clone(), prev.clone());
-            book.active = new_key;
+            if !is_stale && !self.draining.load(SeqCst) {
+                book.active = new_key;
+            }
         }
         prev.touch();
-        // Tell the renderer the old session key is retired so its snapshot is freed.
+        // Tell the renderer the old session key is retired; its path-keyed cache
+        // preserves rendered messages without keeping the old live buffer.
         let mut stopped = json!({"status":"stopped","connection":{"kind":"local"},"cwd":prev.cwd,"runtime":prev.runtime});
         Agent::tag_with(&mut stopped, &old_key, old_path.as_deref());
         self.events.emit("pi:status", stopped);
 
-        let mut reply = prev.status("ready");
-        reply["state"] = state;
-        if file.is_some() {
-            if let Ok(messages) = self.live_messages(prev) {
-                reply["transcript"] = messages;
-            }
+        if is_stale {
+            return Some(Err(anyhow::anyhow!("Session switch superseded")));
         }
-        Some(reply)
+
+        let mut reply = prev.status("ready");
+        if let Some(cfg) = state.get("configOptions") {
+            reply["configOptions"] = cfg.clone();
+        }
+        reply["state"] = state;
+        if let Some(messages) = transcript {
+            crate::transcript::attach_transcript_tail(&mut reply, messages);
+        }
+        Some(Ok(reply))
     }
 
     pub fn restart_agent(self: &Arc<Self>, key: &str) -> Result<Value> {
+        self.restart_agent_with(key, |harness, cwd, file| {
+            self.prepare_acp_agent(key.to_owned(), harness, cwd, file)
+        })
+    }
+
+    pub(crate) fn restart_agent_with(
+        self: &Arc<Self>,
+        key: &str,
+        prepare_acp: impl FnOnce(crate::harness::HarnessId, &str, Option<&str>) -> Result<Arc<Agent>>,
+    ) -> Result<Value> {
         let _guard = self.switch.lock().unwrap();
         ensure!(!self.draining.load(SeqCst), "pi is stopping");
         let old = self.active().context("pi is not running")?;
@@ -84,28 +146,35 @@ impl Agents {
             ensure!(idle(&state), "Session is busy");
             Some(state)
         } else {
-            ensure!(old.client().is_err(), "Session is loading");
+            ensure!(!old.has_backend(), "Session is loading");
             None
         };
-        // pi reserves a filename before saving the first message. Only a blank
-        // session can safely start without an existing file.
         let mut file = old.file();
-        if let Some(path) = &file {
-            self.sessions.check(path, Some(&old.cwd))?;
-            if !Path::new(path).try_exists()? {
-                ensure!(state.is_some(), "Session file is missing");
+        let next = if old.harness == crate::harness::HarnessId::Pi {
+            // pi reserves a filename before saving the first message. Only a blank
+            // session can safely start without an existing file.
+            if let Some(path) = &file {
+                self.sessions.check(path, Some(&old.cwd))?;
+                if !Path::new(path).try_exists()? {
+                    ensure!(state.is_some(), "Session file is missing");
+                    file = None;
+                }
+            }
+            if let Some(state) = state {
+                ensure!(
+                    file.is_some() || state["messageCount"] == 0,
+                    "Session is not saved"
+                );
+            }
+            // Resolve the CLI and project trust again before retiring the old child.
+            // The key stays with this session, including its draft and split pane.
+            self.prepare_agent(key.to_owned(), &old.cwd, file.as_deref(), true, None)?
+        } else {
+            if state.as_ref().is_some_and(|s| s["messageCount"] == 0) {
                 file = None;
             }
-        }
-        if let Some(state) = state {
-            ensure!(
-                file.is_some() || state["messageCount"] == 0,
-                "Session is not saved"
-            );
-        }
-        // Resolve the CLI and project trust again before retiring the old child.
-        // The key stays with this session, including its draft and split pane.
-        let next = self.prepare_agent(key.to_owned(), &old.cwd, file.as_deref(), true, None)?;
+            prepare_acp(old.harness, &old.cwd, file.as_deref())?
+        };
         ensure!(old.confirmed_idle(), "Session is busy");
         old.stop();
         self.book
@@ -114,6 +183,13 @@ impl Agents {
             .list
             .insert(key.to_owned(), next.clone());
         Ok(self.boot(&next).unwrap_or_else(|error| {
+            if next.harness != crate::harness::HarnessId::Pi {
+                let mut book = self.book.lock().unwrap();
+                book.list.remove(key);
+                if book.active == key {
+                    book.active.clear();
+                }
+            }
             let mut status = next.status("error");
             status["message"] = json!(format!("{error:#}"));
             status
@@ -125,7 +201,7 @@ impl Agents {
         let Some(a) = self.active() else {
             return Ok(false);
         };
-        if a.client().is_ok() {
+        if a.has_backend() {
             return Ok(false);
         }
         let status = self.start(&a).unwrap_or_else(|e| {
@@ -145,18 +221,49 @@ impl Agents {
             };
             let active = self.active();
             let mut list = self.all();
-            list.sort_by_key(|a| *a.touched.lock().unwrap());
+            list.sort_by_cached_key(|a| *a.touched.lock().unwrap());
             let mut live = list.len();
-            for a in list {
-                if self.is_active(&a) || self.pinned(&a) || !a.ready.load(SeqCst) || a.busy() {
+            let pressured = live > 6;
+            // Last in touch order wins. Keep warm:
+            // - the most recent idle agent per other harness in the same workspace
+            // - one recent idle agent of the same harness in the same workspace
+            // - one recent idle agent from another workspace when under the cap
+            let mut warm_same_cwd: HashMap<_, _> = HashMap::new();
+            let mut warm_other_cwd: Option<usize> = None;
+            if !pressured {
+                for (i, a) in list.iter().enumerate() {
+                    if self.is_active(a)
+                        || self.pinned(a)
+                        || !a.ready.load(SeqCst)
+                        || a.busy()
+                        || a.switching.load(SeqCst)
+                    {
+                        continue;
+                    }
+                    if active.as_ref().is_some_and(|cur| cur.cwd == a.cwd) {
+                        warm_same_cwd.insert(a.harness, i);
+                    } else if active.as_ref().is_some_and(|cur| cur.cwd != a.cwd) {
+                        warm_other_cwd = Some(i);
+                    }
+                }
+            }
+            for (i, a) in list.into_iter().enumerate() {
+                if self.is_active(&a)
+                    || self.pinned(&a)
+                    || !a.ready.load(SeqCst)
+                    || a.busy()
+                    || a.switching.load(SeqCst)
+                {
                     continue;
                 }
-                let grace = if active.as_ref().is_some_and(|x| x.cwd != a.cwd) || live > 4 {
-                    2
+                let grace = if live > 6 {
+                    Duration::from_secs(2)
+                } else if warm_same_cwd.get(&a.harness) == Some(&i) || warm_other_cwd == Some(i) {
+                    WARM_HARNESS_GRACE
                 } else {
-                    15
+                    Duration::from_secs(30)
                 };
-                if a.touched.lock().unwrap().elapsed() < Duration::from_secs(grace) {
+                if a.touched.lock().unwrap().elapsed() < grace {
                     continue;
                 }
                 if a.confirmed_idle() && !self.pinned(&a) {
@@ -203,7 +310,7 @@ impl Agents {
             .unwrap()
             .dialogs
             .remove(string(&response["id"])?);
-        a.client()?.send(response)
+        a.backend()?.reply_dialog(response)
     }
 
     pub fn shutdown(&self) {
@@ -228,9 +335,10 @@ impl Agents {
             a.run.lock().unwrap().pause_retry();
             let dialogs = std::mem::take(&mut a.run.lock().unwrap().dialogs);
             for id in dialogs {
-                if let Ok(client) = a.client() {
-                    let _ = client
-                        .send(json!({"type":"extension_ui_response","id":id,"cancelled":true}));
+                if let Ok(backend) = a.backend() {
+                    let _ = backend.reply_dialog(
+                        json!({"type":"extension_ui_response","id":id,"cancelled":true}),
+                    );
                 }
             }
         }
@@ -240,7 +348,7 @@ impl Agents {
         while Instant::now() < deadline
             && agents
                 .iter()
-                .any(|a| a.busy() && a.client().is_ok_and(|r| !r.ended()))
+                .any(|a| a.busy() && a.backend().is_ok_and(|b| !b.ended()))
         {
             thread::sleep(Duration::from_millis(200));
         }

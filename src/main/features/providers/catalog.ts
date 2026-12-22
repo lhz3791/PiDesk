@@ -9,6 +9,7 @@
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 
+import type { HarnessId } from "@shared/domain/harness";
 import {
 	catalogErrorMessage,
 	catalogFallbacks,
@@ -24,6 +25,8 @@ import type { ProviderCatalog, ProviderCatalogInput, ProviderModelSummary } from
 import { storedApiKey } from "./auth";
 import { knownModels } from "./known-models";
 import { localProviderFiles, readAuth, readDocument } from "./files";
+import { readCodexProviderApiKey } from "./codex";
+import { readOpenCodeProviderApiKey } from "./opencode";
 
 const execAsync = promisify(exec);
 
@@ -34,6 +37,7 @@ const MAX_PAGES = 10;
 const MAX_CATALOG_BYTES = 8 * 1024 * 1024;
 /** pi's own marker for a key that is an instruction rather than a secret. */
 const CONFIG_VALUE = /^[$!]/;
+const OPENCODE_ENV_REF = /^\{env:([A-Za-z_][A-Za-z0-9_]*)\}$/;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -58,15 +62,20 @@ async function resolveConfigKey(value: string): Promise<string | undefined> {
 }
 
 /** The key for one request: the form's, then the stored one, then the configured one. */
-async function apiKeyFor(input: ProviderCatalogInput): Promise<string | undefined> {
+async function apiKeyFor(input: ProviderCatalogInput, harness: HarnessId): Promise<string | undefined> {
 	const typed = input.apiKey?.trim();
-	if (typed && !CONFIG_VALUE.test(typed)) return typed;
 	if (typed) {
+		const ocEnv = OPENCODE_ENV_REF.exec(typed);
+		if (ocEnv) return process.env[ocEnv[1]!]?.trim() || undefined;
+		if (!CONFIG_VALUE.test(typed)) return typed;
 		// Never run unsaved `!command` values supplied directly over IPC; only
 		// saved `models.json` entries (or `$ENV` references) are resolved here.
 		return typed.startsWith("!") ? undefined : resolveConfigKey(typed);
 	}
 	if (input.providerId) {
+		if (harness === "opencode") return readOpenCodeProviderApiKey(input.providerId);
+		if (harness === "codex") return readCodexProviderApiKey(input.providerId);
+		if (harness !== "pi") return undefined;
 		const files = localProviderFiles();
 		const stored = storedApiKey(await readAuth(files), input.providerId);
 		if (stored) return stored;
@@ -138,13 +147,16 @@ async function localGet(url: string, headers: Record<string, string>): Promise<C
 /**
  * Every chat model the endpoint serves, following pagination up to a sane limit.
  */
-export async function fetchProviderModels(input: ProviderCatalogInput): Promise<ProviderCatalog> {
+export async function fetchProviderModels(
+	input: ProviderCatalogInput,
+	harness: HarnessId = "pi",
+): Promise<ProviderCatalog> {
 	const baseUrl = input.baseUrl?.trim() ?? "";
 	if (!/^https?:\/\//i.test(baseUrl)) throw new Error("Enter an http:// or https:// base URL for a model provider");
 	const catalogUrl = input.catalogUrl?.trim();
 	if (catalogUrl && !/^https?:\/\//i.test(catalogUrl)) throw new Error("Enter an http:// or https:// models URL");
 	if (!MODEL_APIS.includes(input.api)) throw new Error("Choose one of the supported API protocols");
-	const key = await apiKeyFor(input);
+	const key = await apiKeyFor(input, harness);
 	const get = (request: CatalogRequest) => localGet(request.url, request.headers);
 
 	const models = new Map<string, ProviderModelSummary>();

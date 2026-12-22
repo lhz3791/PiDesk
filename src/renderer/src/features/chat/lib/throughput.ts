@@ -36,6 +36,7 @@
  *
  * These helpers are pure so the measurement rules can be tested without a browser.
  */
+import type { AssistantMessage, AssistantStreamEvent } from "@shared/protocol/types";
 import type { StreamingState } from "./transcript";
 
 /** pi's own estimator (packages/pi-ai/dist/utils/estimate.js). */
@@ -76,12 +77,40 @@ export function estimateTokens(chars: number, charsPerToken = DEFAULT_CHARS_PER_
  * all) and biased the calibrated ratio downwards whenever a message mixed prose and
  * a large call.
  */
-export function generatedChars(streaming: Pick<StreamingState, "text" | "thinking" | "toolCalls">): number {
-	let chars = streaming.text.length + streaming.thinking.length;
+export function generatedChars(
+	streaming: Pick<StreamingState, "text" | "thinking" | "toolCalls" | "streamedThinking">,
+): number {
+	// An end-only summary must not train the character estimator either.
+	let chars = streaming.text.length + (streaming.streamedThinking === false ? 0 : streaming.thinking.length);
 	for (const call of Object.values(streaming.toolCalls)) {
 		chars += call.name.length + call.argsChars;
 	}
 	return chars;
+}
+
+/** End events repeat a whole block, sometimes long after its final delta. */
+export function deltaChars(update: AssistantStreamEvent): number {
+	if ("delta" in update) return update.delta.length;
+	if (update.type === "toolcall_progress") return update.chars;
+	if (update.type === "toolcall_start") return update.toolName?.length ?? 0;
+	return 0;
+}
+
+/** pi includes reasoning in output even when it streamed only the answer.
+ * Keep the full count on the message and time just the observed output. */
+export function timedOutput(message: AssistantMessage, stream: StreamingState | null): number | undefined {
+	const output = message.usage?.output;
+	const reasoning = message.usage?.reasoning;
+	if (!output || !reasoning || reasoning <= 0 || reasoning > output) return output;
+	const visible = stream
+		? stream.streamedThinking
+		: message.content.some((block) => block.type === "thinking" && !block.redacted && block.thinking.trim());
+	return visible ? output : output - reasoning;
+}
+
+/** A single transcript item may span several independent model responses. */
+export function responseChars(streaming: StreamingState): number {
+	return generatedChars(streaming) - (streaming.responseStartChars ?? 0);
 }
 
 /**

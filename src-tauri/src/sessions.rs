@@ -235,7 +235,7 @@ pub fn scan(mut file: impl BufRead, mut visit: impl FnMut(&[u8])) -> Result<()> 
 
 fn summarize(path: &Path, meta: &fs::Metadata, file: fs::File) -> Result<Value> {
     let modified = meta.modified()?;
-    let mut row = json!({"path":path,"id":id(path),"cwd":"","modified":date(modified),"created":date(meta.created().unwrap_or(modified)),"firstMessage":""});
+    let mut row = json!({"path":path,"id":id(path),"harnessId":"pi","cwd":"","modified":date(modified),"created":date(meta.created().unwrap_or(modified)),"firstMessage":""});
     let (mut count, mut done, mut unfinished) = (0, false, false);
     scan(BufReader::new(file), |line| {
         let Ok(v) = serde_json::from_slice::<Entry>(line) else {

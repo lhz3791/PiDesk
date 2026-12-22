@@ -22,6 +22,8 @@ import { McpServerForm } from "./McpServerForm";
 export function McpDialog({ onClose }: { onClose: () => void }) {
 	const t = useT();
 	const problems = usePiStore((state) => state.mcpProblems);
+	const activeHarness = usePiStore((state) => state.activeHarness);
+	const isPi = activeHarness === "pi";
 	const [config, setConfig] = useState<McpConfig | null>(null);
 	const [editing, setEditing] = useState<McpServerSummary | "new" | null>(null);
 	const [pendingDelete, setPendingDelete] = useState<string | null>(null);
@@ -36,9 +38,12 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 
 	useEffect(() => {
 		let cancelled = false;
-		window.pi.listMcpServers().then(
+		window.pi.listMcpServers(activeHarness).then(
 			(next) => {
-				if (!cancelled) setConfig(next);
+				if (!cancelled) {
+					setError(null);
+					setConfig(next);
+				}
 			},
 			(cause: unknown) => {
 				if (!cancelled) setError(errorMessage(cause));
@@ -47,7 +52,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [activeHarness]);
 
 	// Escape backs out of the form first, then out of the dialog; nothing closes
 	// while a save is in flight.
@@ -58,7 +63,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 		setBusy(true);
 		setError(null);
 		try {
-			setConfig(await window.pi.setMcpServerEnabled(server.name, !server.enabled));
+			setConfig(await window.pi.setMcpServerEnabled(server.name, !server.enabled, activeHarness));
 		} catch (cause) {
 			setError(errorMessage(cause));
 		} finally {
@@ -71,7 +76,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 		setBusy(true);
 		setError(null);
 		try {
-			setConfig(await window.pi.deleteMcpServer(name));
+			setConfig(await window.pi.deleteMcpServer(name, activeHarness));
 			setPendingDelete(null);
 		} catch (cause) {
 			setError(errorMessage(cause));
@@ -89,6 +94,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 				{editing ? (
 					<McpServerForm
 						server={editing === "new" ? undefined : editing}
+						harness={activeHarness}
 						onCancel={() => setEditing(null)}
 						onSaved={(next) => {
 							setConfig(next);
@@ -128,9 +134,11 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 														{t("mcp.unavailable")}
 													</span>
 												) : null}
-												<span className="mcp-server-kind" data-exposure={server.exposure}>
-													{server.exposure}
-												</span>
+												{isPi ? (
+													<span className="mcp-server-kind" data-exposure={server.exposure}>
+														{server.exposure}
+													</span>
+												) : null}
 												<span className="mcp-server-actions">
 													{pendingDelete === server.name ? (
 														<>

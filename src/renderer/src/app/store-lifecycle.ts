@@ -2,12 +2,15 @@
  * Session activation, bootstrap adoption, and workspace-view switching helpers
  * shared by `app/store.ts`.
  */
+import { DEFAULT_PI_CAPABILITIES, harnessOfSession } from "@shared/domain/harness";
 import { errorMessage } from "@shared/domain/errors";
 import { isPiMissingError } from "@shared/domain/runtime";
 import type { BootstrapPayload, PiStatusPayload } from "@shared/protocol/types";
 
 import { t } from "../i18n";
+import { clearDetailsCache, invalidateDetailsCache } from "./details-cache";
 import { beginPreviewRead } from "./preview-sequence";
+import { useUiStore } from "./settings-store";
 import type { StoreApi } from "./store-api";
 import type { PiStore } from "./store-types";
 import { emptyWorkspaceView, keyForCwd } from "../features/workspace/model";
@@ -22,6 +25,7 @@ import {
 	discardSessionReplay,
 	forgetAllSessions,
 	forgetSessionKey,
+	getPathSnapshot,
 	markSessionUsed,
 } from "../features/chat/buffers";
 
@@ -41,26 +45,29 @@ export function missingRuntimePatch(checked = false): Partial<PiStore> {
 		runtimeCheckFailed: checked,
 		dormant: false,
 		opening: null,
+		openingPreview: null,
 		trustNotice: null,
 	};
 }
+
+const CLOSED_PREVIEW: Pick<
+	PiStore,
+	"previewPath" | "diffChange" | "diffCommit" | "commitFiles" | "commitFilesFailed" | "commitFile" | "sessionPreview"
+> = {
+	previewPath: null,
+	diffChange: null,
+	diffCommit: null,
+	commitFiles: null,
+	commitFilesFailed: false,
+	commitFile: null,
+	sessionPreview: null,
+};
 
 /** Switches the active workspace without starting pi so files, git and history remain browsable offline. */
 export function adoptOfflineWorkspace(api: StoreApi, cwd: string): void {
 	const { get, set } = api;
 	beginPreviewRead();
-	set({
-		...adoptWorkspaceState(get(), cwd),
-		...missingRuntimePatch(false),
-		cwd,
-		previewPath: null,
-		diffChange: null,
-		diffCommit: null,
-		commitFiles: null,
-		commitFilesFailed: false,
-		commitFile: null,
-		sessionPreview: null,
-	});
+	set({ ...adoptWorkspaceState(get(), cwd), ...missingRuntimePatch(false), cwd, ...CLOSED_PREVIEW });
 }
 
 /** Brings the onboarding guide back to the foreground without spawning a doomed pi start. */
@@ -74,28 +81,26 @@ export async function focusSetupGuide(api: StoreApi, cwd?: string): Promise<void
 		}
 	}
 	beginPreviewRead();
-	set({
-		previewPath: null,
-		diffChange: null,
-		diffCommit: null,
-		commitFiles: null,
-		commitFilesFailed: false,
-		commitFile: null,
-		sessionPreview: null,
-	});
+	set(CLOSED_PREVIEW);
 }
 
-/** Opens a saved session as a read-only preview when pi CLI is unavailable. */
-export async function openOfflineSession(api: StoreApi, key: string, path: string): Promise<void> {
-	const state = api.get();
+export async function openWorkspaceSession({ get }: StoreApi, key: string, path: string): Promise<void> {
+	const state = get();
 	const view = state.workspaces[key];
-	if (key !== state.activeWorkspaceKey && view) {
-		await state.focusWorkspace(key);
+	if (!view) return;
+	const sameProject = key === state.activeWorkspaceKey;
+	if (state.runtimeMissing && harnessOfSession({ path }) === "pi") {
+		if (!sameProject) await state.focusWorkspace(key);
+		const latest = get();
+		const list = key === latest.activeWorkspaceKey ? latest.sessions : (latest.workspaces[key]?.sessions ?? []);
+		const entry = list.find((item) => item.path === path);
+		if (entry) await latest.previewSession(entry, undefined, { readOnly: true });
+		return;
 	}
-	const latest = api.get();
-	const list = key === latest.activeWorkspaceKey ? latest.sessions : (latest.workspaces[key]?.sessions ?? []);
-	const entry = list.find((item) => item.path === path);
-	if (entry) await latest.previewSession(entry, undefined, { readOnly: true });
+	if (sameProject) return state.switchSession(path);
+	await state.switchSession(path, { cwd: view.cwd });
+	// Show the live row even when the other project was left on its archive.
+	if (get().activeWorkspaceKey === key && get().archiveOpen) get().closeArchive();
 }
 
 /** Handles a rejected `pi:start` call, routing missing-CLI errors to onboarding instead of raw toasts. */
@@ -111,6 +116,7 @@ export function handleStartFailure(api: StoreApi, error: unknown): void {
 		checkingRuntime: false,
 		runtimeCheckFailed: false,
 		opening: null,
+		openingPreview: null,
 	});
 	api.get().pushNotice("error", message);
 }
@@ -141,7 +147,8 @@ export async function retryPiRuntime(api: StoreApi): Promise<boolean> {
 /** Applies updated model-provider files, restarting pi only when a runtime is installed. */
 export async function applyModelProvidersConfig(api: StoreApi): Promise<void> {
 	const { get } = api;
-	if (get().runtimeMissing) {
+	const harnessId = get().activeHarness;
+	if (harnessId === "pi" && get().runtimeMissing) {
 		get().pushNotice("info", t("provider.savedOffline"));
 		return;
 	}
@@ -149,7 +156,25 @@ export async function applyModelProvidersConfig(api: StoreApi): Promise<void> {
 		get().pushNotice("warning", t("provider.applyBusy"));
 		return;
 	}
-	await get().start({ cwd: get().cwd, sessionPath: get().activePath, restart: true });
+	invalidateDetailsCache();
+	await get().start({
+		cwd: get().cwd,
+		sessionPath: get().activePath,
+		restart: true,
+		...(harnessId !== "pi" ? { harnessId } : {}),
+	});
+}
+
+export function workspaceBlank(state: PiStore, cwd: string): string | undefined {
+	if (cwd === state.cwd) return state.blankSessionPath;
+	const key = keyForCwd(state.workspaces, cwd);
+	return key ? state.workspaces[key]?.blankSessionPath : undefined;
+}
+
+// Codex assigns an ID before there is a rollout. Ask the native registry to
+// reuse the live blank or start another one atomically, even during a restart.
+export function isCodexBlank(state: PiStore, cwd: string, path?: string): boolean {
+	return !!path && path === workspaceBlank(state, cwd) && harnessOfSession({ path }) === "codex";
 }
 
 /** Switches the flat view to the workspace that owns `cwd`, saving the one on screen. */
@@ -178,11 +203,13 @@ export async function adoptBootstrap(
 ): Promise<void> {
 	const { get, set } = api;
 	forgetAllSessions();
+	clearDetailsCache();
 	const activeWorkspaceKey = bootstrap.activeWorkspace ?? bootstrap.cwd;
 	const list = bootstrap.workspaces ?? [];
 	const archivedSessions = bootstrap.archivedSessions ?? [];
 	set({
 		bootstrap,
+		harnesses: bootstrap.harnesses ?? [],
 		cwd: bootstrap.cwd,
 		workspaces: viewsOf(list, activeWorkspaceKey, bootstrap.sessions, archivedSessions),
 		workspaceOrder: list.map((entry) => entry.key),
@@ -193,23 +220,20 @@ export async function adoptBootstrap(
 		activeSessionKey: undefined,
 		session: null,
 		opening: null,
+		openingPreview: null,
 		blankSessionPath: undefined,
 		runningSessions: runningSessionsFrom(bootstrap.runningSessions),
 		autoContinue: null,
 		finishedSessions: {},
 		sessionRates: {},
+		pendingUi: [],
+		mcpProblems: {},
 		selection: null,
 		selectionAnchor: null,
 		archiveOpen: false,
 		extraPanes: [],
 		splitOrder: [],
-		previewPath: null,
-		diffChange: null,
-		diffCommit: null,
-		commitFiles: null,
-		commitFilesFailed: false,
-		commitFile: null,
-		sessionPreview: null,
+		...CLOSED_PREVIEW,
 		gitStatus: null,
 		gitUnavailable: false,
 		gitCommits: [],
@@ -224,8 +248,13 @@ export async function adoptBootstrap(
 	});
 	get().resetTranscript();
 	get().syncSplitRetention();
-	if (bootstrap.runtimeMissing) {
+	const startupHarness = bootstrap.defaultHarness ?? useUiStore.getState().defaultHarness ?? "pi";
+	if (bootstrap.runtimeMissing && startupHarness === "pi") {
 		set(missingRuntimePatch(false));
+		return;
+	}
+	if (startupHarness !== "pi") {
+		await get().start({ cwd: bootstrap.cwd, harnessId: startupHarness });
 		return;
 	}
 	const resume = latestSessionPath(bootstrap.sessions);
@@ -265,6 +294,7 @@ export async function commitOpen(
 			checkingRuntime: false,
 			runtimeCheckFailed: false,
 			opening: null,
+			openingPreview: null,
 		});
 		if (answer.message) store.pushNotice("error", answer.message, answer.stderr);
 		return;
@@ -275,6 +305,8 @@ export async function commitOpen(
 	captureSession(store.activeSessionKey);
 	beginPreviewRead();
 	const fresh = !options.requestedPath ? answer.sessionPath : undefined;
+	const nextHarness = answer.harnessId ?? "pi";
+	const harnessChanged = nextHarness !== store.activeHarness;
 	set({
 		...statusFields(answer),
 		runtimeMissing: false,
@@ -284,15 +316,14 @@ export async function commitOpen(
 		...(options.workspaceChanged ? adoptWorkspaceState(store, options.cwd) : {}),
 		activePath: answer.sessionPath,
 		activeSessionKey: answer.sessionKey,
+		activeHarness: nextHarness,
+		activeCapabilities: answer.capabilities ?? DEFAULT_PI_CAPABILITIES,
+		configOptions: answer.configOptions ?? answer.state?.configOptions ?? [],
+		...(harnessChanged ? { models: [], stats: null, mcpProblems: {} } : {}),
 		session: answer.state ?? null,
 		opening: answer.status === "ready" ? null : store.opening,
-		previewPath: null,
-		diffChange: null,
-		diffCommit: null,
-		commitFiles: null,
-		commitFilesFailed: false,
-		commitFile: null,
-		sessionPreview: null,
+		openingPreview: null,
+		...CLOSED_PREVIEW,
 		extraPanes: get().extraPanes.filter((pane) => pane.path !== answer.sessionPath),
 		splitOrder: splitOrderAfterOpen(
 			get().splitOrder,
@@ -314,17 +345,38 @@ export async function commitOpen(
 			tools: promotedView.tools,
 			streaming: promotedView.streaming,
 		});
-	} else if (answer.transcript) applyStoredTranscript(answer.transcript, needsLoad);
-	else if (needsLoad && answer.status === "ready") void get().loadTranscript();
+	} else if (answer.transcript) {
+		applyStoredTranscript(answer.transcript, needsLoad, {
+			offset: answer.transcriptOffset,
+			total: answer.transcriptTotal,
+		});
+	} else if (needsLoad && answer.status === "ready") {
+		const cached = getPathSnapshot(answer.sessionPath);
+		if (cached) {
+			set({
+				items: cached.items,
+				tools: cached.tools,
+				transcriptOffset: cached.transcriptOffset,
+				transcriptTotal: cached.transcriptTotal,
+				loadingEarlier: false,
+			});
+		}
+		void get().loadTranscript();
+	}
 	if (answer.status === "ready") {
-		await Promise.all([get().refreshDetails(), get().refreshSessions()]);
+		const needsSessions =
+			options.workspaceChanged ||
+			!options.requestedPath ||
+			!answer.sessionPath ||
+			!get().sessions.some((entry) => entry.path === answer.sessionPath);
+		await Promise.all([get().refreshDetails(), ...(needsSessions ? [get().refreshSessions()] : [])]);
 	}
 }
 
 /** A rejected open: nothing moved, so only the banner presents it. */
 export function reportOpenFailure(api: StoreApi, message: string, detail?: string): void {
 	api.get().pushNotice("error", message, detail);
-	api.set({ opening: null });
+	api.set({ opening: null, openingPreview: null });
 }
 
 /** Attaches window.pi bridge listeners once per renderer lifecycle. */
@@ -377,6 +429,11 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 		set((state) => ({ runningSessions: { ...state.runningSessions, [payload.sessionPath!]: false } }));
 		markSessionUsed(payload.sessionPath);
 	}
+	if (payload.sessionKey && (payload.status === "stopped" || payload.status === "error")) {
+		set((state) => ({
+			pendingUi: state.pendingUi.filter((req) => req.sessionKey !== payload.sessionKey),
+		}));
+	}
 	if (payload.status === "stopped" && payload.sessionKey && !active) forgetSessionKey(payload.sessionKey);
 	if (!active) {
 		get().handleSplitStatus(payload);
@@ -398,11 +455,16 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 		dormant: false,
 		...(payload.status === "stopped" || payload.status === "error" ? { autoContinue: null } : {}),
 		...(payload.state ? { session: payload.state, activePath: payload.state.sessionFile ?? get().activePath } : {}),
+		...(payload.harnessId ? { activeHarness: payload.harnessId } : {}),
+		...(payload.capabilities ? { activeCapabilities: payload.capabilities } : {}),
+		...((payload.configOptions ?? payload.state?.configOptions)
+			? { configOptions: payload.configOptions ?? payload.state?.configOptions }
+			: {}),
 		...(payload.status === "ready" && !get().activePath && payload.state?.messageCount === 0
 			? { blankSessionPath: payload.state.sessionFile }
 			: {}),
 		...(payload.status === "ready" || payload.status === "error" || payload.status === "stopped"
-			? { opening: null }
+			? { opening: null, openingPreview: null }
 			: {}),
 	});
 	if (payload.status === "reconnecting") {

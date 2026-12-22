@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import type { HarnessId } from "@shared/domain/harness";
+
 interface IconSize {
 	size?: number;
 }
@@ -272,4 +274,47 @@ export function PauseIcon({ size = 14 }: IconSize) {
 			<rect x="14" y="5" width="3.5" height="14" rx="1.2" fill="currentColor" stroke="none" />
 		</Icon>
 	);
+}
+
+/** Unified monochrome geometric logo marks matching PiDesk's `Icon` language. */
+export function HarnessLogo({ harness, size = 14 }: IconSize & { harness: HarnessId }) {
+	switch (harness) {
+		case "pi":
+			return (
+				<Icon size={size} className="harness-logo">
+					<path d="M4.5 7.2c3-.8 11-.8 15 0" />
+					<path d="M9.2 7v10c0 1.4-.5 2.4-1.5 2.8" />
+					<path d="M14.8 7v9.8c0 1.6.9 2.7 2.4 2.7.7 0 1.3-.2 1.8-.6" />
+				</Icon>
+			);
+		case "opencode":
+			return (
+				<Icon size={size} className="harness-logo">
+					<rect className="icon-surface" x="3.5" y="3.5" width="17" height="17" rx="3.5" />
+					<rect x="8.5" y="8.5" width="7" height="7" rx="1.4" />
+				</Icon>
+			);
+		case "codex":
+			return (
+				<Icon size={size} className="harness-logo">
+					<path className="icon-surface" d="M12 2.7 19.6 7v10L12 21.3 4.4 17V7Z" />
+					<path d="m8.6 9.6 2.8 2.4-2.8 2.4m4.4.1h2.6" />
+				</Icon>
+			);
+		case "gemini":
+			return (
+				<Icon size={size} className="harness-logo">
+					<path
+						className="icon-surface"
+						d="M12 2.5C12.8 8.2 15.8 11.2 21.5 12c-5.7.8-8.7 3.8-9.5 9.5-.8-5.7-3.8-8.7-9.5-9.5 5.7-.8 8.7-3.8 9.5-9.5Z"
+					/>
+				</Icon>
+			);
+		case "claude":
+			return (
+				<Icon size={size} className="harness-logo">
+					<path d="M12 3v18M3 12h18M5.8 5.8l12.4 12.4M18.2 5.8 5.8 18.2" />
+				</Icon>
+			);
+	}
 }

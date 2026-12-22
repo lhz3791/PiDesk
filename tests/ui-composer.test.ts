@@ -25,7 +25,7 @@ describe("composer controls", () => {
 	it("puts model and thinking controls immediately before stop and send", () => {
 		const submit = composer.slice(composer.indexOf('className="composer-submit"'));
 		expect(submit).toMatch(
-			/<SessionConfigControl kind="model" \/>\s*<SessionConfigControl kind="thinking" \/>\s*\{busy \?/,
+			/<SessionConfigControl kind="model" \/>\s*\{activeHarness === "pi" \? <SessionConfigControl kind="thinking" \/> : null\}[\s\S]*?<HarnessOptionControl key=\{option\.id\} option=\{option\} \/>\s*\)\)\}\s*\{busy \?/,
 		);
 		expect(submit).toContain('className="stop-button"');
 		expect(submit).toContain('className="send-button"');
@@ -78,13 +78,13 @@ describe("composer controls", () => {
 	});
 
 	it("draws the running stop control on the right rail with a spinning SVG ring", () => {
-		// Circular and matched to the 28px rail height alongside send; the SVG
+		// The stop and send buttons share a 28px rail height. The SVG
 		// ring spins via `session-spin` (GPU-composited transform) so it actually
 		// animates in WebKitGTK too.
 		expect(composer).toContain('className="stop-button"');
 		expect(composer).toContain('className="stop-ring"');
 		expect(composer).not.toContain('data-variant="danger"');
-		expect(rule(".stop-button")).toMatch(/border-radius:\s*50%/);
+		expect(rule(".stop-button")).not.toContain("border-radius");
 		expect(rule(".stop-button")).toMatch(/width:\s*28px/);
 		expect(rule(".stop-button")).toMatch(/height:\s*28px/);
 		expect(rule(".stop-ring")).toMatch(/position:\s*absolute/);
@@ -101,12 +101,12 @@ describe("composer controls", () => {
 		expect(composer).toMatch(/className="send-button"\s+disabled=\{!canSend\}/);
 	});
 
-	it("renders the send button as a circular icon-only control", () => {
+	it("renders the send button as an icon-only control", () => {
 		const sendBlock = composer.slice(composer.indexOf('className="send-button"'));
 		expect(sendBlock).toContain('aria-label={t("composer.send")}');
 		expect(sendBlock).toContain("<ArrowUpIcon");
 		expect(sendBlock).not.toContain('>{t("composer.send")}');
-		expect(rule(".send-button")).toMatch(/border-radius:\s*50%/);
+		expect(rule(".send-button")).not.toContain("border-radius");
 		expect(rule(".send-button")).toMatch(/width:\s*28px/);
 		expect(rule(".send-button")).toMatch(/height:\s*28px/);
 	});

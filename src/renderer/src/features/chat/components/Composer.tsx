@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
+import { harnessDisplayName, supportsSteering } from "@shared/domain/harness";
 import type { ImageContent } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
@@ -24,7 +25,7 @@ import {
 } from "../lib/file-references";
 import { DraftChips } from "./DraftChips";
 import { usePiStore } from "../../../app/store";
-import { SessionConfigControl } from "../../models";
+import { SessionConfigControl, HarnessOptionControl } from "../../models";
 import { StatusMetrics } from "../../status";
 import { ProjectStrip } from "../../workspace";
 
@@ -81,6 +82,11 @@ export function Composer() {
 	const compacting = usePiStore((state) => Boolean(state.session?.isCompacting));
 	const status = usePiStore((state) => state.status);
 	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
+	const activeHarness = usePiStore((state) => state.activeHarness);
+	const harnesses = usePiStore((state) => state.harnesses);
+	const harnessName = harnessDisplayName(activeHarness, harnesses);
+	const canSteer = usePiStore((state) => supportsSteering(state.activeCapabilities));
+	const configOptions = usePiStore((state) => state.configOptions);
 	// An open blocks its send, not its draft: the conversation can be replaced
 	// under the composer (the previous one stays until the answer lands) and a
 	// session that is still loading takes no input, so `opening` is the window the
@@ -227,7 +233,7 @@ export function Composer() {
 	// While a run streams with an empty draft (or during compaction), the stop
 	// button takes the primary right-edge slot; typing while streaming reveals
 	// send beside it so the draft can steer the running turn.
-	const showSend = !busy || (streaming && !compacting && hasDraft);
+	const showSend = !busy || (streaming && canSteer && !compacting && hasDraft);
 
 	const removeImage = useCallback((id: string) => setImages((prev) => prev.filter((i) => i.id !== id)), []);
 	const removeFile = useCallback((id: string) => setFiles((prev) => prev.filter((r) => r.id !== id)), []);
@@ -332,8 +338,8 @@ export function Composer() {
 									: compacting
 										? t("composer.compacting")
 										: streaming
-											? t("composer.streaming")
-											: t("composer.idle")
+											? t(canSteer ? "composer.streaming" : "composer.waitToSend")
+											: t("composer.idle", { name: harnessName })
 							}
 							onChange={(event) => {
 								setText(event.target.value);
@@ -356,7 +362,14 @@ export function Composer() {
 							</button>
 							<div className="composer-submit">
 								<SessionConfigControl kind="model" />
-								<SessionConfigControl kind="thinking" />
+								{activeHarness === "pi" ? <SessionConfigControl kind="thinking" /> : null}
+								{configOptions
+									.filter(
+										(option) => option.category !== "model" && (activeHarness !== "pi" || option.id !== "thinking"),
+									)
+									.map((option) => (
+										<HarnessOptionControl key={option.id} option={option} />
+									))}
 								{busy ? (
 									<button
 										type="button"

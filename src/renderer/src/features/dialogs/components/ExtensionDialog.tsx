@@ -5,11 +5,13 @@ import type { ExtensionUiRequest } from "@shared/protocol/types";
 import { useT } from "../../../i18n";
 import { DialogBackdrop } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
+import { PermissionDialog } from "./PermissionDialog";
 
 /** Renders pi extension dialog requests (select / confirm / input / editor). */
 export function ExtensionDialog() {
 	const request = usePiStore((state) => state.pendingUi[0]);
 	if (!request) return null;
+	if (request.method === "permission") return <PermissionDialog key={request.id} request={request} />;
 	// Keyed by request id: a queued request gets its own draft instead of
 	// inheriting the previous dialog's text.
 	return <ExtensionDialogBody key={request.id} request={request} />;

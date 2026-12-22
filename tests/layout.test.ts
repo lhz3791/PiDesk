@@ -17,6 +17,26 @@ import { SCROLLBAR_HIT_PX } from "../src/renderer/src/shared/lib/stick-to-bottom
 import { css, mediaBlock, rule } from "./helpers/layout";
 
 describe("app layout", () => {
+	it("truncates a command used as the tool name before it pushes the status out of the chip", () => {
+		const name = rule(".tool-name");
+		expect(name).toContain("flex: 0 1 auto");
+		expect(name).toContain("min-width: 0");
+		expect(name).toContain("overflow: hidden");
+		expect(name).toContain("text-overflow: ellipsis");
+		expect(rule(".tool-duration")).toContain("flex: none");
+		expect(rule(".tool-status")).toContain("flex: none");
+	});
+
+	it("centers the load-earlier pagination control with theme custom properties", () => {
+		const bar = rule(".transcript-load-earlier");
+		expect(bar).toContain("display: flex");
+		expect(bar).toContain("justify-content: center");
+		const btn = rule(".transcript-load-earlier-btn");
+		expect(btn).toContain("color: var(--text-muted)");
+		expect(btn).toContain("background: var(--bg-sunken)");
+		expect(btn).toContain("border: 1px solid var(--border)");
+	});
+
 	it("reserves the Markdown scrollbar before WebKit positions the next line on first render", () => {
 		const pre = rule(".markdown pre");
 		expect(pre).toContain("overflow-x: scroll");
@@ -94,7 +114,10 @@ describe("app layout", () => {
 		expect(strip).toContain("state.workspaces[state.activeWorkspaceKey]?.label");
 		// The project doubles as the switcher and the workspace actions include a new chat.
 		expect(strip).toContain("openWorkspace(");
-		expect(strip).toContain("newSession()");
+		expect(strip).toContain("newSession({ harnessId: activeHarness })");
+		// Only Settings may persist the default. The strip passes a one-off choice.
+		expect(strip).toContain("harnessId: item.id");
+		expect(strip).not.toContain("setDefaultHarness");
 		expect(rule(".composer-strip")).toMatch(/display:\s*flex/);
 		expect(rule(".strip-name")).toMatch(/text-overflow:\s*ellipsis/);
 		// The header keeps only the session: the project left the topbar with it.
@@ -120,6 +143,23 @@ describe("app layout", () => {
 		// A typed glyph renders at the system font's size and baseline, not ours.
 		expect(chip).not.toContain("▾");
 		expect(css).not.toContain(".git-branch-caret");
+		expect(strip.indexOf("<HarnessChip />")).toBeGreaterThan(-1);
+		expect(strip.indexOf("<HarnessChip />")).toBeLessThan(strip.indexOf("<FolderIcon"));
+		expect(strip).toContain('className="strip-menu" data-kind="harness"');
+		expect(rule(".strip-menu-item:disabled")).toContain("cursor: not-allowed");
+		expect(rule(".strip-menu-meta")).toContain("margin-left: auto");
+	});
+	it("sizes the harness menu to its icons, longest name and status within the composer", () => {
+		const menu = '.strip-menu[data-kind="harness"]';
+		expect(rule(menu)).toContain("width: max-content");
+		expect(rule(menu)).toContain("min-width: 0");
+		expect(rule(menu)).toContain("max-width: min(320px, 100cqi - 6px)");
+		expect(rule(menu)).toContain("grid-template-columns: max-content minmax(0, 1fr) max-content");
+		expect(rule(menu)).toContain("column-gap: min(8px, 3cqi)");
+		expect(rule(menu)).toContain("overflow-y: auto");
+		expect(rule(`${menu} .strip-menu-item`)).toContain("grid-template-columns: subgrid");
+		expect(rule(`${menu} .strip-menu-item`)).toContain("padding-inline: min(10px, 4cqi)");
+		expect(rule(`${menu} .strip-menu-name`)).toContain("overflow-wrap: anywhere");
 	});
 	it("never puts a horizontal scrollbar across the transcript", () => {
 		// `overflow-y: auto` makes the computed `overflow-x` `auto` as well, so one
@@ -263,12 +303,24 @@ describe("provider form layout", () => {
 	});
 });
 
-describe("thinking level picker", () => {
+describe("composer pickers", () => {
 	it("keeps the level visible beside the model and opens a compact list above it", () => {
 		expect(rule('.session-config-control[data-kind="thinking"]')).toContain("flex: none");
 		expect(rule('.session-config-popover[data-kind="thinking"]')).toContain("width: 200px");
 		expect(rule(".session-config-popover")).toContain("bottom: calc(100% + 8px)");
 		expect(rule(".picker-list")).toContain("overflow-y: auto");
+	});
+
+	it("fits effort, approval and access menus to the widest label plus the current marker", () => {
+		const menu = '.session-config-popover[data-kind="option"]';
+		expect(rule(menu)).toContain("width: max-content");
+		expect(rule(menu)).toContain("max-width: min(280px, 100cqi - 26px)");
+		expect(rule(`${menu} .picker-list`)).toContain("grid-template-columns: minmax(0, 1fr) max-content");
+		expect(rule(`${menu} .picker-list`)).toContain("column-gap: min(12px, 4cqi)");
+		expect(rule(`${menu} .picker-option`)).toContain("grid-template-columns: subgrid");
+		expect(rule(`${menu} .picker-option`)).toContain("padding-inline: min(9px, 3cqi)");
+		expect(rule(`${menu} .picker-option-label`)).toContain("white-space: normal");
+		expect(rule(`${menu} .picker-option-label`)).toContain("overflow-wrap: anywhere");
 	});
 });
 
@@ -416,7 +468,7 @@ describe("window chrome", () => {
 		const button = rule(".window-controls button");
 		expect(button).toContain("width: 32px");
 		expect(button).toContain("background: transparent");
-		expect(button).toContain("border-radius: 0");
+		expect(button).not.toContain("border-radius");
 		expect(rule(".window-controls .ui-icon")).toContain("stroke-linejoin: miter");
 		expect(rule(".window-controls button:last-child:hover")).toContain("var(--danger-soft-strong)");
 	});
@@ -730,6 +782,14 @@ describe("sidebar navigation", () => {
 		expect(rule(".sessions-section")).toContain("min-height: 0");
 		expect(rule(".session-list")).toContain("overflow-y: auto");
 	});
+	it("keeps a small inset for session rows that already have a leading icon", () => {
+		expect(rule(".project-body")).toContain("padding-left: 8px");
+		expect(rule(".session-row-text")).toContain("gap: 1px");
+		expect(rule(".session-item-age")).toContain("padding-left: 5px");
+		for (const selector of [".project-toggle", ".project-drag-ghost"]) {
+			expect(rule(selector)).toContain("gap: 6px");
+		}
+	});
 	it("offers session search only in the titlebar", () => {
 		const titlebar = readFileSync(new URL("../src/renderer/src/app/Titlebar.tsx", import.meta.url), "utf8");
 		expect(sidebar).not.toContain('role="searchbox"');
@@ -773,7 +833,7 @@ describe("sidebar footer", () => {
 		expect(settings).toContain("useDismissPopover");
 		expect(dismiss).toContain('addEventListener("pointerdown"');
 		expect(dismiss).toContain("contains(event.target");
-		expect(dismiss).toContain('event.key === "Escape"');
+		expect(dismiss).toContain("useEscapeToClose(close, { enabled: open })");
 	});
 });
 
@@ -818,7 +878,7 @@ describe("settings popover", () => {
 		expect(links).not.toContain("border:");
 		expect(links).not.toContain("background:");
 		expect(css).not.toContain(".settings-link + .settings-link");
-		expect(rule(".settings-link")).toMatch(/border-radius/);
+		expect(rule(".settings-link")).not.toContain("border-radius");
 		expect(settings).toContain('className="settings-link-icon"');
 		for (const icon of ["ProviderIcon", "McpIcon"]) {
 			expect(settings).toContain(`<${icon} />`);
@@ -1326,14 +1386,43 @@ describe("soft surface transitions", () => {
 		expect(rule(".rightbar")).toContain("border-left: 0 solid transparent");
 	});
 
-	it("keeps concentric composer corners and pill/circular controls without right-angle blocks", () => {
+	it("shares one radius across action buttons, menu items and clickable rows", () => {
+		expect(rule(":root")).toContain("--button-radius: 8px");
+		for (const selector of ["button", ".session-row", ".project-head", ".history-row", ".workspace-recent"]) {
+			expect(rule(selector), selector).toContain("border-radius: var(--button-radius)");
+		}
+		for (const selector of [
+			".titlebar-button",
+			".sidebar-link",
+			".panel-tab",
+			".row-menu-item",
+			".selection-actions button",
+			".pill",
+			".text-button",
+			".text-button.icon-toggle",
+			".audio-player-toggle",
+			".strip-button",
+			".attach-button",
+			".session-config-control > button",
+			".dialog-footer .primary",
+			".permission-choice",
+		]) {
+			expect(rule(selector), selector).not.toContain("border-radius");
+		}
+		expect(rule(".switch")).toContain("border-radius: 999px");
+		expect(rule("span.pill")).toContain("border-radius: 999px");
+	});
+
+	it("aligns segmented controls with the inset button corners", () => {
+		for (const selector of [".panel-tabs", ".settings-choices", ".mcp-exposure", ".provider-apis"]) {
+			expect(rule(selector), selector).toContain("padding: 3px");
+			expect(rule(selector), selector).toContain("border-radius: calc(var(--button-radius) + 3px)");
+		}
+	});
+
+	it("keeps the composer and thinking card corners rounded", () => {
 		expect(rule(".composer-card")).toContain("border-radius: 20px");
 		expect(rule(".composer-box")).toContain("border-radius: 14px");
-		expect(rule(".attach-button")).toContain("border-radius: 50%");
-		expect(rule(".send-button")).toContain("border-radius: 50%");
-		expect(rule(".text-button.icon-toggle")).toContain("border-radius: 50%");
-		expect(rule(".panel-tabs")).toContain("border-radius: 999px");
-		expect(rule(".panel-tab")).toContain("border-radius: 999px");
 		expect(rule(".thinking")).toContain("border-radius: 12px");
 		expect(rule(".thinking")).not.toContain("border-radius: 0 ");
 	});
@@ -1366,7 +1455,6 @@ describe("soft surface transitions", () => {
 		expect(rule(".pill")).toContain("font-variant-numeric: tabular-nums");
 		expect(rule(".file-row")).toContain("font-family: inherit");
 		expect(rule(".git-row")).toContain("font-family: inherit");
-		expect(rule(".session-config-control > button")).toContain("border-radius: 999px");
 		expect(rule(".status-metrics")).toContain("font-variant-numeric: tabular-nums");
 		const controls = readFileSync(
 			fileURLToPath(new URL("../src/renderer/src/app/WindowControls.tsx", import.meta.url)),
@@ -1376,9 +1464,8 @@ describe("soft surface transitions", () => {
 		expect(controls).toContain("<CrossIcon");
 	});
 
-	it("uses the same pill shape for both batch actions and keeps the tick inside the SVG", () => {
+	it("uses the same sizing for both batch actions and keeps the tick inside the SVG", () => {
 		const button = rule(".selection-actions button");
-		expect(button).toContain("border-radius: 999px");
 		expect(button).toContain("min-height: 28px");
 		for (const variant of [".secondary-button", ".danger-button"]) {
 			expect(rule(`.selection-actions ${variant}`)).not.toMatch(/border-radius|padding|height|width/);
@@ -1465,7 +1552,6 @@ describe("audio players", () => {
 		expect(rule('.audio-player[data-titled="true"]')).toContain("border-radius: 12px");
 		expect(rule(".audio-player audio")).toContain("display: none");
 		expect(rule(".audio-player-toggle")).toContain("flex: none");
-		expect(rule(".audio-player-toggle")).toContain("border-radius: 50%");
 		expect(rule(".audio-player-body")).toContain("flex-direction: column");
 		expect(rule(".audio-player-meta")).toContain("justify-content: space-between");
 		expect(rule(".audio-player-label")).toContain("text-overflow: ellipsis");
@@ -1486,5 +1572,57 @@ describe("audio players", () => {
 		expect(audio).toContain("width: min(500px, calc(100% - 32px))");
 		expect(audio).toContain("margin: 32px auto");
 		expect(audio).toContain("border-radius: 14px");
+	});
+});
+
+describe("multi-harness layout contracts", () => {
+	it("keeps a single plain new-session link without a harness dropdown", () => {
+		expect(css).not.toContain(".harness-picker-trigger");
+		expect(css).not.toContain(".sidebar-new-row");
+	});
+
+	it("renders compact borderless harness icons inside every session row", () => {
+		const badge = rule(".session-harness-badge");
+		expect(badge).toMatch(/position:\s*relative/);
+		expect(badge).toContain("left: -3px");
+		expect(badge).toContain("display: inline-flex");
+		expect(badge).toContain("flex: none");
+		expect(badge).toContain("width: 20px");
+		expect(badge).toContain("height: 20px");
+		expect(badge).toContain("color: var(--text-faint)");
+		expect(badge).not.toContain("border:");
+		expect(rule(".harness-logo")).toContain("flex: none");
+		expect(rule(".settings-harness-label")).toContain("display: inline-flex");
+	});
+
+	it("keeps tool permissions compact with wrapping actions and scrollable command previews", () => {
+		const dialog = rule(".permission-dialog");
+		expect(dialog).toContain("width: min(448px, calc(100vw - 24px))");
+		expect(dialog).toContain("max-height: calc(100vh - 32px)");
+		expect(rule(".permission-body")).toContain("overflow-y: auto");
+		expect(rule(".permission-actions")).toContain("flex-wrap: wrap");
+		expect(rule(".permission-group")).toContain("flex-wrap: wrap");
+		expect(rule(".dialog-tool-name")).toContain("text-overflow: ellipsis");
+		expect(rule(".dialog-preview")).toContain("var(--mono)");
+		expect(rule(".dialog-preview")).toContain("overflow-wrap: anywhere");
+		expect(rule('.permission-choice[data-kind="allow_once"]')).toContain("background: var(--accent)");
+	});
+
+	it("keeps the settings harness dropdown compact, scrollable, and permission previews bounded", () => {
+		expect(rule(".settings-harness-control")).toContain("position: relative");
+		expect(rule(".settings-harness-trigger")).toContain("display: inline-flex");
+		expect(rule(".settings-harness-popover")).toContain("max-height: 220px");
+		expect(rule(".settings-harness-popover")).toContain("overflow-y: auto");
+		expect(rule(".settings-harness-item")).toContain("justify-content: space-between");
+		expect(rule(".dialog-preview")).toContain("max-height: 220px");
+		expect(rule(".dialog-preview")).toContain("overflow: auto");
+	});
+
+	it("uses defined tokens for the harness strip status metadata", () => {
+		const meta = rule(".strip-menu-meta");
+		expect(meta).toContain("font-size: var(--font-caption)");
+		expect(meta).toContain("color: var(--text-faint)");
+		expect(meta).not.toContain("--font-xs");
+		expect(meta).not.toContain("--text-subtle");
 	});
 });

@@ -3,6 +3,11 @@
  * `models.json`, the API keys of its `auth.json`, the default model and the
  * scoped-model patterns its `settings.json` names.
  */
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+import type { HarnessId } from "@shared/domain/harness";
 import {
 	defaultModelOf,
 	enabledModelsOf,
@@ -30,8 +35,20 @@ import type { DefaultModel, ModelProviderConfig, ModelProviderInput } from "@sha
 import { serializeAuth, storedApiKey, withApiKey } from "./auth";
 import { localProviderFiles, readAuth, readDocument, readSettings, type ProviderFiles } from "./files";
 import { knownCatalog } from "./known-models";
+import { deleteCodexProvider, listCodexProviders, saveCodexProvider, setCodexDefaultModel } from "./codex";
+import {
+	deleteOpenCodeProvider,
+	listOpenCodeProviders,
+	saveOpenCodeProvider,
+	setOpenCodeDefaultModel,
+} from "./opencode";
 
 export { localModelsPath } from "./files";
+
+function unsupportedProviderPath(harness: HarnessId): string {
+	if (harness === "gemini") return join(homedir(), ".gemini", "settings.json");
+	return join(homedir(), ".claude.json");
+}
 
 function summarize(
 	document: ModelsDocument,
@@ -50,8 +67,14 @@ function summarize(
 	};
 }
 
-/** Every provider of the local agent, with its models and the saved default. */
-export async function listModelProviders(): Promise<ModelProviderConfig> {
+/** Every provider of the selected harness, with its models and saved default. */
+export async function listModelProviders(harness: HarnessId = "pi"): Promise<ModelProviderConfig> {
+	if (harness === "opencode") return listOpenCodeProviders();
+	if (harness === "codex") return listCodexProviders();
+	if (harness !== "pi") {
+		const path = unsupportedProviderPath(harness);
+		return { path, settingsPath: path, exists: existsSync(path), providers: [] };
+	}
 	const files = localProviderFiles();
 	const auth = await readAuth(files);
 	return summarize(await readDocument(files), auth, await readSettings(files));
@@ -63,7 +86,8 @@ async function builtinCatalog(): Promise<CatalogProvider[]> {
 }
 
 /** The built-in providers of pi that have a credential in `auth.json`. */
-export async function listBuiltinProviders() {
+export async function listBuiltinProviders(harness: HarnessId = "pi") {
+	if (harness !== "pi") return [];
 	const files = localProviderFiles();
 	return configuredBuiltinProviders(await builtinCatalog(), await readAuth(files));
 }
@@ -83,7 +107,13 @@ async function namesModel(document: ModelsDocument, model: DefaultModel): Promis
 }
 
 /** Writes the default model, or clears it. */
-export async function setDefaultModel(model: DefaultModel | null): Promise<ModelProviderConfig> {
+export async function setDefaultModel(
+	model: DefaultModel | null,
+	harness: HarnessId = "pi",
+): Promise<ModelProviderConfig> {
+	if (harness === "opencode") return setOpenCodeDefaultModel(model);
+	if (harness === "codex") return setCodexDefaultModel(model);
+	if (harness !== "pi") throw new Error(`Provider editing is not supported for ${harness} yet`);
 	const files = localProviderFiles();
 	const document = await readDocument(files);
 	const settings = await readSettings(files);
@@ -114,7 +144,13 @@ async function keepDefault(
 }
 
 /** Writes one provider and its key. */
-export async function saveModelProvider(input: ModelProviderInput): Promise<ModelProviderConfig> {
+export async function saveModelProvider(
+	input: ModelProviderInput,
+	harness: HarnessId = "pi",
+): Promise<ModelProviderConfig> {
+	if (harness === "opencode") return saveOpenCodeProvider(input);
+	if (harness === "codex") return saveCodexProvider(input);
+	if (harness !== "pi") throw new Error(`Provider editing is not supported for ${harness} yet`);
 	const files = localProviderFiles();
 	const document = await readDocument(files);
 	const settings = await readSettings(files);
@@ -141,7 +177,10 @@ export async function saveModelProvider(input: ModelProviderInput): Promise<Mode
 }
 
 /** Removes a provider, the key stored for it, and a default that named it. */
-export async function deleteModelProvider(id: string): Promise<ModelProviderConfig> {
+export async function deleteModelProvider(id: string, harness: HarnessId = "pi"): Promise<ModelProviderConfig> {
+	if (harness === "opencode") return deleteOpenCodeProvider(id);
+	if (harness === "codex") return deleteCodexProvider(id);
+	if (harness !== "pi") throw new Error(`Provider editing is not supported for ${harness} yet`);
 	const files = localProviderFiles();
 	const document = removeModelProvider(await readDocument(files), id);
 	const auth = await readAuth(files);

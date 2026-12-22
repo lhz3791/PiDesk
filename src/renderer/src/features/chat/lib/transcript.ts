@@ -7,15 +7,10 @@
  */
 import { textOfContent } from "@shared/domain/content";
 import type { Locale } from "@shared/domain/settings";
-import type {
-	AssistantMessage,
-	ImageContent,
-	ThinkingContent,
-	ToolCallContent,
-	TranscriptMessage,
-} from "@shared/protocol/types";
+import type { AssistantMessage, ImageContent, ToolCallContent, TranscriptMessage } from "@shared/protocol/types";
 
 import { translate } from "../../../i18n/messages";
+import { collectProse, type BlockPosition } from "./assistant-content";
 import { clampOutput, clampToolArguments } from "./transcript-reducer";
 
 export { textOfContent };
@@ -25,6 +20,7 @@ export {
 	applyToolPatches,
 	clampOutput,
 	createStreamingState,
+	interruptedItem,
 	reduceEvent,
 	type ActiveBlock,
 	type StreamingState,
@@ -74,6 +70,7 @@ export interface TranscriptItem {
 	 * every assistant message twice.
 	 */
 	blocks?: ToolCallContent[];
+	order?: BlockPosition[];
 	/** Kind of the assistant message's last content block, which the active window follows. */
 	lastBlock?: "text" | "thinking" | "toolCall";
 	timestamp: number;
@@ -151,15 +148,7 @@ export function itemsFromMessage(message: TranscriptMessage, locale: Locale = "e
 			];
 		}
 		case "assistant": {
-			const text = message.content
-				.filter((block): block is { type: "text"; text: string } => block.type === "text")
-				.map((block) => block.text)
-				.join("\n\n");
-			const thinking = message.content
-				.filter((block): block is ThinkingContent => block.type === "thinking")
-				.map((block) => block.thinking)
-				.filter(Boolean)
-				.join("\n\n");
+			const { text, thinking, order } = collectProse(message.content);
 			// Only the tool calls are kept as blocks; see `TranscriptItem.blocks`.
 			const calls = message.content
 				.filter((block): block is ToolCallContent => block.type === "toolCall")
@@ -171,6 +160,7 @@ export function itemsFromMessage(message: TranscriptMessage, locale: Locale = "e
 					kind: "assistant",
 					text,
 					thinking: thinking || undefined,
+					order,
 					blocks: calls.length > 0 ? calls : undefined,
 					lastBlock:
 						last?.type === "text" || last?.type === "thinking" || last?.type === "toolCall" ? last.type : undefined,

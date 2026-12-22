@@ -26,6 +26,7 @@ export function withLiveSessions(listed: SessionSummary[], live: LiveSession[], 
 			modified: now,
 			messageCount: session.messageCount,
 			firstMessage: "",
+			...(session.harnessId ? { harnessId: session.harnessId } : {}),
 		});
 	}
 	return [...extra, ...listed];

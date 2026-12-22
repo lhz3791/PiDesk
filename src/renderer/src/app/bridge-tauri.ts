@@ -210,12 +210,15 @@ export function createTauriBridge(
 
 		getState: invoke("pi:get-state"),
 		getMessages: invoke("pi:get-messages"),
+		getMessagesPage: invoke("pi:get-messages-page"),
 		getAvailableModels: invoke("pi:get-models"),
 		setModel: invoke("pi:set-model"),
 		cycleModel: invoke("pi:cycle-model"),
 		getAvailableThinkingLevels: invoke("pi:get-thinking-levels"),
 		setThinkingLevel: invoke("pi:set-thinking-level"),
 		cycleThinkingLevel: invoke("pi:cycle-thinking-level"),
+		listHarnesses: invoke("pi:list-harnesses"),
+		setConfigOption: invoke("pi:set-config-option"),
 
 		newSession: invoke("pi:new-session"),
 		switchSession: invoke("pi:switch-session"),

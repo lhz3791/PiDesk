@@ -6,6 +6,7 @@ import { isAbsolute, join } from "node:path";
 
 import { classifyCompactionFailure } from "@shared/domain/compaction";
 import { errorMessage } from "@shared/domain/errors";
+import { isHarnessId, type HarnessId } from "@shared/domain/harness";
 import { isPiMissingError } from "@shared/domain/runtime";
 import { draftFromEntry, type SessionLine } from "@shared/domain/revert";
 import type { PiInvokeMap } from "@shared/protocol/ipc";
@@ -128,10 +129,32 @@ interface ToolCall {
 	args: unknown[];
 	model?: ModelSummary;
 	runtime?: PiRuntimeInfo;
+	harness?: HarnessId;
 }
-async function execute({ channel, args, model, runtime }: ToolCall): Promise<unknown> {
+async function execute({ channel, args, model, runtime, harness: rawHarness }: ToolCall): Promise<unknown> {
+	const harness: HarnessId = isHarnessId(rawHarness) ? rawHarness : "pi";
 	const path = String(args[0] ?? "");
 	switch (channel) {
+		case "pi:mcp-list":
+			return listMcpServers(harness);
+		case "pi:mcp-save":
+			return saveMcpServer(args[0] as Parameters<typeof saveMcpServer>[0], harness);
+		case "pi:mcp-delete":
+			return deleteMcpServer(String(args[0] ?? ""), harness);
+		case "pi:mcp-set-enabled":
+			return setMcpServerEnabled(String(args[0] ?? ""), Boolean(args[1]), harness);
+		case "pi:model-providers-list":
+			return listModelProviders(harness);
+		case "pi:model-builtin-providers":
+			return listBuiltinProviders(harness);
+		case "pi:model-provider-save":
+			return saveModelProvider(args[0] as Parameters<typeof saveModelProvider>[0], harness);
+		case "pi:model-provider-delete":
+			return deleteModelProvider(String(args[0] ?? ""), harness);
+		case "pi:model-provider-default":
+			return setDefaultModel(args[0] as Parameters<typeof setDefaultModel>[0], harness);
+		case "pi:model-provider-catalog":
+			return fetchProviderModels(args[0] as Parameters<typeof fetchProviderModels>[0], harness);
 		case "pi:get-bootstrap": {
 			const cwd = initialCwd();
 			let resolvedRuntime: PiRuntimeInfo | undefined;

@@ -415,3 +415,96 @@ if (process.argv.includes('--mode')) {
     agents.shutdown();
     Ok(())
 }
+
+#[test]
+fn manual_restart_reloads_codex_blank_and_saved_sessions() -> Result<()> {
+    use crate::{agent::Agents, service::Events, tools::Tools};
+    use std::sync::Arc;
+    let dir = tempfile::tempdir()?;
+    let script = dir.path().join("mock-codex.mjs");
+    fs::write(
+        &script,
+        r#"
+import readline from "node:readline";
+const rl = readline.createInterface({ input: process.stdin });
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+const cwd = process.cwd();
+let seq = 0;
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.method === "initialize") {
+    send({ id: msg.id, result: { codexHome: cwd } });
+  } else if (msg.method === "model/list") {
+    send({ id: msg.id, result: { data: [] } });
+  } else if (msg.method === "thread/start") {
+    send({ id: msg.id, result: { thread: { id: `thr_fresh_${++seq}`, cwd, preview: "" }, model: "gpt-test", modelProvider: "openai" } });
+  } else if (msg.method === "thread/resume") {
+    send({ id: msg.id, result: { thread: { id: msg.params.threadId, cwd, name: "Saved", turns: [
+      { status: "completed", items: [{ type: "userMessage", content: [{ type: "text", text: "hi" }] }, { type: "agentMessage", text: "hello" }] }
+    ] }, model: "gpt-test", modelProvider: "openai" } });
+  }
+});
+"#,
+    )?;
+    let wrapper = dir.path().join("codex");
+    fs::write(&wrapper, format!("#!/bin/sh\nexec node \"{}\"\n", script.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755))?;
+    }
+
+    let make_agent = |key: &str, cwd: &str, file: Option<&str>| -> Arc<crate::agent::Agent> {
+        crate::agent::Agent::for_test(
+            key.to_owned(),
+            crate::harness::HarnessId::Codex,
+            cwd.to_owned(),
+            json!({
+                "executable": wrapper.to_string_lossy(),
+                "protocol": "codex-app-server",
+            }),
+            file.map(str::to_owned),
+        )
+    };
+
+    let agents = Agents::new(Events::default(), Arc::new(Tools::new(dir.path().into(), script.clone())?));
+    let cwd = dir.path().to_str().unwrap();
+
+    // Blank session (`messageCount == 0`) drops old ref on restart.
+    let blank = make_agent("cx-blank", cwd, None);
+    {
+        let mut book = agents.book.lock().unwrap();
+        book.active = "cx-blank".to_owned();
+        book.list.insert("cx-blank".to_owned(), blank.clone());
+    }
+    assert_eq!(agents.boot(&blank)?["status"], "ready");
+    let mut seen_blank_file = Some("should-be-cleared");
+    let blank_restarted = agents.restart_agent_with("cx-blank", |_h, c, f| {
+        seen_blank_file = f.map(|_| "kept");
+        Ok(make_agent("cx-blank", c, f))
+    })?;
+    assert_eq!(blank_restarted["status"], "ready");
+    assert_eq!(blank_restarted["sessionKey"], "cx-blank");
+    assert!(seen_blank_file.is_none());
+
+    // Saved session (`messageCount > 0`) preserves and resumes its `acp://codex/...` ref.
+    let saved_ref = "acp://codex/thr_saved";
+    let saved = make_agent("cx-saved", cwd, Some(saved_ref));
+    {
+        let mut book = agents.book.lock().unwrap();
+        book.active = "cx-saved".to_owned();
+        book.list.insert("cx-saved".to_owned(), saved.clone());
+    }
+    assert_eq!(agents.boot(&saved)?["status"], "ready");
+    let mut resumed_ref = None;
+    let saved_restarted = agents.restart_agent_with("cx-saved", |_h, c, f| {
+        resumed_ref = f.map(str::to_owned);
+        Ok(make_agent("cx-saved", c, f))
+    })?;
+    assert_eq!(saved_restarted["status"], "ready");
+    assert_eq!(resumed_ref.as_deref(), Some(saved_ref));
+    assert_eq!(saved_restarted["state"]["sessionFile"], saved_ref);
+
+    agents.shutdown();
+    Ok(())
+}

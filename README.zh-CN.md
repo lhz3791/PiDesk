@@ -1,7 +1,7 @@
 <div align="center">
   <img src="build/icons/128x128.png" width="84" height="84" alt="PiDesk" />
   <h1>PiDesk</h1>
-  <p><strong>为 <a href="https://github.com/earendil-works/pi">pi</a> 编程 Agent 打造的轻量、原生桌面工作台。</strong></p>
+  <p><strong>为 <a href="https://github.com/earendil-works/pi">pi</a>、<a href="https://github.com/openai/codex">Codex CLI</a> 与 <a href="https://opencode.ai/">OpenCode</a> 编程 Agent 打造的轻量、原生桌面工作台。</strong></p>
   <p>
     <a href="./README.md">English</a> · <strong>简体中文</strong>
   </p>
@@ -36,11 +36,11 @@
 
 ## 为什么选择 PiDesk？
 
-PiDesk 为你本机安装的 `pi` 编程 Agent 提供清爽流畅的原生桌面体验，同时**完全尊重 `pi` 本身的行为与数据**。
+PiDesk 为你本机安装的 `pi`、`codex` 与 `opencode` 编程 Agent 提供清爽流畅的原生桌面体验，同时**完全尊重各个 Agent 本身的行为与数据**。
 
 - **原生轻量（Tauri + Rust）** — 安装包仅约 2 MB，冷启动秒开不预先拉起 Agent，闲置内存占用极低，彻底告别 Electron 臃肿。
-- **100% 兼容原生 `pi`** — 直接通过官方 `pi --mode rpc` 协议通信，不魔改、不注入隐藏提示词。你已有的模型配置、鉴权凭证、扩展、Skill、MCP 服务与 `.jsonl` 会话历史全部原封不动复用，随时可在 PiDesk 和终端 `pi` 之间无缝切换。
-- **为多任务并行编码而生** — 在左侧项目树中同时管理多个代码仓库，每个会话运行在独立进程中互不打断，支持最多 4 路分屏同屏盯控，并内置文件预览编辑与 Git 变更面板。
+- **多引擎原生兼容** — 分别通过官方 `pi --mode rpc`、`codex app-server --stdio` 与 `opencode acp` 协议直连通信。你已有的模型配置、鉴权凭证、扩展、Skill、MCP 服务与会话历史全部原封不动复用，不注入隐藏提示词，无需迁移。
+- **秒开切换与多任务并行** — 按路径缓存渲染快照实现点击即刻出屏，支持 Pi / Codex / OpenCode 空闲进程原地复用，超长会话首屏仅加载尾部消息并按需向上分页；左侧项目树同时管理多个仓库，最多 4 路分屏同屏盯控。
 - **签名认证的应用内自动更新** — 依托 GitHub Releases 提供 Linux、Windows、macOS 全平台安装包，所有更新包均经 Ed25519 签名与 SHA-256 双重校验。
 
 ## 下载安装
@@ -54,7 +54,7 @@ PiDesk 为你本机安装的 `pi` 编程 Agent 提供清爽流畅的原生桌面
 | **Windows 10 / 11 (x64)**             | `pidesk-desktop_*_x86_64-setup.exe` / `.msi` | 用户级安装，支持静默应用内升级       |
 | **macOS 12+ (Apple Silicon / Intel)** | `PiDesk_*_aarch64.dmg` / `PiDesk_*_x64.dmg`  | 拖入 Applications 即可使用           |
 
-> **运行前提**：本机需安装 [Node.js 22.12+](https://nodejs.org/) 和 `pi` CLI（`npm i -g @earendil-works/pi-coding-agent`，并通过 `pi auth` 配好模型凭证）。
+> **运行前提**：本机需安装 [Node.js 22.12+](https://nodejs.org/) 以及至少一个本地编程 Agent CLI：**`pi`**（推荐默认，`npm i -g @earendil-works/pi-coding-agent` 并通过 `pi auth` 配好凭证）、**`codex`**（`codex app-server`）或 **`opencode`**（`opencode acp`）。PiDesk 启动时会自动探测已安装的 CLI。
 
 ## 核心特性
 
@@ -70,12 +70,12 @@ PiDesk 为你本机安装的 `pi` 编程 Agent 提供清爽流畅的原生桌面
 
 ### 高效工作流一览
 
-- **多项目会话树与 4 路分屏** — 同时打开多个仓库，会话按日期自动分组并支持置顶、重命名、归档与后台运行状态提示；支持把任意会话拖入或新建为并排分屏（最多 4 个窗格），跨项目并行推进任务互不干扰。
-- **清爽的对话流与内联代码 Diff** — 流式 Markdown 渲染与语法高亮、自动折叠的思考过程、有界工具输出预览；`edit` 工具卡片直接展示红绿配色 Diff 与 `+N -M` 变更统计，长对话依然一目了然。
+- **多引擎项目管理与 4 路分屏** — 输入框内可按会话随时切换 Pi、Codex CLI 或 OpenCode，也可在设置中指定默认引擎。左侧栏同时打开多个仓库，展示引擎标识、远端会话同步、置顶与后台运行状态提示，支持跨项目、跨引擎拖入最多 4 路并排分屏。
+- **瞬切体验与清爽对话流** — 点击切换即刻渲染路径缓存快照，Pi / Codex / OpenCode 空闲进程原地复用避免反复冷启动；大会话首屏仅下发尾部消息，滚动到顶部自动补载更早历史。内置流式 Markdown 高亮、自动折叠思考过程与内联红绿 Diff。
 - **内置文件浏览与 Git 面板** — 右侧栏直接浏览和编辑工作区文件、切换分支、查看 Unified / Split 差异、检索提交历史，还支持一键由模型总结变更并提交推送。
-- **模型切换、费用明细与 MCP 管理** — 输入框内联切换模型与推理深度（支持 `Ctrl/⌘+P` 快速轮换），按模型拆分查看 Token 与费用账单，并在设置弹窗中可视化管理自定义 Provider（`models.json`）与 MCP 服务器（`mcp.json`）。
-- **完备的会话掌控力** — 支持从任意历史节点分叉（Fork）、撤回重发（Revert）、查看会话树、站内全文搜索（`Ctrl/⌘+F`）、异常中断自动续跑，以及优先移入系统回收站的批量清理。
-- **多模态输入与扩展原生交互** — 支持剪贴板粘贴或系统文件选择器附加图片（单次最多 8 张、每张 10 MB）、从文件/Git 面板拖入文件路径引用、运行中随时插话引导（Steering），以及用原生弹窗响应 `pi` 扩展的交互请求。
+- **统一配置、费用明细与 MCP 管理** — 输入框内联切换模型、推理深度/effort、模式、审批与沙箱策略，按模型拆分查看 Token 与费用账单，通过原生弹窗响应权限确认，并在设置弹窗可视化管理 Pi（`models.json` / `mcp.json`）、Codex（`config.toml`）与 OpenCode 的 Provider 和 MCP 服务。
+- **完备的会话掌控力** — 在支持的引擎中从任意历史节点分叉（Fork）或撤回重发（Revert），支持查看会话树、站内全文搜索（`Ctrl/⌘+F`）、异常中断自动续跑，以及优先移入系统回收站的批量清理。
+- **多模态输入与扩展原生交互** — 支持剪贴板粘贴或系统文件选择器附加图片（单次最多 8 张、每张 10 MB）、从文件/Git 面板拖入文件路径引用、运行中随时插话引导（队列或直达 Steering），以及用原生弹窗响应 `pi` 扩展交互请求。
 
 ## 快捷键
 
@@ -141,29 +141,36 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 <summary><strong>架构与技术细节</strong></summary>
 
 ```text
-src-tauri/              跨平台 Tauri/Rust 宿主、pi RPC 子进程管理与原生系统服务
+src-tauri/              跨平台 Tauri/Rust 宿主、多引擎原生驱动与系统服务
+  src/
+    pi_backend.rs       Pi RPC 驱动（`pi --mode rpc`）
+    codex_backend*      Codex app-server 驱动（`codex app-server --stdio`）
+    acp_backend*        ACP 驱动（`opencode acp` 及兼容 Agent）
+    harness*            内置引擎注册表、CLI 探测与能力描述
+    session_index*      Codex / ACP 会话本地索引与远端同步
+    agent*              三阶段打开、空闲进程原地复用、回收与生命周期
 src/
   main/                 一次性 Node 兼容辅助脚本（config.cjs）
     tauri.ts            由 Rust 通过 stdin JSON 调用的入口
     app/                桌面设置、工作区与状态管理
     features/runtime/   pi CLI 探测与运行时解析
     features/sessions/  会话 JSONL 读取与编辑
-    features/           git、mcp、providers、trust、updates、workspace
-    platform/           宿主底层工具封装
+    features/           git、mcp（Pi/Codex/OpenCode）、providers、trust、updates、workspace
+    platform/           atomic-write、codex-toml、opencode-config 等底层封装
   renderer/src/
-    app/                窗口外壳、Tauri IPC 桥接与 Zustand 状态库
-    features/chat/      对话流、输入框、流式事件归并
-    features/sessions/  侧边栏项目树、预览与会话操作
+    app/                窗口外壳、Tauri IPC 桥接、详情缓存与 Zustand 状态库
+    features/chat/      对话流、路径缓存、尾部分页、输入框、流式事件归并
+    features/sessions/  侧边栏项目树、引擎标识、预览与会话操作
     features/split/     多窗格分屏独立状态管理
     features/           workspace、viewer、models、settings、dialogs、status、notices
     shared/{ui,lib}/    通用组件与纯函数库
     i18n/               中英文词条（en 定义键名，zh 逐项校验）
-  shared/protocol/      IPC 契约与 pi RPC 协议类型
-  shared/domain/        设置、内容、错误与压缩相关纯逻辑
+  shared/protocol/      IPC 契约与统一线协议类型
+  shared/domain/        引擎、设置、内容、错误与压缩相关纯逻辑
 ```
 
-- **零注入、零重复实现** — PiDesk 不会向 `pi` 注入隐藏系统提示词或私有扩展；模型请求、工具调用、上下文压缩与消息队列全部交由 `pi` 原生负责。
-- **休眠启动与低内存优化** — 冷启动直接读取本地历史渲染界面，焦点落入输入框时才异步唤醒 `pi`；闲置时支持通过私有通道发送异步 V8 GC 提示（可通过 `PIDESK_IDLE_GC=0` 关闭），超过 1 KiB 的工具输出按需从有界临时文件加载。
+- **零注入、零重复实现** — PiDesk 不会向任何 Agent 注入隐藏系统提示词或私有扩展；模型请求、工具调用、上下文压缩与消息队列全部交由当前引擎原生负责。
+- **休眠启动、进程复用与尾部分页** — 冷启动直接读取本地历史渲染界面；切换会话原地复用 Pi / Codex / OpenCode 空闲进程并即刻展示路径缓存预览，长会话首屏仅加载尾部消息并按需向上补载；闲置 `pi` 子进程支持异步 V8 GC 提示（可通过 `PIDESK_IDLE_GC=0` 关闭），超过 1 KiB 的工具输出按需从有界临时文件加载。
 - **CLI 查找顺序** — `PIDESK_CLI`（或 `piCliPath` 设置）→ 安装包内置 `resources/pi-cli/cli.js` → 工作区 `node_modules/@earendil-works/pi-coding-agent` → `PATH` 中的 `pi` → `~/.pi/agent/install/releases/` 最新版本。
 - **Linux 高级环境变量** — `PIDESK_GTK_BACKGROUND=1` 恢复 GTK 背景绘制，`PIDESK_CURSOR_BLINK=1` 恢复输入框光标闪烁，`GTK_USE_PORTAL=0` 优先使用 GTK 原生文件选择器。
 

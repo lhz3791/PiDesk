@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import type { HarnessId } from "@shared/domain/harness";
 import { errorMessage } from "@shared/domain/errors";
 import type {
 	BuiltinProviderSummary,
@@ -31,9 +32,45 @@ type ProviderTab = "custom" | "builtin";
  * A saved endpoint restarts the open pi process because that is the only way pi
  * picks the file up; a default does not, since pi reads it on the next start.
  */
+function buildEffectiveBuiltins(
+	harness: HarnessId,
+	builtinList: BuiltinProviderSummary[],
+	customProviders: ModelProviderSummary[],
+	models: ReturnType<typeof usePiStore.getState>["models"],
+): BuiltinProviderSummary[] {
+	if (harness === "pi") return builtinList;
+	const customIds = new Set(customProviders.map((entry) => entry.id));
+	const grouped = new Map<string, BuiltinProviderSummary>();
+	for (const model of models) {
+		if (customIds.has(model.provider)) continue;
+		const existing = grouped.get(model.provider);
+		const item = {
+			id: model.id,
+			name: model.name,
+			reasoning: model.reasoning,
+			input: model.input,
+			contextWindow: model.contextWindow,
+			maxTokens: model.maxTokens,
+		};
+		if (existing) existing.models.push(item);
+		else {
+			grouped.set(model.provider, {
+				id: model.provider,
+				name: model.provider,
+				baseUrl: "",
+				api: model.api,
+				auth: "api_key",
+				models: [item],
+			});
+		}
+	}
+	return [...grouped.values()];
+}
+
 export function ProviderDialog({ onClose }: { onClose: () => void }) {
 	const t = useT();
 	const applyModelProviders = usePiStore((state) => state.applyModelProviders);
+	const activeHarness = usePiStore((state) => state.activeHarness);
 	const setModel = usePiStore((state) => state.setModel);
 	const sessionModel = usePiStore((state) => state.session?.model);
 	const models = usePiStore((state) => state.models);
@@ -49,24 +86,31 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 
 	useEffect(() => {
 		let cancelled = false;
-		Promise.all([window.pi.listModelProviders(), window.pi.listBuiltinProviders()]).then(
+		Promise.all([window.pi.listModelProviders(activeHarness), window.pi.listBuiltinProviders(activeHarness)]).then(
 			([next, builtinList]) => {
 				if (cancelled) return;
+				setError(null);
 				setConfig(next);
 				setBuiltins(builtinList);
+				const resolvedBuiltins = buildEffectiveBuiltins(
+					activeHarness,
+					builtinList,
+					next.providers,
+					usePiStore.getState().models,
+				);
 				// The provider that owns the default opens itself on its own tab: the
 				// checked mark is the answer to the question the screen was opened with.
 				const ownerCustom = providerOfDefault(next.providers, next.defaultModel);
-				const ownerBuiltin = ownerCustom ? undefined : providerOfDefault([], next.defaultModel, builtinList);
+				const ownerBuiltin = ownerCustom ? undefined : providerOfDefault([], next.defaultModel, resolvedBuiltins);
 				const initialTab: ProviderTab = ownerBuiltin
 					? "builtin"
 					: ownerCustom || next.providers.length
 						? "custom"
-						: builtinList.length
+						: resolvedBuiltins.length
 							? "builtin"
 							: "custom";
 				setTab(initialTab);
-				setExpanded(ownerBuiltin?.id ?? ownerCustom?.id ?? next.providers[0]?.id ?? builtinList[0]?.id ?? null);
+				setExpanded(ownerBuiltin?.id ?? ownerCustom?.id ?? next.providers[0]?.id ?? resolvedBuiltins[0]?.id ?? null);
 			},
 			(cause: unknown) => {
 				if (!cancelled) setError(errorMessage(cause));
@@ -75,7 +119,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [activeHarness]);
 
 	// Escape backs out of the form first, then out of the dialog; nothing closes
 	// while a save is in flight.
@@ -96,7 +140,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 		if (next === tab) return;
 		setTab(next);
 		setPendingDelete(null);
-		const list = next === "custom" ? (config?.providers ?? []) : builtins;
+		const list = next === "custom" ? (config?.providers ?? []) : effectiveBuiltins;
 		const owner = providerOfDefault(list, config?.defaultModel);
 		setExpanded(owner?.id ?? list[0]?.id ?? null);
 	};
@@ -106,7 +150,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 		setBusy(true);
 		setError(null);
 		try {
-			setConfig(await window.pi.deleteModelProvider(id));
+			setConfig(await window.pi.deleteModelProvider(id, activeHarness));
 			setPendingDelete(null);
 			await apply();
 		} catch (cause) {
@@ -123,7 +167,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 		setBusy(true);
 		setError(null);
 		try {
-			setConfig(await window.pi.setDefaultModel(model));
+			setConfig(await window.pi.setDefaultModel(model, activeHarness));
 			if (model) setExpanded(model.provider);
 		} catch (cause) {
 			setError(errorMessage(cause));
@@ -133,7 +177,10 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 	};
 
 	const customRows = config?.providers ?? [];
-	const rows = tab === "custom" ? customRows : builtins;
+	// For ACP harnesses (e.g. OpenCode), surface live session models whose provider
+	// isn't in the custom config as built-in providers so the two-tab UX stays identical.
+	const effectiveBuiltins = buildEffectiveBuiltins(activeHarness, builtins, customRows, models);
+	const rows = tab === "custom" ? customRows : effectiveBuiltins;
 
 	return (
 		<DialogBackdrop onDismiss={() => (busy ? undefined : editing ? setEditing(null) : onClose())}>
@@ -144,6 +191,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 				{editing ? (
 					<ProviderForm
 						provider={editing === "new" ? undefined : editing}
+						harness={activeHarness}
 						onCancel={() => setEditing(null)}
 						onSaved={(next) => {
 							setConfig(next);
@@ -179,7 +227,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 							{config ? (
 								<ProviderDefaultCard
 									config={config}
-									builtinProviders={builtins}
+									builtinProviders={effectiveBuiltins}
 									busy={busy}
 									sessionModel={sessionModel}
 									// pi only serves models it has a key for; the list is its own answer,
@@ -234,7 +282,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 									<div className="mcp-empty">
 										{tab === "custom"
 											? t("provider.empty")
-											: runtimeMissing
+											: activeHarness === "pi" && runtimeMissing
 												? t("provider.builtinMissingPi")
 												: t("provider.builtinEmpty")}
 									</div>

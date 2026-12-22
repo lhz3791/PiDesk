@@ -78,6 +78,7 @@
 	   them. Leave room for the scaled resize border outside the full grab area. */
 	--resize-inset: 6px;
 	--scrollbar-size: 14px;
+	--button-radius: 8px;
 	/* Side rail widths: the rail and the body inside it read the same token, so
 	   the body can keep its full width while the rail animates its fold. */
 	--sidebar-width: 288px;
@@ -200,6 +201,7 @@ body {
 }
 
 button {
+	border-radius: var(--button-radius);
 	font: inherit;
 	color: inherit;
 	background: transparent;
@@ -341,7 +343,6 @@ button:enabled:is(:hover, :focus-visible, [aria-expanded="true"], [aria-pressed=
 	place-items: center;
 	width: 32px;
 	padding: 0;
-	border-radius: 0;
 	color: inherit;
 	background: transparent;
 	outline-offset: -2px;
@@ -393,7 +394,6 @@ html[data-platform="darwin"] .window-controls {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	border-radius: 7px;
 	color: inherit;
 }
 
@@ -476,7 +476,7 @@ html[data-platform="darwin"] .window-controls {
 	height: 32px;
 	margin: 1px 0;
 	padding: 0 7px 0 8px;
-	border-radius: 6px;
+	border-radius: var(--button-radius);
 	font-size: var(--font-body);
 	cursor: pointer;
 	user-select: none;
@@ -776,7 +776,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	gap: 5px;
 	padding: 0;
 	height: 32px;
-	border-radius: 8px;
 	font-size: var(--font-ui);
 	font-weight: 500;
 	color: var(--text-muted);
@@ -851,7 +850,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	align-items: center;
 	gap: 10px;
 	min-height: 36px;
-	border-radius: 9px;
 	padding: 0 10px;
 	font-size: var(--font-ui);
 	transition: background 0.12s ease;
@@ -945,7 +943,7 @@ aside:has(> .panel-resizer[data-dragging]) {
 	display: flex;
 	align-items: center;
 	padding-right: 4px;
-	border-radius: 9px;
+	border-radius: var(--button-radius);
 }
 
 .project-tree[data-reordering="true"],
@@ -973,9 +971,9 @@ aside:has(> .panel-resizer[data-dragging]) {
 	z-index: 60;
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 6px;
 	padding: 0 10px;
-	border-radius: 9px;
+	border-radius: var(--button-radius);
 	border: 1px solid var(--border-strong);
 	background: var(--bg-elevated);
 	color: var(--text);
@@ -1000,7 +998,7 @@ aside:has(> .panel-resizer[data-dragging]) {
 	min-width: 0;
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 6px;
 	padding: 0 0 0 10px;
 	min-height: 34px;
 	text-align: left;
@@ -1056,7 +1054,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	   one rail of equally shaped controls. */
 	width: 24px;
 	height: 24px;
-	border-radius: 5px;
 	padding: 0;
 	border: none;
 	background: transparent;
@@ -1125,14 +1122,14 @@ aside:has(> .panel-resizer[data-dragging]) {
 	}
 }
 
-/* The folder label and its sessions start on the same column. Keep the
-   highlight inset so the session belongs visually to its folder. */
+/* The harness icon already offsets the title. A small inset keeps the
+   session highlight nested under its folder. */
 .project-body {
 	display: flex;
 	flex-direction: column;
 	gap: 1px;
 	min-height: 0;
-	padding-left: 28px;
+	padding-left: 8px;
 }
 
 .project-body .project-empty {
@@ -1191,13 +1188,12 @@ aside:has(> .panel-resizer[data-dragging]) {
 	display: flex;
 	gap: 2px;
 	padding: 3px;
-	border-radius: 999px;
+	border-radius: calc(var(--button-radius) + 3px);
 	background: var(--hover);
 }
 
 .panel-tab {
 	padding: 3px 11px;
-	border-radius: 999px;
 	font-size: 11.5px;
 	font-weight: 500;
 	color: var(--text-faint);
@@ -1255,7 +1251,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	justify-content: center;
 	width: 24px;
 	height: 24px;
-	border-radius: 8px;
 	transition:
 		color 0.12s ease,
 		background 0.12s ease;
@@ -1305,7 +1300,7 @@ aside:has(> .panel-resizer[data-dragging]) {
 	position: relative;
 	display: flex;
 	width: 100%;
-	border-radius: 10px;
+	border-radius: var(--button-radius);
 	/* The row is the target, not just the title inside it: a click on the indent of
 	   a fork or on the strip beside the menu lands on the same session. */
 	cursor: pointer;
@@ -1371,7 +1366,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	text-align: left;
 	border: 1px solid transparent;
 	padding: 4px 9px 4px calc(9px + var(--fork-indent, 0px));
-	border-radius: inherit;
 }
 
 /* The age and menu share the trailing slot. */
@@ -1409,7 +1403,8 @@ aside:has(> .panel-resizer[data-dragging]) {
 .session-row-text {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	/* The 12px logo already has 4px on each side inside its status ring. */
+	gap: 1px;
 	min-width: 0;
 	flex: 1;
 }
@@ -1425,6 +1420,7 @@ aside:has(> .panel-resizer[data-dragging]) {
 
 .session-item-age {
 	margin-left: auto;
+	padding-left: 5px;
 	flex: none;
 	font-size: var(--font-caption);
 	color: var(--text-muted);
@@ -1432,21 +1428,15 @@ aside:has(> .panel-resizer[data-dragging]) {
 	white-space: nowrap;
 }
 
-/* The 17px folder starts at 10px and the row at 28px. Centre both
-   indicators on the folder, outside the highlight and the fork indent. */
+/* Overlays the outer perimeter of `.session-harness-badge` so the logo and
+   run status share one unified 20×20 icon slot. */
 .session-mark {
 	position: absolute;
-	left: -9.5px;
-	top: 50%;
-	transform: translate(-50%, -50%);
+	inset: 0;
 	display: grid;
+	place-items: center;
 	color: var(--warning);
 	pointer-events: none;
-}
-
-/* The selection button adds a 1px border to the containing block. */
-.session-list[data-selecting="true"] .session-mark {
-	left: -10.5px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1482,6 +1472,9 @@ aside:has(> .panel-resizer[data-dragging]) {
 
 /* A steady green mark means a background run finished unseen. */
 .session-mark[data-state="finished"] {
+	inset: auto;
+	top: 1px;
+	right: 1px;
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
@@ -1518,7 +1511,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	display: block;
 	width: 100%;
 	padding: 6px 10px;
-	border-radius: 8px;
 	border: none;
 	background: none;
 	color: var(--text-muted);
@@ -1564,7 +1556,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	width: 22px;
 	height: 22px;
 	padding: 0;
-	border-radius: 6px;
 	color: var(--text-muted);
 	font-size: 14px;
 	line-height: 1;
@@ -1614,7 +1605,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 .row-menu-item {
 	display: block;
 	padding: 6px 10px;
-	border-radius: 8px;
 	text-align: left;
 	font-size: var(--font-ui);
 	color: var(--text-muted);
@@ -1720,7 +1710,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	place-items: center;
 	min-height: 28px;
 	padding: 0 12px;
-	border-radius: 999px;
 	border: 1px solid;
 	font-size: 11.5px;
 	font-weight: 500;
@@ -1845,7 +1834,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	padding: 5px 8px;
-	border-radius: 8px;
 	color: var(--accent);
 	font-weight: 500;
 }
@@ -1873,14 +1861,13 @@ aside:has(> .panel-resizer[data-dragging]) {
 	display: flex;
 	gap: 2px;
 	padding: 3px;
-	border-radius: 999px;
+	border-radius: calc(var(--button-radius) + 3px);
 	background: var(--hover);
 }
 
 .settings-choices button {
 	flex: 1;
 	padding: 4px 0;
-	border-radius: 999px;
 	font-size: 11.5px;
 	color: var(--text-faint);
 	white-space: nowrap;
@@ -1916,7 +1903,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	gap: 9px;
 	width: 100%;
 	padding: 6px 8px;
-	border-radius: 8px;
 	text-align: left;
 	font-size: 11.5px;
 	color: var(--text);
@@ -2084,13 +2070,16 @@ aside:has(> .panel-resizer[data-dragging]) {
 	font-variant-numeric: tabular-nums;
 	gap: 6px;
 	padding: 3px 10px;
-	border-radius: 999px;
 	border: 1px solid var(--border);
 	background: var(--bg-elevated);
 	font-size: 11.5px;
 	font-weight: 500;
 	color: var(--text-muted);
 	white-space: nowrap;
+}
+
+span.pill {
+	border-radius: 999px;
 }
 
 .pill[data-tone="live"] {
@@ -2176,14 +2165,12 @@ aside:has(> .panel-resizer[data-dragging]) {
 
 .text-button {
 	padding: 4px 11px;
-	border-radius: 999px;
 	border: 1px solid var(--border);
 	background: var(--bg-elevated);
 	color: var(--text-muted);
 	font-size: 11.5px;
 }
 
-/* Circular icon button matching the status pill and window controls beside it. */
 .text-button.icon-toggle {
 	display: inline-flex;
 	align-items: center;
@@ -2191,7 +2178,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	border-radius: 50%;
 }
 
 .text-button.icon-toggle svg {
@@ -2353,7 +2339,6 @@ aside:has(> .panel-resizer[data-dragging]) {
 .insights-compact {
 	flex: none;
 	padding: 5px 10px;
-	border-radius: 7px;
 	border: 1px solid var(--accent-border);
 	background: var(--accent-soft);
 	color: var(--accent);
@@ -2600,7 +2585,6 @@ button.split-pane-title:hover .split-pane-name {
 	height: 22px;
 	padding: 0;
 	border: 0;
-	border-radius: 5px;
 	background: none;
 	color: var(--text-faint);
 	cursor: pointer;
@@ -2852,6 +2836,32 @@ button.split-pane-title:hover .split-pane-name {
 	margin-top: 18px;
 }
 
+.transcript-load-earlier {
+	display: flex;
+	justify-content: center;
+	padding: 8px 0 2px;
+}
+
+.transcript-load-earlier-btn {
+	font-size: 12px;
+	color: var(--text-muted);
+	background: var(--bg-sunken);
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	padding: 4px 12px;
+	cursor: pointer;
+}
+
+.transcript-load-earlier-btn:hover:not(:disabled) {
+	color: var(--text);
+	border-color: var(--border-strong);
+}
+
+.transcript-load-earlier-btn:disabled {
+	opacity: 0.65;
+	cursor: default;
+}
+
 /* One turn can produce several assistant messages (text, tool call, more text).
    They belong together, so a smaller gap keeps them reading as one answer
    instead of separate messages with a blank row in between. */
@@ -3022,7 +3032,6 @@ button.split-pane-title:hover .split-pane-name {
 	align-items: center;
 	gap: 4px;
 	padding: 4px 9px;
-	border-radius: 7px;
 	border: 1px solid var(--border-strong);
 	background: var(--bg-elevated);
 	color: var(--text-muted);
@@ -3051,7 +3060,6 @@ button.split-pane-title:hover .split-pane-name {
 
 .setup-link {
 	padding: 4px 10px;
-	border-radius: 8px;
 	border: 1px solid var(--border-strong);
 	background: var(--bg-elevated);
 	font-size: var(--font-ui);
@@ -3067,7 +3075,6 @@ button.split-pane-title:hover .split-pane-name {
 	align-items: center;
 	gap: 6px;
 	padding: 6px 14px;
-	border-radius: 8px;
 	background: var(--accent);
 	color: var(--on-accent);
 	font-size: var(--font-ui);
@@ -3303,7 +3310,6 @@ button.split-pane-title:hover .split-pane-name {
 	margin-top: 3px;
 	padding: 0;
 	border: 1px solid transparent;
-	border-radius: 8px;
 	background: var(--bg-elevated);
 	color: var(--text-faint);
 	opacity: 0;
@@ -3581,7 +3587,6 @@ button.split-pane-title:hover .split-pane-name {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	border-radius: 50%;
 	line-height: 0;
 	background: var(--accent);
 	color: var(--on-accent);
@@ -3798,10 +3803,12 @@ button.split-pane-title:hover .split-pane-name {
 }
 
 .tool-name {
-	/* The name and the status are fixed labels, not the row's slack: a squeezed
-	   heading (a narrow split pane) must ellipsize the summary, never break
-	   "成功" across two lines between two CJK characters. */
-	flex: none;
+	/* ACP tools can use an entire command as their title. Let the summary
+	   give up space first, then truncate the title before the trailing stats. */
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--tool);
 	font-weight: 600;
@@ -3942,7 +3949,6 @@ button.split-pane-title:hover .split-pane-name {
 .tool-image {
 	padding: 0;
 	border: 1px solid var(--border-strong);
-	border-radius: 8px;
 	background: none;
 	line-height: 0;
 	cursor: zoom-in;
@@ -4054,7 +4060,6 @@ button.split-pane-title:hover .split-pane-name {
 .trust-actions .text-button {
 	padding: 4px 10px;
 	border: 1px solid var(--border-strong);
-	border-radius: 7px;
 	background: var(--bg-elevated);
 }
 
@@ -4095,7 +4100,6 @@ button.split-pane-title:hover .split-pane-name {
 	padding: 0;
 	width: 20px;
 	height: 20px;
-	border-radius: 6px;
 }
 
 .notice-actions button:hover,
@@ -4172,7 +4176,6 @@ button.split-pane-title:hover .split-pane-name {
 	justify-content: center;
 	width: 24px;
 	height: 24px;
-	border-radius: 50%;
 	border: none;
 	background: none;
 	color: var(--text-muted);
@@ -4212,7 +4215,6 @@ button.split-pane-title:hover .split-pane-name {
 	align-items: center;
 	gap: 6px;
 	padding: 6px 13px;
-	border-radius: 999px;
 	border: 1px solid var(--border-strong);
 	background: var(--bg-elevated);
 	color: var(--text-muted);
@@ -4302,7 +4304,6 @@ button.split-pane-title:hover .split-pane-name {
 	max-width: 260px;
 	padding: 3px 8px;
 	border: none;
-	border-radius: 999px;
 	background: transparent;
 	color: var(--text-muted);
 	font-family: inherit;
@@ -4354,13 +4355,37 @@ button.split-pane-title:hover .split-pane-name {
 	box-shadow: 0 10px 26px var(--shadow-strong);
 }
 
+/* Share the icon, name and status columns across all harnesses. */
+.strip-menu[data-kind="harness"] {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr) max-content;
+	column-gap: min(8px, 3cqi);
+	width: max-content;
+	min-width: 0;
+	max-width: min(320px, 100cqi - 6px);
+	max-height: min(42vh, 300px);
+	overflow-y: auto;
+}
+
+.strip-menu[data-kind="harness"] .strip-menu-item {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	column-gap: inherit;
+	padding-inline: min(10px, 4cqi);
+}
+
+.strip-menu[data-kind="harness"] .strip-menu-name {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .strip-menu-item {
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	padding: 6px 10px;
 	border: none;
-	border-radius: 9px;
 	background: transparent;
 	color: var(--text-muted);
 	font-family: inherit;
@@ -4383,6 +4408,27 @@ button.split-pane-title:hover .split-pane-name {
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
+}
+
+.strip-menu-item:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.strip-menu-item:disabled:hover {
+	background: transparent;
+	color: var(--text-muted);
+}
+
+.strip-menu-meta {
+	margin-left: auto;
+	font-size: var(--font-caption);
+	color: var(--text-faint);
+}
+
+.strip-menu-item > .strip-menu-check {
+	margin-left: auto;
+	flex: none;
 }
 
 .composer-box {
@@ -4490,7 +4536,6 @@ button.split-pane-title:hover .split-pane-name {
 .composer-chip-lead .zoomable-image {
 	width: 100%;
 	height: 100%;
-	border-radius: 0;
 }
 
 /* A long name ellipses instead of widening the chip, which would push the
@@ -4518,7 +4563,6 @@ button.split-pane-title:hover .split-pane-name {
 	   centring then clamps the glyph to one side instead of centring it. */
 	padding: 0;
 	border: none;
-	border-radius: 50%;
 	background: transparent;
 	color: var(--text-faint);
 	font-size: 11px;
@@ -4543,7 +4587,6 @@ button.split-pane-title:hover .split-pane-name {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	border-radius: 50%;
 	border: 1px solid var(--border);
 	background: var(--bg-elevated);
 	color: var(--text-muted);
@@ -4575,7 +4618,7 @@ button.split-pane-title:hover .split-pane-name {
 	margin-left: 6px;
 }
 
-/* Icon-only stop: circular and matched to the 28px rail height alongside send.
+/* Match the 28px send button on the same rail.
    The SVG ring spins with the GPU-composited `session-spin` transform so it
    stays smooth in WebKitGTK without repaints. */
 .stop-button {
@@ -4587,7 +4630,6 @@ button.split-pane-title:hover .split-pane-name {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	border-radius: 50%;
 	border: none;
 	background: var(--danger-soft);
 	color: var(--danger);
@@ -4628,7 +4670,6 @@ button.split-pane-title:hover .split-pane-name {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	border-radius: 50%;
 	background: var(--gradient-accent);
 	color: var(--on-accent);
 }
@@ -4683,7 +4724,6 @@ button.split-pane-title:hover .split-pane-name {
 	display: block;
 	padding: 0;
 	border: none;
-	border-radius: 8px;
 	background: none;
 	line-height: 0;
 	cursor: zoom-in;
@@ -4730,7 +4770,6 @@ button.split-pane-title:hover .split-pane-name {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	border-radius: 50%;
 	border: 1px solid var(--border-strong);
 	background: var(--bg-elevated);
 	color: var(--text-muted);
@@ -4806,7 +4845,6 @@ button.split-pane-title:hover .split-pane-name {
 .dialog-option {
 	text-align: left;
 	padding: 7px 11px;
-	border-radius: 10px;
 	border: 1px solid var(--border);
 	background: var(--bg-sunken);
 	font-size: var(--font-ui);
@@ -4877,7 +4915,7 @@ button.split-pane-title:hover .split-pane-name {
 	/* The card supplies the outer inset; this is only the hover's own breathing
 	   room, the same 6px the context card's rows keep beside their figures. */
 	padding: 4px 6px;
-	border-radius: 7px;
+	border-radius: var(--button-radius);
 	color: var(--text);
 }
 
@@ -5036,7 +5074,6 @@ button.split-pane-title:hover .split-pane-name {
 	gap: 4px;
 	padding: 1px 7px;
 	border: 1px solid var(--border);
-	border-radius: 99px;
 	background: transparent;
 	font: inherit;
 	font-size: 10.5px;
@@ -5085,7 +5122,6 @@ button.split-pane-title:hover .split-pane-name {
 	height: 22px;
 	padding: 0;
 	border: 1px solid transparent;
-	border-radius: 6px;
 	background: none;
 	color: var(--text-faint);
 	opacity: 0;
@@ -5388,7 +5424,6 @@ button.split-pane-title:hover .split-pane-name {
 	gap: 8px;
 	padding: 4px 6px;
 	border: 0;
-	border-radius: 6px;
 	background: none;
 	font: inherit;
 	font-size: 11px;
@@ -5524,7 +5559,6 @@ button.usage-row:hover {
 	max-width: 240px;
 	min-width: 0;
 	padding: 0 7px;
-	border-radius: 999px;
 	font-size: var(--font-ui);
 	color: var(--text-muted);
 }
@@ -5661,6 +5695,31 @@ button.usage-row:hover {
 	width: 200px;
 }
 
+.session-config-popover[data-kind="option"] {
+	width: max-content;
+	max-width: min(280px, 100cqi - 26px);
+}
+
+/* Share the label and current-marker columns so changing selection keeps the same width. */
+.session-config-popover[data-kind="option"] .picker-list {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) max-content;
+	column-gap: min(12px, 4cqi);
+}
+
+.session-config-popover[data-kind="option"] .picker-option {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	column-gap: inherit;
+	padding-inline: min(9px, 3cqi);
+}
+
+.session-config-popover[data-kind="option"] .picker-option-label {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .picker-scope .panel-tab {
 	flex: 1;
 	min-width: 0;
@@ -5720,7 +5779,6 @@ button.usage-row:hover {
 	justify-content: space-between;
 	gap: 12px;
 	padding: 7px 9px;
-	border-radius: 7px;
 	border: 1px solid transparent;
 	text-align: left;
 }
@@ -5776,7 +5834,6 @@ button.usage-row:hover {
 
 .dialog-footer .primary {
 	padding: 5px 14px;
-	border-radius: 8px;
 	background: var(--accent);
 	color: var(--on-accent);
 	font-weight: 500;
@@ -5930,7 +5987,6 @@ button.usage-row:hover {
 	width: 22px;
 	height: 22px;
 	padding: 0;
-	border-radius: 6px;
 	color: var(--text-muted);
 }
 
@@ -5987,13 +6043,12 @@ button.usage-row:hover {
 	grid-template-columns: repeat(4, minmax(0, 1fr));
 	gap: 4px;
 	padding: 3px;
-	border-radius: 8px;
+	border-radius: calc(var(--button-radius) + 3px);
 	background: var(--hover-subtle);
 }
 
 .mcp-exposure button {
 	padding: 5px 6px;
-	border-radius: 6px;
 	font-size: 11.5px;
 	color: var(--text-faint);
 	white-space: nowrap;
@@ -6207,7 +6262,6 @@ button.usage-row:hover {
 	width: 20px;
 	height: 20px;
 	padding: 0;
-	border-radius: 5px;
 	color: var(--text-faint);
 }
 
@@ -6263,7 +6317,6 @@ button.usage-row:hover {
 	width: 24px;
 	height: 24px;
 	padding: 0;
-	border-radius: 6px;
 	color: var(--text-faint);
 	transition:
 		color 0.12s ease,
@@ -6339,13 +6392,12 @@ button.usage-row:hover {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 4px;
 	padding: 3px;
-	border-radius: 8px;
+	border-radius: calc(var(--button-radius) + 3px);
 	background: var(--hover-subtle);
 }
 
 .provider-apis button {
 	padding: 5px 8px;
-	border-radius: 6px;
 	font-size: 11.5px;
 	color: var(--text-faint);
 	text-align: center;
@@ -6424,7 +6476,6 @@ button.usage-row:hover {
 	flex: none;
 	width: 28px;
 	height: 28px;
-	border-radius: 6px;
 	color: var(--text-faint);
 }
 
@@ -6589,7 +6640,6 @@ button.usage-row:hover {
 	gap: 8px;
 	min-width: 0;
 	padding: 5px 9px;
-	border-radius: 7px;
 	border: 1px solid transparent;
 	text-align: left;
 	font-size: var(--font-ui);
@@ -6640,7 +6690,7 @@ button.usage-row:hover {
 	align-items: center;
 	max-width: 180px;
 	padding: 1px;
-	border-radius: 999px;
+	border-radius: var(--button-radius);
 	border: 1px solid var(--border);
 	background: var(--bg-sunken);
 	font-size: 11.5px;
@@ -6667,7 +6717,7 @@ button.usage-row:hover {
 	white-space: nowrap;
 }
 
-/* A delete badge on the chip's top-right corner, outside the pill: it is out of
+/* A delete badge on the chip's top-right corner, outside the chip: it is out of
    flow, so revealing it never moves the chip or its neighbours. It stays in the
    tab order and shows on `focus-within` as well, which is what keeps it reachable
    from the keyboard. The padding reset is what keeps the drawn cross centred,
@@ -6682,7 +6732,6 @@ button.usage-row:hover {
 	width: 17px;
 	height: 17px;
 	padding: 0;
-	border-radius: 50%;
 	border: 1px solid var(--border-strong);
 	background: var(--bg-elevated);
 	box-shadow: 0 1px 4px var(--shadow);
@@ -6757,7 +6806,6 @@ button.usage-row:hover {
 	gap: 6px;
 	width: 100%;
 	padding: 5px 8px;
-	border-radius: 7px;
 	text-align: left;
 	font-family: inherit;
 	font-size: var(--font-ui);
@@ -6819,7 +6867,6 @@ button.usage-row:hover {
 	gap: 5px;
 	max-width: 100%;
 	padding: 3px 4px;
-	border-radius: 6px;
 	font-family: var(--mono);
 	font-size: var(--font-ui);
 	color: var(--text);
@@ -6872,7 +6919,6 @@ button.usage-row:hover {
 	display: block;
 	width: 100%;
 	padding: 5px 8px;
-	border-radius: 6px;
 	text-align: left;
 	font-family: var(--mono);
 	font-size: 11px;
@@ -7078,7 +7124,6 @@ button.usage-row:hover {
 	min-width: 0;
 	height: 28px;
 	padding: 0 8px;
-	border-radius: 7px;
 	text-align: left;
 	font-weight: 500;
 	font-size: var(--font-ui);
@@ -7133,7 +7178,6 @@ button.usage-row:hover {
 	width: 20px;
 	height: 20px;
 	padding: 0;
-	border-radius: 5px;
 }
 
 .git-history-search button:hover,
@@ -8034,7 +8078,6 @@ button.usage-row:hover {
 .crash-screen button {
 	padding: 6px 16px;
 	border: 1px solid var(--accent-border);
-	border-radius: 9px;
 	background: var(--accent-soft);
 	color: var(--text);
 	font-size: 12px;
@@ -8043,4 +8086,269 @@ button.usage-row:hover {
 
 .crash-screen button:hover {
 	background: var(--accent-soft-weak);
+}
+
+/* --------------------------------------------------------------------------
+   Multi-harness badges, new-session picker, settings list, and permissions
+   -------------------------------------------------------------------------- */
+
+.harness-logo {
+	flex: none;
+}
+
+.session-harness-badge {
+	position: relative;
+	/* Give the ring more space without shifting the title. */
+	left: -3px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 20px;
+	height: 20px;
+	color: var(--text-faint);
+	transition: color 0.12s ease;
+}
+
+.session-row:hover .session-harness-badge,
+.session-row[data-active="true"] .session-harness-badge {
+	color: var(--text-muted);
+}
+
+.session-harness-badge[data-run="running"] {
+	color: var(--text);
+}
+
+.settings-harness-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.settings-harness-control {
+	position: relative;
+	display: flex;
+	align-items: center;
+	margin-left: auto;
+	flex: none;
+}
+
+.settings-harness-trigger {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 8px;
+	border: 1px solid var(--border);
+	background: var(--bg-elevated);
+	color: var(--text);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.settings-harness-trigger:hover,
+.settings-harness-trigger[data-open="true"] {
+	border-color: var(--border-strong);
+	background: var(--bg-sunken);
+}
+
+.settings-harness-popover {
+	position: absolute;
+	right: 0;
+	bottom: calc(100% + 4px);
+	z-index: 50;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 196px;
+	max-height: 220px;
+	overflow-y: auto;
+	padding: 4px;
+	border: 1px solid var(--border-strong);
+	border-radius: 10px;
+	background: var(--bg-elevated);
+	box-shadow: 0 8px 24px var(--shadow);
+}
+
+.settings-harness-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 5px 8px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--text);
+	font-size: 12px;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.settings-harness-item:hover:not(:disabled) {
+	background: var(--bg-sunken);
+}
+
+.settings-harness-item[data-active="true"] {
+	border-color: var(--accent-border);
+	background: var(--accent-soft);
+}
+
+.settings-harness-item:disabled {
+	color: var(--text-faint);
+	cursor: not-allowed;
+}
+
+.settings-harness-meta {
+	font-size: var(--font-caption);
+	color: var(--text-faint);
+}
+
+/* ---------- tool permissions ---------- */
+
+.permission-dialog {
+	display: flex;
+	flex-direction: column;
+	width: min(448px, calc(100vw - 24px));
+	max-height: calc(100vh - 32px);
+	border-radius: 14px;
+	outline: none;
+}
+
+.permission-header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 12px 12px 8px 16px;
+}
+
+.permission-header > svg {
+	flex: none;
+	color: var(--accent);
+}
+
+.permission-header h2 {
+	font-size: 14px;
+	font-weight: 600;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.dialog-tool-name {
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding: 1px 6px;
+	border-radius: 5px;
+	font: var(--font-caption) / 1.5 var(--mono);
+	background: var(--bg-sunken);
+	color: var(--text-muted);
+}
+
+.permission-close {
+	display: grid;
+	place-items: center;
+	flex: none;
+	margin-left: auto;
+	width: 26px;
+	height: 26px;
+	color: var(--text-muted);
+}
+
+.permission-close:hover {
+	background: var(--hover);
+	color: var(--text);
+}
+
+.permission-body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+	padding: 0 16px;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	user-select: text;
+}
+
+.dialog-preview {
+	margin: 0;
+	padding: 9px 11px;
+	max-height: 220px;
+	overflow: auto;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background: var(--bg-sunken);
+	color: var(--text);
+	font: var(--font-ui) / 1.5 var(--mono);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.permission-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 14px 16px;
+	max-height: 40vh;
+	flex: none;
+	overflow-y: auto;
+}
+
+.permission-group {
+	display: flex;
+	flex-wrap: wrap;
+	min-width: 0;
+	gap: 6px;
+}
+
+.permission-allow {
+	margin-left: auto;
+	justify-content: flex-end;
+}
+
+.permission-choice {
+	min-height: 30px;
+	padding: 4px 10px;
+	border: 1px solid var(--border);
+	color: var(--text);
+	font-size: var(--font-ui);
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.permission-choice:hover {
+	background: var(--hover);
+	border-color: var(--border-strong);
+}
+
+.permission-choice[data-kind="reject_always"] {
+	color: var(--text-muted);
+	border-color: transparent;
+}
+
+.permission-choice[data-kind^="reject"]:hover {
+	background: var(--danger-soft);
+	color: var(--danger-text);
+	border-color: var(--danger-border);
+}
+
+.permission-choice[data-kind="allow_once"] {
+	background: var(--accent);
+	border-color: transparent;
+	color: var(--on-accent);
+}
+
+.permission-choice[data-kind="allow_once"]:hover {
+	filter: brightness(0.92);
+}
+
+.permission-dialog :focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+.permission-dialog button:focus-visible {
+	outline-offset: 2px;
 }

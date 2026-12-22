@@ -1,0 +1,243 @@
+use super::*;
+
+impl AcpProjector {
+    pub fn handle_update(&mut self, params: &Value) -> Vec<Value> {
+        let mut out = Vec::new();
+        let update = &params["update"];
+        match update["sessionUpdate"].as_str().unwrap_or_default() {
+            "user_message_chunk" => {
+                if self.replaying {
+                    if let Some(text) = content_text(&update["content"]) {
+                        self.flush_assistant("stop", None, None, &mut out);
+                        if let Some(id) = update["messageId"].as_str() {
+                            // Interrupted turns can replay two prompts without an assistant between them.
+                            if self.pending_user_id.as_deref() != Some(id) {
+                                self.flush_user();
+                                self.pending_user_id = Some(id.to_owned());
+                            }
+                        }
+                        self.pending_user
+                            .get_or_insert_with(String::new)
+                            .push_str(&text);
+                    }
+                }
+            }
+            "agent_message_chunk" => {
+                if let Some(delta) = content_text(&update["content"]) {
+                    self.note_response(update, &mut out);
+                    self.ensure_assistant(&mut out);
+                    let idx = match self.text_idx {
+                        Some(i) => i,
+                        None => {
+                            let i = self.blocks.len();
+                            self.blocks.push(json!({"type": "text", "text": ""}));
+                            self.text_idx = Some(i);
+                            i
+                        }
+                    };
+                    if let Value::String(buf) = &mut self.blocks[idx]["text"] {
+                        buf.push_str(&delta);
+                    }
+                    if !self.replaying {
+                        out.push(json!({
+                            "type": "message_update",
+                            "assistantMessageEvent": {
+                                "type": "text_delta",
+                                "contentIndex": idx,
+                                "delta": delta,
+                            }
+                        }));
+                    }
+                }
+            }
+            "agent_thought_chunk" => {
+                if let Some(delta) = content_text(&update["content"]) {
+                    self.note_response(update, &mut out);
+                    self.ensure_assistant(&mut out);
+                    let idx = match self.thinking_idx {
+                        Some(i) => i,
+                        None => {
+                            let i = self.blocks.len();
+                            self.blocks
+                                .push(json!({"type": "thinking", "thinking": ""}));
+                            self.thinking_idx = Some(i);
+                            i
+                        }
+                    };
+                    if let Value::String(buf) = &mut self.blocks[idx]["thinking"] {
+                        buf.push_str(&delta);
+                    }
+                    if !self.replaying {
+                        out.push(json!({
+                            "type": "message_update",
+                            "assistantMessageEvent": {
+                                "type": "thinking_delta",
+                                "contentIndex": idx,
+                                "delta": delta,
+                            }
+                        }));
+                    }
+                }
+            }
+            "tool_call" => {
+                let Some(id) = update["toolCallId"].as_str() else {
+                    return out;
+                };
+                let name = update["title"]
+                    .as_str()
+                    .or_else(|| update["kind"].as_str())
+                    .unwrap_or("tool");
+                let args = update
+                    .get("rawInput")
+                    .filter(|v| v.is_object())
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                self.ensure_assistant(&mut out);
+                // Break text/thinking accumulation so prose after a tool call starts a fresh block.
+                self.text_idx = None;
+                self.thinking_idx = None;
+                self.tool_names.insert(id.to_owned(), name.to_owned());
+                let idx = self.blocks.len();
+                self.blocks.push(json!({
+                    "type": "toolCall",
+                    "id": id,
+                    "name": name,
+                    "arguments": args,
+                }));
+                if !self.replaying {
+                    out.push(json!({
+                        "type": "message_update",
+                        "assistantMessageEvent": {
+                            "type": "toolcall_start",
+                            "contentIndex": idx,
+                            "id": id,
+                            "toolName": name,
+                        }
+                    }));
+                    let args_json = serde_json::to_string(&args).unwrap_or_default();
+                    if !args_json.is_empty() && args_json != "{}" {
+                        out.push(json!({
+                            "type": "message_update",
+                            "assistantMessageEvent": {
+                                "type": "toolcall_delta",
+                                "contentIndex": idx,
+                                "delta": args_json,
+                            }
+                        }));
+                    }
+                    out.push(json!({
+                        "type": "tool_execution_start",
+                        "toolCallId": id,
+                        "toolName": name,
+                        "args": args,
+                    }));
+                    if self.harness == HarnessId::OpenCode {
+                        self.end_response(&mut out);
+                    }
+                }
+            }
+            "tool_call_update" => {
+                let Some(id) = update["toolCallId"].as_str() else {
+                    return out;
+                };
+                let name = update["title"]
+                    .as_str()
+                    .or_else(|| self.tool_names.get(id).map(String::as_str))
+                    .unwrap_or("tool")
+                    .to_owned();
+                let text = format_tool_content(&update["content"], &update["rawOutput"]);
+                let status = update["status"].as_str().unwrap_or("in_progress");
+                let content = if text.is_empty() {
+                    json!([])
+                } else {
+                    json!([{"type": "text", "text": text}])
+                };
+                if matches!(status, "completed" | "failed") {
+                    self.tool_names.remove(id);
+                    let is_error = status == "failed";
+                    self.messages.push(json!({
+                        "role": "toolResult",
+                        "toolCallId": id,
+                        "toolName": name,
+                        "content": content,
+                        "isError": is_error,
+                        "timestamp": now_ms(),
+                    }));
+                    if !self.replaying {
+                        out.push(json!({
+                            "type": "tool_execution_end",
+                            "toolCallId": id,
+                            "toolName": name,
+                            "isError": is_error,
+                            "result": {"content": content},
+                        }));
+                    }
+                } else if !self.replaying && !text.is_empty() {
+                    out.push(json!({
+                        "type": "tool_execution_update",
+                        "toolCallId": id,
+                        "toolName": name,
+                        "partialResult": {"content": content},
+                    }));
+                }
+            }
+            "config_option_update" => {
+                self.config_options = extract_config_options(update);
+                if !self.replaying {
+                    out.push(json!({
+                        "type": "config_options_changed",
+                        "configOptions": self.config_options,
+                    }));
+                }
+            }
+            "current_mode_update" => {
+                if let Some(mode) = update["currentModeId"].as_str() {
+                    if let Some(arr) = self.config_options.as_array_mut() {
+                        for opt in arr.iter_mut() {
+                            if opt["id"] == "mode" || opt["category"] == "mode" {
+                                opt["currentValue"] = Value::String(mode.to_owned());
+                            }
+                        }
+                    }
+                    if !self.replaying {
+                        out.push(json!({
+                            "type": "config_options_changed",
+                            "configOptions": self.config_options,
+                        }));
+                    }
+                }
+            }
+            "session_info_update" => {
+                if let Some(title) = update["title"].as_str().filter(|s| !s.is_empty()) {
+                    self.session_name = Some(title.to_owned());
+                    if !self.replaying {
+                        out.push(json!({"type": "session_info_changed", "name": title}));
+                    }
+                }
+            }
+            "usage_update" => {
+                if let Some(used) = update["used"].as_u64() {
+                    self.context_used = Some(used);
+                }
+                if let Some(size) = update["size"].as_u64().filter(|s| *s > 0) {
+                    self.context_size = Some(size);
+                }
+                if let Some(amount) = update["cost"]["amount"]
+                    .as_f64()
+                    .filter(|a| a.is_finite() && *a >= 0.0)
+                {
+                    self.cost_total = amount;
+                }
+                let extra = update
+                    .get("usage")
+                    .or_else(|| update.get("tokens"))
+                    .filter(|v| v.is_object());
+                if let Some(raw) = extra {
+                    self.note_usage(raw);
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+}

@@ -134,19 +134,15 @@ export function useEscapeToClose(
  * menu costs nothing.
  */
 export function useDismissPopover(open: boolean, ref: RefObject<HTMLElement | null>, close: () => void): void {
+	useEscapeToClose(close, { enabled: open });
 	useEffect(() => {
 		if (!open) return;
 		const onPointerDown = (event: PointerEvent) => {
 			if (!ref.current?.contains(event.target as Node)) close();
 		};
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") close();
-		};
 		document.addEventListener("pointerdown", onPointerDown);
-		document.addEventListener("keydown", onKeyDown);
 		return () => {
 			document.removeEventListener("pointerdown", onPointerDown);
-			document.removeEventListener("keydown", onKeyDown);
 		};
 	}, [open, ref, close]);
 }

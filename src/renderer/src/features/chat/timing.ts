@@ -4,12 +4,14 @@ import type { PiStore } from "../../app/store-types";
 import {
 	assistantChars,
 	calibrateCharsPerToken,
+	deltaChars,
 	estimateTokens,
-	generatedChars,
+	responseChars,
 	liveRate,
 	nextRateSample,
 	settledRate,
 	settleFirstTokenWait,
+	timedOutput,
 	timeToFirstToken,
 	type StreamingState,
 } from "./model";
@@ -47,13 +49,13 @@ export function foldTimingEvent(
 	// empty for every response. Text, thinking and tool-call arguments all count
 	// as generated tokens.
 	if (event.type === "message_update") {
-		if (!nextStreaming) return {};
-		const tokens = estimateTokens(generatedChars(nextStreaming), state.charsPerToken);
+		if (!nextStreaming || deltaChars(event.assistantMessageEvent) <= 0) return {};
+		const tokens = estimateTokens(responseChars(nextStreaming), state.charsPerToken);
 		if (state.firstTokenAt === undefined) {
 			// The first generated token ends the wait. It also anchors the rate, so the
 			// pause before it is reported as TTFT instead of lowering tok/s.
 			if (tokens <= 0) return {};
-			const ttft = timeToFirstToken(state.rateStartedAt, now);
+			const ttft = state.ttft ?? timeToFirstToken(state.rateStartedAt, now);
 			return {
 				firstTokenAt: now,
 				lastTokenAt: now,
@@ -74,34 +76,32 @@ export function foldTimingEvent(
 				...(rate !== undefined && path ? { sessionRates: { ...state.sessionRates, [path]: rate } } : {}),
 			};
 		}
-		if (tokens > previous.tokens) {
-			// A token arrived inside the current sampling window. The settled rate is
-			// measured to the last observed token, so the window end moves with it.
-			return { lastTokenAt: now };
-		}
-		return {};
+		// A small delta can fall in the same rounded token estimate.
+		return { lastTokenAt: now };
 	}
 
-	// The provider's own token count is authoritative once the message ends. It
-	// also calibrates the character heuristic for the next live estimate.
+	// Codex can make many requests inside one assistant message. Each report
+	// closes its own window, leaving the transcript and initial TTFT intact.
+	if (event.type === "response_usage") {
+		const chars = (nextStreaming?.responseStartChars ?? 0) - (state.streaming?.responseStartChars ?? 0);
+		return {
+			...finishSample(state, event.sessionPath, chars, event.streamedOutput),
+			firstTokenAt: undefined,
+			lastTokenAt: undefined,
+			rateSample: undefined,
+		};
+	}
+
 	if (event.type === "message_end" && event.message.role === "assistant") {
-		const usage = (event.message as { usage?: { output?: number } }).usage;
-		// Measured from first to last observed token: a window that no token spanned
-		// (one buffered burst, or a provider that never streams) is not a measurement,
-		// so it reports nothing rather than dividing by the burst's microseconds.
-		const rate = settledRate(usage?.output, state.firstTokenAt, state.lastTokenAt);
-		const streamedChars = state.streaming ? generatedChars(state.streaming) : 0;
-		// A message can arrive without deltas (a provider that does not stream), so fall
-		// back to the settled content instead of losing the calibration sample.
-		const chars = streamedChars > 0 ? streamedChars : assistantChars(event.message);
-		const charsPerToken = calibrateCharsPerToken(state.charsPerToken, chars, usage?.output);
-		const path = event.sessionPath ?? state.session?.sessionFile;
-		const hasOutput = chars > 0 || (usage?.output ?? 0) > 0;
+		// The aggregate includes earlier responses and cannot be timed again.
+		if (state.streaming?.responseStartChars !== undefined) return {};
+		const output = timedOutput(event.message, state.streaming);
+		const streamedChars = state.streaming ? responseChars(state.streaming) : 0;
+		const chars = streamedChars || assistantChars(event.message);
+		const hasOutput = chars > 0 || (event.message.usage?.output ?? 0) > 0;
 		return {
 			...settleFirstTokenWait(state.rateStartedAt, state.ttft, now, hasOutput, event.message.stopReason),
-			...(rate ? { liveRate: rate } : {}),
-			...(rate && path ? { sessionRates: { ...state.sessionRates, [path]: rate } } : {}),
-			...(charsPerToken !== undefined && charsPerToken !== state.charsPerToken ? { charsPerToken } : {}),
+			...finishSample(state, event.sessionPath, chars, output),
 		};
 	}
 
@@ -116,4 +116,20 @@ export function foldTimingEvent(
 	}
 
 	return {};
+}
+
+function finishSample(
+	state: PiStore,
+	sessionPath: string | undefined,
+	chars: number,
+	output: number | undefined,
+): Partial<PiStore> {
+	const rate = settledRate(output, state.firstTokenAt, state.lastTokenAt);
+	const charsPerToken = calibrateCharsPerToken(state.charsPerToken, chars, output);
+	const path = sessionPath ?? state.session?.sessionFile;
+	return {
+		...(rate ? { liveRate: rate } : {}),
+		...(rate && path ? { sessionRates: { ...state.sessionRates, [path]: rate } } : {}),
+		...(charsPerToken !== undefined && charsPerToken !== state.charsPerToken ? { charsPerToken } : {}),
+	};
 }

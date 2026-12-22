@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentEvent, PiStatusPayload, SessionSummary } from "../src/shared/protocol/types";
+import { emptyWorkspaceView } from "../src/renderer/src/features/workspace/model";
 import { sessionState } from "./helpers/session";
 
 const listed: SessionSummary[] = [
@@ -36,6 +37,8 @@ function userMessage(key: string, file: string): AgentEvent {
 }
 
 const bridge = {
+	start: vi.fn(),
+	getProjectTrust: vi.fn(),
 	newSession: vi.fn(),
 	switchSession: vi.fn(),
 	listSessions: vi.fn(),
@@ -50,6 +53,7 @@ const bridge = {
 
 beforeEach(() => {
 	for (const fn of Object.values(bridge)) fn.mockReset();
+	bridge.getProjectTrust.mockResolvedValue(null);
 	bridge.listSessions.mockResolvedValue(listed);
 	bridge.getLiveSessions.mockResolvedValue([]);
 	bridge.getMessages.mockResolvedValue([]);
@@ -92,6 +96,80 @@ async function freshStore() {
 }
 
 describe("new session limit", () => {
+	it("keeps the composer's harness across new chats without changing the global default", async () => {
+		const store = await freshStore();
+		const { useUiStore } = await import("../src/renderer/src/app/settings-store");
+		const path = "acp://opencode/first";
+		bridge.newSession.mockResolvedValueOnce({ ...ready("oc", path), harnessId: "opencode" });
+		await store.getState().newSession({ harnessId: "opencode" });
+		store.getState().handleEvent(userMessage("oc", path));
+
+		bridge.newSession.mockResolvedValueOnce({ ...ready("oc2", "acp://opencode/next"), harnessId: "opencode" });
+		await store.getState().newSession({ harnessId: store.getState().activeHarness });
+		expect(bridge.newSession).toHaveBeenNthCalledWith(2, "/w", "opencode");
+		expect(store.getState().activeHarness).toBe("opencode");
+		expect(useUiStore.getState()).toMatchObject({ defaultHarness: "pi", dirty: false });
+
+		await store.getState().newSession();
+		expect(bridge.newSession).toHaveBeenLastCalledWith("/w");
+		expect(store.getState().activeHarness).toBe("pi");
+	});
+
+	it("forgets a reaped Codex blank in its own workspace without clearing the current one", async () => {
+		const store = await freshStore();
+		const other = emptyWorkspaceView({ key: "other", cwd: "/other", label: "Other" });
+		const path = "acp://codex/expired";
+		store.setState({
+			blankSessionPath: "/s/new.jsonl",
+			workspaces: { other: { ...other, blankSessionPath: path } },
+		});
+		store.getState().handleStatus({ status: "stopped", sessionKey: "cx", sessionPath: path, cwd: other.cwd });
+		expect(store.getState().workspaces.other?.blankSessionPath).toBeUndefined();
+		expect(store.getState().blankSessionPath).toBe("/s/new.jsonl");
+	});
+
+	it.each(["old", "replacement"])(
+		"lets the native registry choose the %s Codex blank without resuming an ID",
+		async (id) => {
+			const store = await freshStore();
+			const path = "acp://codex/" + id;
+			store.setState({ blankSessionPath: "acp://codex/old" });
+			bridge.newSession.mockResolvedValueOnce({ ...ready("cx", path), harnessId: "codex" });
+			await store.getState().newSession({ harnessId: "codex" });
+			await store.getState().newSession({ harnessId: "codex" });
+			expect(bridge.switchSession).not.toHaveBeenCalled();
+			expect(bridge.newSession).toHaveBeenCalledExactlyOnceWith("/w", "codex");
+			expect(store.getState()).toMatchObject({ activePath: path, blankSessionPath: path, notices: [] });
+		},
+	);
+
+	it("returns to a blank in another project even if its process retired before the status arrived", async () => {
+		const store = await freshStore();
+		const other = emptyWorkspaceView({ key: "other", cwd: "/other", label: "Other" });
+		const path = "acp://codex/expired";
+		store.setState({ workspaces: { other: { ...other, blankSessionPath: path } } });
+		bridge.newSession.mockResolvedValueOnce({ ...ready("cx", "acp://codex/new"), cwd: "/other", harnessId: "codex" });
+		await store.getState().openWorkspaceSession("other", path);
+		expect(bridge.newSession).toHaveBeenCalledExactlyOnceWith("/other", "codex");
+		expect(bridge.switchSession).not.toHaveBeenCalled();
+		expect(store.getState()).toMatchObject({ cwd: "/other", blankSessionPath: "acp://codex/new", notices: [] });
+	});
+
+	it("restarts blank Codex threads without a rollout and resumes saved threads by ID", async () => {
+		const store = await freshStore();
+		const path = "acp://codex/blank";
+		store.setState({ activeHarness: "codex", activePath: path, blankSessionPath: path });
+		bridge.start.mockResolvedValueOnce({ ...ready("cx", "acp://codex/new"), harnessId: "codex" });
+		await store.getState().applyModelProviders();
+		expect(bridge.start).toHaveBeenCalledWith({ cwd: "/w", restart: true, harnessId: "codex", sessionPath: undefined });
+		expect(store.getState().blankSessionPath).toBe("acp://codex/new");
+
+		const saved = "acp://codex/saved";
+		bridge.start.mockResolvedValueOnce({ ...ready("saved", saved), harnessId: "codex" });
+		await store.getState().start({ cwd: "/w", restart: true, sessionPath: saved });
+		expect(bridge.start).toHaveBeenLastCalledWith({ cwd: "/w", restart: true, sessionPath: saved });
+	});
+
 	it("opens one untouched session and focuses it on the next press", async () => {
 		const store = await freshStore();
 		await store.getState().newSession();
@@ -136,6 +214,25 @@ describe("new session limit", () => {
 		expect(bridge.newSession).toHaveBeenCalledTimes(1);
 		expect(bridge.switchSession).toHaveBeenCalledWith("/s/new.jsonl", "/w");
 		expect(store.getState().activeSessionKey).toBe("k-new");
+	});
+
+	it("returns to the requested harness's blank even when another harness is active", async () => {
+		const store = await freshStore();
+		await store.getState().newSession();
+		bridge.switchSession.mockResolvedValueOnce({ ...ready("cx", "acp://codex/old"), harnessId: "codex" });
+		await store.getState().switchSession("acp://codex/old");
+		await store.getState().newSession({ harnessId: "pi" });
+		expect(bridge.switchSession).toHaveBeenLastCalledWith("/s/new.jsonl", "/w");
+		expect(bridge.newSession).toHaveBeenCalledTimes(1);
+		expect(store.getState()).toMatchObject({ activeHarness: "pi", activeSessionKey: "k-new" });
+	});
+
+	it("does not switch to a different harness's blank when opening a new session", async () => {
+		const store = await freshStore();
+		store.setState({ blankSessionPath: "acp://codex/blank" });
+		await store.getState().newSession({ harnessId: "pi" });
+		expect(bridge.switchSession).not.toHaveBeenCalled();
+		expect(bridge.newSession).toHaveBeenCalledWith("/w");
 	});
 
 	it("opens a fresh blank when the remembered one no longer has a process", async () => {

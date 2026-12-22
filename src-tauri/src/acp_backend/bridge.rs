@@ -1,0 +1,288 @@
+use super::*;
+use crate::{acp_project::project_permission, acp_rpc::AcpIncoming, stream_batch};
+use std::time::Instant;
+
+pub(super) enum BridgeItem {
+    Event(Value),
+    Dialog(Value),
+    Stderr(String),
+    Closed,
+}
+
+pub(super) fn start(
+    rpc: &Arc<AcpRpc>,
+    acp_rx: mpsc::Receiver<AcpIncoming>,
+    projector: &Arc<Mutex<AcpProjector>>,
+    pending_permissions: &Arc<Mutex<HashMap<String, Value>>>,
+    streaming: &Arc<AtomicBool>,
+    turn_settled: &Arc<Mutex<bool>>,
+    session_slot: &Arc<Mutex<String>>,
+) -> (mpsc::SyncSender<BridgeItem>, mpsc::Receiver<Incoming>) {
+    let (bridge_tx, bridge_rx) = mpsc::sync_channel::<BridgeItem>(256);
+    let (out_tx, out_rx) = mpsc::sync_channel::<Incoming>(128);
+
+    // Reader adapter: converts ACP notifications and reverse permission calls
+    // into canonical PiDesk events and dialogs on `bridge_tx`.
+    let proj_reader = projector.clone();
+    let perms_reader = pending_permissions.clone();
+    // Keep only a weak handle so a failed startup/resume still drops AcpRpc and stops the child.
+    let rpc_reader = Arc::downgrade(rpc);
+    let streaming_reader = streaming.clone();
+    let settled_reader = turn_settled.clone();
+    let session_reader = session_slot.clone();
+    let tx_reader = bridge_tx.clone();
+    thread::spawn(move || {
+        let mut next_perm: u64 = 1;
+        let finish_on_close = || {
+            let should_finish = {
+                let mut settled = settled_reader.lock().unwrap();
+                if *settled {
+                    false
+                } else {
+                    *settled = true;
+                    true
+                }
+            };
+            if should_finish && streaming_reader.load(SeqCst) {
+                perms_reader.lock().unwrap().clear();
+                let evs = proj_reader
+                    .lock()
+                    .unwrap()
+                    .finish_turn(false, Some("ACP process exited"), None);
+                for ev in evs {
+                    let _ = tx_reader.send(BridgeItem::Event(ev));
+                }
+                streaming_reader.store(false, SeqCst);
+            } else {
+                perms_reader.lock().unwrap().clear();
+            }
+        };
+        for item in acp_rx {
+            match item {
+                AcpIncoming::Notification { method, params } => {
+                    if method != "session/update" {
+                        continue;
+                    }
+                    if let Some(sid) = params["sessionId"].as_str() {
+                        let own_id = session_reader.lock().unwrap();
+                        if !own_id.is_empty() && *own_id != sid {
+                            continue;
+                        }
+                    }
+                    let events = proj_reader.lock().unwrap().handle_update(&params);
+                    for ev in events {
+                        if tx_reader.send(BridgeItem::Event(ev)).is_err() {
+                            return;
+                        }
+                    }
+                }
+                AcpIncoming::ServerRequest {
+                    rpc_id,
+                    method,
+                    params,
+                } => {
+                    if method == "session/request_permission" {
+                        let dialog_id = format!("acp-perm-{next_perm}");
+                        next_perm += 1;
+                        perms_reader
+                            .lock()
+                            .unwrap()
+                            .insert(dialog_id.clone(), rpc_id);
+                        let req = project_permission(&dialog_id, &params);
+                        if tx_reader.send(BridgeItem::Dialog(req)).is_err() {
+                            return;
+                        }
+                    } else if let Some(rpc_live) = rpc_reader.upgrade() {
+                        // Reply immediately to unsupported reverse RPCs (e.g., fs/*, terminal/*)
+                        // so the agent can fall back or fail gracefully instead of hanging.
+                        let _ = rpc_live.respond_error(
+                            rpc_id,
+                            -32601,
+                            "Method not supported by client",
+                        );
+                    }
+                }
+                AcpIncoming::Barrier(ack) => {
+                    let _ = ack.send(());
+                }
+                AcpIncoming::Stderr(line) => {
+                    if tx_reader.send(BridgeItem::Stderr(line)).is_err() {
+                        return;
+                    }
+                }
+                AcpIncoming::Closed => {
+                    finish_on_close();
+                    let _ = tx_reader.send(BridgeItem::Closed);
+                    return;
+                }
+            }
+        }
+        finish_on_close();
+        let _ = tx_reader.send(BridgeItem::Closed);
+    });
+
+    // Batching thread: reuses `stream_batch` so ACP prose/tool deltas get the
+    // exact same WebKitGTK backpressure coalescing as native Pi sessions.
+    thread::spawn(move || {
+        let mut waiting_for_token = true;
+        while let Ok(first) = bridge_rx.recv() {
+            match first {
+                BridgeItem::Dialog(req) => {
+                    if out_tx.send(Incoming::Dialog(req)).is_err() {
+                        return;
+                    }
+                }
+                BridgeItem::Stderr(line) => {
+                    if out_tx.send(Incoming::Stderr(line)).is_err() {
+                        return;
+                    }
+                }
+                BridgeItem::Closed => {
+                    let _ = out_tx.send(Incoming::Closed);
+                    return;
+                }
+                BridgeItem::Event(first_ev) => {
+                    let until = Instant::now() + stream_batch::window(&first_ev);
+                    let mut batch = Vec::new();
+                    let mut received = 0;
+                    let mut deferred: Option<BridgeItem> = None;
+                    let mut next = Some(first_ev);
+                    while let Some(record) = next {
+                        if record["type"] == "message_start" {
+                            waiting_for_token = true;
+                        }
+                        let first_token = waiting_for_token && stream_batch::has_token(&record);
+                        let boundary = stream_batch::boundary(&record);
+                        if first_token {
+                            waiting_for_token = false;
+                        }
+                        stream_batch::push(&mut batch, record);
+                        received += 1;
+                        if first_token || boundary || received >= 128 || Instant::now() >= until {
+                            break;
+                        }
+                        match bridge_rx
+                            .recv_timeout(until.saturating_duration_since(Instant::now()))
+                        {
+                            Ok(BridgeItem::Event(ev)) => next = Some(ev),
+                            Ok(other) => {
+                                deferred = Some(other);
+                                break;
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    if !batch.is_empty() && out_tx.send(Incoming::Batch(batch)).is_err() {
+                        return;
+                    }
+                    if let Some(item) = deferred {
+                        match item {
+                            BridgeItem::Dialog(req) => {
+                                if out_tx.send(Incoming::Dialog(req)).is_err() {
+                                    return;
+                                }
+                            }
+                            BridgeItem::Stderr(line) => {
+                                if out_tx.send(Incoming::Stderr(line)).is_err() {
+                                    return;
+                                }
+                            }
+                            BridgeItem::Closed => {
+                                let _ = out_tx.send(Incoming::Closed);
+                                return;
+                            }
+                            BridgeItem::Event(_) => {}
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    (bridge_tx, out_rx)
+}
+
+pub(super) struct PromptJob {
+    pub rpc: Arc<AcpRpc>,
+    pub sid: String,
+    pub blocks: Vec<Value>,
+    pub projector: Arc<Mutex<AcpProjector>>,
+    pub streaming: Arc<AtomicBool>,
+    pub turn_settled: Arc<Mutex<bool>>,
+    pub pending_permissions: Arc<Mutex<HashMap<String, Value>>>,
+    pub event_tx: mpsc::SyncSender<BridgeItem>,
+    pub index: Arc<SessionIndex>,
+    pub session_ref: String,
+    pub harness: HarnessId,
+    pub cwd: String,
+    pub created_at: String,
+    pub opencode: Option<opencode::OpenCode>,
+}
+
+pub(super) fn spawn_prompt(job: PromptJob) {
+    thread::spawn(move || {
+        let outcome = job.rpc.request(
+            "session/prompt",
+            json!({"sessionId": job.sid, "prompt": job.blocks}),
+            None,
+        );
+        // Guarantee every `session/update` emitted before the RPC response
+        // has been projected into `bridge_tx` before sending `agent_settled`.
+        job.rpc.flush_updates();
+        let should_finish = {
+            let mut settled = job.turn_settled.lock().unwrap();
+            if *settled {
+                false
+            } else {
+                *settled = true;
+                true
+            }
+        };
+        if !should_finish {
+            return;
+        }
+        job.pending_permissions.lock().unwrap().clear();
+        let (aborted, err_msg, usage) = match outcome {
+            Ok(result) => (
+                result["stopReason"] == "cancelled",
+                None,
+                result.get("usage").cloned(),
+            ),
+            Err(err) => (false, Some(err.to_string()), None),
+        };
+        if !aborted && err_msg.is_none() {
+            if let Some(tokens) = job.opencode.and_then(|api| api.final_tokens(&job.projector)) {
+                job.projector.lock().unwrap().set_final_tokens(tokens);
+            }
+        }
+        let (end_events, name, count, first) = {
+            let mut p = job.projector.lock().unwrap();
+            let evs = p.finish_turn(aborted, err_msg.as_deref(), usage.as_ref());
+            (
+                evs,
+                p.session_name.clone(),
+                p.message_count(),
+                p.first_message.clone(),
+            )
+        };
+        // Enqueue turn-end events before unlocking the next turn or doing disk I/O.
+        for ev in end_events {
+            let _ = job.event_tx.send(BridgeItem::Event(ev));
+        }
+        job.streaming.store(false, SeqCst);
+        job.index.upsert(
+            IndexUpdate::Activity,
+            AcpSessionRecord {
+                path: job.session_ref,
+                id: job.sid,
+                harness_id: job.harness.as_str().to_owned(),
+                cwd: job.cwd,
+                name,
+                created: job.created_at,
+                modified: now_iso(),
+                message_count: count,
+                first_message: first,
+            },
+        );
+    });
+}

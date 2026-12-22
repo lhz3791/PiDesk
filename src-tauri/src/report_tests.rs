@@ -84,6 +84,30 @@ fn saved_panels_share_a_scan_but_refresh_after_an_append_or_rewrite() -> Result<
 }
 
 #[test]
+fn reports_from_messages_builds_linear_tree_and_usage() {
+    let messages = vec![
+        json!({"role": "user", "content": "hi", "timestamp": 1}),
+        json!({
+            "role": "assistant",
+            "provider": "openai",
+            "model": "gpt-6.3-astra",
+            "content": [{"type": "text", "text": "hello"}],
+            "usage": {"input": 100, "output": 20, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 120, "cost": {"total": 0}},
+            "timestamp": 2
+        }),
+    ];
+    let reports = super::reports_from_messages(&messages);
+    assert_eq!(reports.leaf, "msg-1");
+    assert_eq!(reports.entries.len(), 2);
+    assert_eq!(reports.entries[1]["parentId"], "msg-0");
+    assert_eq!(reports.usage.len(), 1);
+    assert_eq!(reports.usage[0]["message"]["usage"]["totalTokens"], 120);
+    let tree = reports.panel("pi:session-tree", Some("acp://codex/thr_1"));
+    assert_eq!(tree["leafId"], "msg-1");
+    assert_eq!(tree["sessionPath"], "acp://codex/thr_1");
+}
+
+#[test]
 fn live_panels_follow_rpc_leaf_and_invalidate_on_unsaved_entries() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let sessions = Sessions::with_root(dir.path().into());

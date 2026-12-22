@@ -85,7 +85,7 @@ describe("project tree", () => {
 		// The actions match the heading's icon-button: same square and radius, so
 		// the two rows read as one rail of equally shaped controls.
 		expect(rule(".project-action")).toMatch(/width:\s*24px/);
-		expect(rule(".project-action")).toMatch(/border-radius:\s*5px/);
+		expect(rule(".project-action")).not.toContain("border-radius");
 		// The icons sit under the name: the faintest text tone and a hairline
 		// stroke, so the row's chrome never competes with it.
 		expect(rule(".project-action")).toMatch(/color:\s*var\(--text-faint\)/);
@@ -98,10 +98,6 @@ describe("project tree", () => {
 		expect(group).toContain("<CrossIcon");
 		expect(sidebar).toContain("<CrossIcon");
 		expect(sidebar).toContain("openWorkspaceDialog");
-	});
-
-	it("indents the session list under the folder name", () => {
-		expect(rule(".project-body")).toContain("padding-left: 28px");
 	});
 
 	it("folds the folder body as one motion", () => {

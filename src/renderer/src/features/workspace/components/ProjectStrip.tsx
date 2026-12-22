@@ -1,10 +1,93 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
+import { harnessDisplayName } from "@shared/domain/harness";
+
 import { usePiStore } from "../../../app/store";
 import { useT } from "../../../i18n";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
-import { CheckIcon, ChevronDownIcon, FolderIcon, PlusIcon } from "../../../shared/ui";
+import { CheckIcon, ChevronDownIcon, FolderIcon, HarnessLogo, PlusIcon } from "../../../shared/ui";
 import { BranchChip } from "./BranchChip";
+
+/** Quick kernel switcher sitting immediately to the left of the project selector. */
+function HarnessChip() {
+	const t = useT();
+	const [open, setOpen] = useState(false);
+	const wrapRef = useRef<HTMLDivElement>(null);
+	const close = useCallback(() => setOpen(false), []);
+	useDismissPopover(open, wrapRef, close);
+
+	const harnesses = usePiStore((state) => state.harnesses);
+	const activeHarness = usePiStore((state) => state.activeHarness);
+	const busy = usePiStore((state) => Boolean(state.session?.isStreaming || state.session?.isCompacting));
+	const hasMessages = usePiStore((state) => Boolean(state.session?.messageCount || state.items.length));
+	const newSession = usePiStore((state) => state.newSession);
+
+	if (harnesses.length <= 1) return null;
+	const label = harnessDisplayName(activeHarness, harnesses);
+	const title = t(busy ? "harness.switchBusy" : hasMessages ? "harness.switchWithHistory" : "harness.switch");
+
+	return (
+		<div className="strip-wrap" ref={wrapRef}>
+			<button
+				type="button"
+				className="strip-button"
+				data-open={open}
+				aria-haspopup="menu"
+				aria-expanded={open}
+				disabled={busy}
+				title={title}
+				aria-label={title}
+				onClick={() => setOpen((value) => !value)}
+			>
+				<HarnessLogo harness={activeHarness} size={13} />
+				<span className="strip-name">{label}</span>
+				<ChevronDownIcon size={11} />
+			</button>
+			{open ? (
+				<div className="strip-menu" data-kind="harness" role="menu" aria-label={t("harness.switch")}>
+					{harnesses.map((item) => {
+						const current = item.id === activeHarness;
+						return (
+							<button
+								key={item.id}
+								type="button"
+								className="strip-menu-item"
+								role="menuitem"
+								disabled={busy || !item.available}
+								data-current={current}
+								title={
+									item.available
+										? item.version
+										: item.missingReason === "desktop-binary-only"
+											? t("harness.desktopOnly")
+											: t("harness.unavailable")
+								}
+								onClick={() => {
+									close();
+									if (!current) void newSession({ force: !hasMessages, harnessId: item.id });
+								}}
+							>
+								<HarnessLogo harness={item.id} size={13} />
+								<span className="strip-menu-name">{item.name}</span>
+								{current ? (
+									<span className="strip-menu-check">
+										<CheckIcon size={12} />
+									</span>
+								) : !item.available ? (
+									<span className="strip-menu-meta">
+										{item.missingReason === "desktop-binary-only"
+											? t("harness.desktopOnlyShort")
+											: t("harness.missingShort")}
+									</span>
+								) : null}
+							</button>
+						);
+					})}
+				</div>
+			) : null}
+		</div>
+	);
+}
 
 /** Mounted only while the dropdown is open so workspace session updates do not wake the closed strip. */
 function ProjectMenu({ onClose }: { onClose: () => void }) {
@@ -74,6 +157,8 @@ export const ProjectStrip = memo(function ProjectStrip() {
 	const label = usePiStore((state) => state.workspaces[state.activeWorkspaceKey]?.label ?? "");
 	const branch = usePiStore((state) => state.gitStatus?.branch);
 	const gitUnavailable = usePiStore((state) => state.gitUnavailable);
+	const activeHarness = usePiStore((state) => state.activeHarness);
+	const harnesses = usePiStore((state) => state.harnesses);
 	const newSession = usePiStore((state) => state.newSession);
 	const refreshGit = usePiStore((state) => state.refreshGit);
 
@@ -85,9 +170,11 @@ export const ProjectStrip = memo(function ProjectStrip() {
 	}, [branch, gitUnavailable, cwd, refreshGit]);
 
 	if (!label) return null;
+	const newSessionLabel = t("project.newSessionWithHarness", { name: harnessDisplayName(activeHarness, harnesses) });
 
 	return (
 		<>
+			<HarnessChip />
 			<div className="strip-wrap" ref={wrapRef}>
 				<button
 					type="button"
@@ -108,9 +195,9 @@ export const ProjectStrip = memo(function ProjectStrip() {
 			<button
 				type="button"
 				className="strip-button strip-action"
-				title={t("project.newSession")}
-				aria-label={t("project.newSession")}
-				onClick={() => void newSession()}
+				title={newSessionLabel}
+				aria-label={newSessionLabel}
+				onClick={() => void newSession({ harnessId: activeHarness })}
 			>
 				<PlusIcon size={13} />
 			</button>

@@ -4,6 +4,8 @@
 import { textOfContent } from "@shared/domain/content";
 import type { AgentEvent, ImageContent } from "@shared/protocol/types";
 
+import { generatedChars } from "./throughput";
+import { insertPosition, updateProse, type BlockPosition } from "./assistant-content";
 import { imagesOfContent, itemsFromMessage, nextId, type ToolRun, type TranscriptItem } from "./transcript";
 
 const MAX_OUTPUT = 20_000;
@@ -32,6 +34,11 @@ export function clampToolArguments(value: unknown, depth = 0): unknown {
 /** Incremental streaming assistant state. */
 export interface StreamingState {
 	itemId: string;
+	/** Character offset of the last completed model response in this message. */
+	responseStartChars?: number;
+	/** A final thinking snapshot alone does not establish a timed reasoning stream. */
+	streamedThinking?: boolean;
+	order?: BlockPosition[];
 	text: string;
 	thinking: string;
 	/** `argsChars` is the streamed argument length: the live rate needs the count,
@@ -48,7 +55,39 @@ export interface StreamingState {
 }
 
 export function createStreamingState(): StreamingState {
-	return { itemId: nextId("stream"), text: "", thinking: "", toolCalls: {}, timestamp: Date.now() };
+	return {
+		itemId: nextId("stream"),
+		text: "",
+		thinking: "",
+		streamedThinking: false,
+		toolCalls: {},
+		timestamp: Date.now(),
+	};
+}
+
+/** A stream can settle without message_end. Only keep calls that actually
+ * finished, so an interrupted draft cannot leave a permanently running chip. */
+export function interruptedItem(state: StreamingState, tools: Record<string, ToolRun>): TranscriptItem {
+	const blocks: NonNullable<TranscriptItem["blocks"]> = [];
+	const order = state.order?.filter((block) => {
+		if (block.type !== "toolCall") return true;
+		const call = state.toolCalls[block.index];
+		const run = call && tools[call.id];
+		if (!call || !run || run.status === "running") return false;
+		blocks.push({ type: "toolCall", id: call.id, name: call.name, arguments: {} });
+		return true;
+	});
+	return {
+		id: state.itemId,
+		kind: "assistant",
+		text: state.text,
+		thinking: state.thinking || undefined,
+		timestamp: state.timestamp,
+		order,
+		blocks: blocks.length ? blocks : undefined,
+		lastBlock: order?.at(-1)?.type,
+		...(state.streamError ? { errorMessage: state.streamError, stopReason: "error" } : {}),
+	};
 }
 
 /** The single block that stays unfolded; everything older folds to a summary line. */
@@ -86,6 +125,9 @@ export function activeStreamingBlock(
 	const calls = Object.values(streaming.toolCalls).filter((call) => call.id);
 	const last = calls.at(-1);
 	if (last && isRunning(last.id)) return { kind: "tool", id: last.id };
+	const latest = streaming.order?.at(-1);
+	if (latest?.type === "thinking") return { kind: "thinking", id: streaming.itemId };
+	if (latest?.type === "toolCall" && last) return { kind: "tool", id: last.id };
 	if (/\S/.test(streaming.text)) return undefined;
 	if (/\S/.test(streaming.thinking)) return { kind: "thinking", id: streaming.itemId };
 	if (last) return { kind: "tool", id: last.id };
@@ -112,7 +154,7 @@ interface Reduction {
 	/** Tool-run patches keyed by tool call id. */
 	toolPatches?: ToolPatch[];
 	/** A user message pi echoed back (used to reconcile optimistic entries). */
-	userEcho?: { text: string; images?: ImageContent[]; displayKey?: string; timestamp: number };
+	userEcho?: { entryId?: string; text: string; images?: ImageContent[]; displayKey?: string; timestamp: number };
 }
 
 function patchToolCall(
@@ -123,6 +165,7 @@ function patchToolCall(
 	const entry = streaming.toolCalls[index] ?? { id: "", name: "", argsChars: 0 };
 	return {
 		...streaming,
+		order: streaming.toolCalls[index] ? streaming.order : insertPosition(streaming.order, { type: "toolCall", index }),
 		toolCalls: {
 			...streaming.toolCalls,
 			[index]: {
@@ -141,18 +184,23 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 			if (event.message.role !== "assistant") return {};
 			return { streaming: createStreamingState() };
 		}
+		case "response_usage":
+			return current ? { streaming: { ...current, responseStartChars: generatedChars(current) } } : {};
 		case "message_update": {
 			const streaming = current ?? createStreamingState();
 			const update = event.assistantMessageEvent;
 			switch (update.type) {
 				case "text_delta":
-					return { streaming: { ...streaming, text: streaming.text + update.delta } };
-				case "thinking_delta":
-					return { streaming: { ...streaming, thinking: streaming.thinking + update.delta } };
+					return { streaming: updateProse(streaming, "text", update.contentIndex, update.delta) };
+				case "thinking_delta": {
+					const next = updateProse(streaming, "thinking", update.contentIndex, update.delta);
+					if (!next.streamedThinking && update.delta.trim()) return { streaming: { ...next, streamedThinking: true } };
+					return { streaming: next };
+				}
 				case "text_end":
-					return { streaming: { ...streaming, text: update.content || streaming.text } };
+					return { streaming: updateProse(streaming, "text", update.contentIndex, update.content, true) };
 				case "thinking_end":
-					return { streaming: { ...streaming, thinking: update.content || streaming.thinking } };
+					return { streaming: updateProse(streaming, "thinking", update.contentIndex, update.content, true) };
 				case "toolcall_start":
 					return {
 						streaming: patchToolCall(streaming, update.contentIndex, {
@@ -189,6 +237,7 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 				const images = imagesOfContent(message.content);
 				return {
 					userEcho: {
+						...(message.entryId ? { entryId: message.entryId } : {}),
 						text: textOfContent(message.content),
 						...(message.displayKey ? { displayKey: message.displayKey } : {}),
 						...(images.length ? { images } : {}),

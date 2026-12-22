@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import type { HarnessId } from "@shared/domain/harness";
 import {
 	DEFAULT_UI_SETTINGS,
 	isLocale,
@@ -32,6 +33,7 @@ function initialSettings(): UiSettings {
 		diffMode: DEFAULT_UI_SETTINGS.diffMode,
 		pinnedSessions: DEFAULT_UI_SETTINGS.pinnedSessions,
 		foldedProjects: DEFAULT_UI_SETTINGS.foldedProjects,
+		defaultHarness: DEFAULT_UI_SETTINGS.defaultHarness,
 	};
 }
 
@@ -60,6 +62,8 @@ interface UiStore extends UiSettings {
 	setLocale(locale: Locale): Promise<void>;
 	setTheme(theme: Theme): Promise<void>;
 	setDiffMode(mode: DiffMode): Promise<void>;
+	/** Saves the built-in harness used when starting new sessions. */
+	setDefaultHarness(harness: HarnessId): Promise<void>;
 	/** Pins or unpins one session in the rail; the set survives a restart. */
 	togglePinnedSession(path: string): Promise<void>;
 	/** Folds or unfolds one project in the rail; the choice survives a restart. */
@@ -103,6 +107,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
 			diffMode: get().diffMode,
 			pinnedSessions: get().pinnedSessions,
 			foldedProjects: get().foldedProjects,
+			defaultHarness: get().defaultHarness,
 		});
 		set({ locale, dirty: true });
 		await persist({ locale }, set, get);
@@ -115,6 +120,7 @@ export const useUiStore = create<UiStore>((set, get) => ({
 			diffMode: get().diffMode,
 			pinnedSessions: get().pinnedSessions,
 			foldedProjects: get().foldedProjects,
+			defaultHarness: get().defaultHarness,
 		});
 		set({ theme, dirty: true });
 		await persist({ theme }, set, get);
@@ -123,6 +129,11 @@ export const useUiStore = create<UiStore>((set, get) => ({
 	async setDiffMode(diffMode) {
 		set({ diffMode, dirty: true });
 		await persist({ diffMode }, set, get);
+	},
+
+	async setDefaultHarness(defaultHarness) {
+		set({ defaultHarness, dirty: true });
+		await persist({ defaultHarness }, set, get);
 	},
 
 	async togglePinnedSession(path) {

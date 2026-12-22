@@ -16,6 +16,9 @@ use tempfile::NamedTempFile;
 
 const SETTINGS_FILE: &str = "desktop-settings.json";
 const MAX_BOUNDED_PATHS: usize = 200;
+const RECENT_WORKSPACE_LIMIT: usize = 8;
+
+const ALLOWED_HARNESSES: &[&str] = &["pi", "opencode", "gemini", "claude", "codex"];
 
 const TRUST_REQUIRING_ENTRIES: &[&str] = &[
     "settings.json",
@@ -106,7 +109,14 @@ fn normalize_settings(value: Value) -> Map<String, Value> {
     let Some(raw) = value.as_object() else {
         return out;
     };
-    for key in ["lastCwd", "activeWorkspace", "locale", "theme", "diffMode"] {
+    for key in [
+        "lastCwd",
+        "activeWorkspace",
+        "locale",
+        "theme",
+        "diffMode",
+        "defaultHarness",
+    ] {
         if let Some(s) = raw.get(key).and_then(Value::as_str) {
             out.insert(key.into(), Value::String(s.to_owned()));
         }
@@ -217,12 +227,18 @@ fn ui_from_map(map: &Map<String, Value>) -> Value {
         .filter(|v| is_string_list(v))
         .map(bounded_paths)
         .unwrap_or_default();
+    let default_harness = pick_str(
+        map.get("defaultHarness").and_then(Value::as_str),
+        ALLOWED_HARNESSES,
+        "pi",
+    );
     json!({
         "locale": locale,
         "theme": theme,
         "diffMode": diff_mode,
         "pinnedSessions": pinned,
         "foldedProjects": folded,
+        "defaultHarness": default_harness,
     })
 }
 
@@ -263,12 +279,20 @@ pub fn patch_ui_settings(profile: &Path, patch: &Value) -> Value {
         .filter(|v| is_string_list(v))
         .map(bounded_paths)
         .unwrap_or_else(|| bounded_paths(&current["foldedProjects"]));
+    let default_harness = pick_str(
+        obj.and_then(|m| m.get("defaultHarness"))
+            .and_then(Value::as_str),
+        ALLOWED_HARNESSES,
+        current["defaultHarness"].as_str().unwrap_or("pi"),
+    )
+    .to_owned();
 
     stored.insert("locale".into(), Value::String(locale));
     stored.insert("theme".into(), Value::String(theme));
     stored.insert("diffMode".into(), Value::String(diff_mode));
     stored.insert("pinnedSessions".into(), json!(pinned));
     stored.insert("foldedProjects".into(), json!(folded));
+    stored.insert("defaultHarness".into(), Value::String(default_harness));
     write_settings(profile, &stored);
 
     ui_from_map(&stored)
@@ -286,6 +310,31 @@ pub fn list_recent_workspaces(profile: &Path) -> Value {
         }
     }
     Value::Array(out)
+}
+
+pub fn remember_workspace(profile: &Path, cwd: &str) {
+    let mut stored = read_settings(profile);
+    stored.insert("lastCwd".into(), Value::String(cwd.to_owned()));
+    stored.insert("activeWorkspace".into(), Value::String(cwd.to_owned()));
+    let mut recent = vec![Value::String(cwd.to_owned())];
+    if let Some(arr) = stored.get("recentCwds").and_then(Value::as_array) {
+        for entry in arr.iter().filter_map(Value::as_str) {
+            if !entry.is_empty() && entry != cwd && recent.len() < RECENT_WORKSPACE_LIMIT {
+                recent.push(Value::String(entry.to_owned()));
+            }
+        }
+    }
+    stored.insert("recentCwds".into(), Value::Array(recent));
+    let mut open = stored
+        .get("openWorkspaces")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if !open.iter().any(|v| v.as_str() == Some(cwd)) {
+        open.push(Value::String(cwd.to_owned()));
+    }
+    stored.insert("openWorkspaces".into(), Value::Array(open));
+    write_settings(profile, &stored);
 }
 
 pub fn forget_recent_workspace(profile: &Path, target: &str) -> Value {
@@ -351,9 +400,7 @@ fn saved_project_trust_in(agent_dir: &Path, cwd: &Path) -> Option<bool> {
                 return Some(b);
             }
         }
-        let Some(parent) = current.parent() else {
-            return None;
-        };
+        let parent = current.parent()?;
         if parent == current {
             return None;
         }
@@ -400,101 +447,5 @@ pub fn set_project_trust(cwd: &str, decision: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use tempfile::tempdir;
-
-    #[test]
-    fn ui_settings_round_trip_and_preserve_workspace_fields() {
-        let dir = tempdir().unwrap();
-        let initial = json!({
-            "lastCwd": "/tmp/work",
-            "openWorkspaces": ["/tmp/work"],
-            "recentCwds": ["/tmp/work"],
-            "locale": "invalid",
-            "pinnedSessions": ["", "/a.jsonl"]
-        });
-        fs::write(
-            settings_path(dir.path()),
-            serde_json::to_vec_pretty(&initial).unwrap(),
-        )
-        .unwrap();
-
-        let defaults = get_ui_settings(dir.path());
-        assert_eq!(defaults["locale"], "zh");
-        assert_eq!(defaults["theme"], "light");
-        assert_eq!(defaults["diffMode"], "unified");
-        assert_eq!(defaults["pinnedSessions"], json!(["/a.jsonl"]));
-
-        let updated = patch_ui_settings(
-            dir.path(),
-            &json!({"locale": "en", "theme": "dark", "foldedProjects": ["/tmp/work"]}),
-        );
-        assert_eq!(updated["locale"], "en");
-        assert_eq!(updated["theme"], "dark");
-        assert_eq!(updated["pinnedSessions"], json!(["/a.jsonl"]));
-        assert_eq!(updated["foldedProjects"], json!(["/tmp/work"]));
-
-        // Workspace fields must survive a UI settings patch.
-        let stored = read_settings(dir.path());
-        assert_eq!(stored.get("lastCwd"), Some(&json!("/tmp/work")));
-        assert_eq!(stored.get("openWorkspaces"), Some(&json!(["/tmp/work"])));
-    }
-
-    #[test]
-    fn ignores_retired_shell_encoding_preference() {
-        let dir = tempdir().unwrap();
-        let path = settings_path(dir.path());
-        fs::write(&path, r#"{"autoShellEncoding":false,"theme":"dark"}"#).unwrap();
-        assert!(get_ui_settings(dir.path()).get("autoShellEncoding").is_none());
-        let result = patch_ui_settings(dir.path(), &json!({"autoShellEncoding":true}));
-        assert_eq!(result["theme"], "dark");
-        assert!(result.get("autoShellEncoding").is_none());
-        let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-        assert!(saved.get("autoShellEncoding").is_none());
-    }
-
-    #[test]
-    fn recent_workspaces_filters_missing_and_forgets_exact_entry() {
-        let dir = tempdir().unwrap();
-        let existing = dir.path().join("proj");
-        fs::create_dir(&existing).unwrap();
-        let existing_str = existing.to_string_lossy().into_owned();
-        let initial = json!({
-            "recentCwds": [&existing_str, "/nonexistent/pidesk/path", &existing_str]
-        });
-        fs::write(
-            settings_path(dir.path()),
-            serde_json::to_vec_pretty(&initial).unwrap(),
-        )
-        .unwrap();
-
-        assert_eq!(list_recent_workspaces(dir.path()), json!([&existing_str]));
-        assert_eq!(
-            forget_recent_workspace(dir.path(), &existing_str),
-            json!([])
-        );
-    }
-
-    #[test]
-    fn project_trust_session_only_clears_after_persisted_decision() {
-        let dir = tempdir().unwrap();
-        let (agent, proj, bare) = (dir.path().join("agent"), dir.path().join("proj"), dir.path().join("bare"));
-        fs::create_dir_all(proj.join(".pi")).unwrap();
-        fs::write(proj.join(".pi/settings.json"), "{}").unwrap();
-        fs::create_dir_all(&bare).unwrap();
-        let (p, b) = (proj.to_string_lossy(), bare.to_string_lossy());
-        assert_eq!(get_project_trust_in(&agent, &b)["sessionOnly"], false);
-        assert_eq!(get_project_trust_in(&agent, &b)["needsDecision"], false);
-        let undecided = get_project_trust_in(&agent, &p);
-        assert_eq!((&undecided["saved"], &undecided["needsDecision"], &undecided["sessionOnly"]), (&Value::Null, &json!(true), &json!(true)));
-        assert_eq!(set_project_trust_in(&agent, &p, &json!(true)).unwrap(), json!(true));
-        let allowed = get_project_trust_in(&agent, &p);
-        assert_eq!((&allowed["saved"], &allowed["needsDecision"], &allowed["sessionOnly"]), (&json!(true), &json!(true), &json!(false)));
-        assert_eq!(set_project_trust_in(&agent, &p, &json!(false)).unwrap(), json!(false));
-        let denied = get_project_trust_in(&agent, &p);
-        assert_eq!((&denied["saved"], &denied["needsDecision"], &denied["sessionOnly"]), (&json!(false), &json!(true), &json!(false)));
-        assert_eq!(set_project_trust_in(&agent, &p, &Value::Null).unwrap(), Value::Null);
-        assert_eq!(get_project_trust_in(&agent, &p)["sessionOnly"], true);
-    }
-}
+#[path = "settings_tests.rs"]
+mod tests;

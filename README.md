@@ -1,7 +1,7 @@
 <div align="center">
   <img src="build/icons/128x128.png" width="84" height="84" alt="PiDesk" />
   <h1>PiDesk</h1>
-  <p><strong>A fast, native desktop workspace for the <a href="https://github.com/earendil-works/pi">pi</a> coding agent.</strong></p>
+  <p><strong>A fast, native desktop workspace for <a href="https://github.com/earendil-works/pi">pi</a>, <a href="https://github.com/openai/codex">Codex CLI</a>, and <a href="https://opencode.ai/">OpenCode</a> coding agents.</strong></p>
   <p>
     <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
   </p>
@@ -36,11 +36,11 @@
 
 ## Why PiDesk?
 
-PiDesk gives your local `pi` coding agent a calm, fast desktop interface without getting in the way of `pi` itself.
+PiDesk gives your local coding agents (`pi`, `codex`, and `opencode`) a calm, fast desktop interface without getting in the way of the agents themselves.
 
 - **Lightweight & Native (Tauri + Rust)** — ~2 MB installer, instant dormant startup, and low idle memory. No Electron overhead.
-- **100% Native `pi` Compatibility** — Spawns your own `pi --mode rpc` binary directly. Your models, auth credentials, extensions, skills, MCP servers, and `.jsonl` sessions remain authoritative — resume any session in the `pi` CLI at any time with zero migration.
-- **Built for Parallel Workflows** — Manage multiple repositories in one project tree, run concurrent sessions in the background, and watch up to 4 live panes side by side.
+- **Multi-Harness Native Compatibility** — Drives `pi` via `pi --mode rpc`, Codex CLI via `codex app-server --stdio`, and OpenCode via `opencode acp`. Your existing models, auth credentials, extensions, skills, MCP servers, and sessions remain authoritative — zero hidden prompt injection, zero migration.
+- **Instant Session Switching & Parallel Workflows** — Path-indexed transcript previews paint immediately on click, idle live processes are reused in place across Pi/Codex/OpenCode, long sessions load their latest tail first with on-demand pagination, and up to 4 live panes run side by side across multiple repositories.
 - **Zero-Friction Signed Updates** — Automatic Ed25519-verified in-app updates powered by GitHub Releases across Linux, Windows, and macOS.
 
 ## Download
@@ -54,7 +54,7 @@ Grab the latest prebuilt installer for your platform from **[GitHub Releases](ht
 | **Windows 10 / 11 (x64)** | `pidesk-desktop_*_x86_64-setup.exe` / `.msi` | Per-user installer, supports silent in-app updates |
 | **macOS 12+ (Apple Silicon / Intel)** | `PiDesk_*_aarch64.dmg` / `PiDesk_*_x64.dmg` | Drag `PiDesk.app` into Applications |
 
-> **Prerequisites:** [Node.js 22.12+](https://nodejs.org/) and a local `pi` installation (`npm i -g @earendil-works/pi-coding-agent` with credentials configured via `pi auth`).
+> **Prerequisites:** [Node.js 22.12+](https://nodejs.org/) and at least one local coding agent CLI: **`pi`** (recommended default, `npm i -g @earendil-works/pi-coding-agent` + `pi auth`), **`codex`** (`codex app-server`), or **`opencode`** (`opencode acp`). PiDesk automatically detects installed CLIs at runtime.
 
 ## Highlights
 
@@ -70,12 +70,12 @@ Review an inline diff alongside the Git file tree and commit history. Drag anoth
 
 ### What You Can Do
 
-- **Multi-Project Tree & Split View** — Keep multiple repositories open in one sidebar, grouped by day with pinned sessions and live background activity badges. Open up to 4 sessions side by side, even across different projects.
-- **Readable Transcripts & Inline Diffs** — Streaming Markdown with syntax highlighting, auto-folded reasoning blocks, bounded tool previews, and inline red/green unified diffs right inside `edit` tool chips.
+- **Multi-Harness & Multi-Project Split View** — Switch between Pi, Codex CLI, and OpenCode per session from the composer or choose your default harness in Settings. Keep multiple repositories open in one sidebar with harness badges, remote session sync, pinned sessions, and live background activity indicators. Open up to 4 sessions side by side, even across different projects and harnesses.
+- **Instant Switching & Readable Transcripts** — Path-indexed transcript previews appear immediately while idle live processes reuse in place across Pi, Codex, and OpenCode. Long conversations load their latest tail first and page earlier messages smoothly as you scroll up. Includes streaming Markdown, syntax highlighting, auto-folded reasoning, and inline red/green unified diffs.
 - **Built-in Files & Git Panel** — Browse and edit workspace files with syntax highlighting, switch Git branches, inspect unified or split diffs, search commit history, and trigger one-click AI commits.
-- **Models, Cost & MCP Settings** — Switch provider/model and thinking level directly from the composer, inspect per-model token & cost breakdowns, and manage `models.json` providers and `mcp.json` servers visually.
-- **Full Session Control** — Fork from any earlier turn, revert a prompt cleanly, explore the session tree, archive/restore or batch-clean sessions (OS trash first), search inside transcripts (`Ctrl/⌘+F`), and auto-continue interrupted turns.
-- **Rich Input & Native Extension UI** — Paste or attach up to 8 images (10 MB each), attach file path references from the file picker or workspace panels, steer active runs mid-stream, and answer `pi` extension prompts through native dialogs.
+- **Unified Controls, Models, Cost & MCP Settings** — Adjust model, thinking/effort level, mode, approval, and sandbox options right from the composer, inspect per-model token & cost breakdowns, respond to native permission dialogs, and visually manage providers and MCP servers for Pi (`models.json` / `mcp.json`), Codex (`config.toml`), and OpenCode.
+- **Full Session Control** — Fork from any earlier turn or revert prompts cleanly across supported harnesses, explore the session tree, archive/restore or batch-clean sessions (OS trash first), search inside transcripts (`Ctrl/⌘+F`), and auto-continue interrupted turns.
+- **Rich Input & Native Extension UI** — Paste or attach up to 8 images (10 MB each), attach file path references from the file picker or workspace panels, steer active runs mid-stream (queue or direct steering depending on harness), and answer `pi` extension prompts through native dialogs.
 
 ## Keyboard Shortcuts
 
@@ -141,29 +141,36 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml
 <summary><strong>Architecture & Technical Details</strong></summary>
 
 ```text
-src-tauri/              Cross-platform Tauri/Rust host, pi RPC children, and native services
+src-tauri/              Cross-platform Tauri/Rust host, native agent drivers, and system services
+  src/
+    pi_backend.rs       Pi RPC driver (`pi --mode rpc`)
+    codex_backend*      Codex app-server driver (`codex app-server --stdio`)
+    acp_backend*        ACP driver (`opencode acp` and compatible agents)
+    harness*            Built-in harness registry, CLI probing, and capabilities
+    session_index*      Local index & remote sync for Codex/ACP sessions
+    agent*              Three-phase open, idle process reuse, reaping, and lifecycle
 src/
   main/                 One-shot Node compatibility helper (config.cjs)
     tauri.ts            stdin JSON helper invoked by the Rust host
     app/                settings, workspaces, and helper state
     features/runtime/   CLI discovery and runtime resolution
     features/sessions/  reads and edits pi's session JSONL files
-    features/           git, mcp, providers, trust, updates, workspace
-    platform/           small host adapters shared by features
+    features/           git, mcp (Pi/Codex/OpenCode), providers, trust, updates, workspace
+    platform/           host adapters including atomic-write, codex-toml, opencode-config
   renderer/src/
-    app/                window shell, Tauri IPC bridge, Zustand store
-    features/chat/      transcript, composer, reducer, and event folding
-    features/sessions/  sidebar tree, previews, and session actions
+    app/                window shell, Tauri IPC bridge, details cache, Zustand store
+    features/chat/      transcript, path cache, tail pagination, composer, event folding
+    features/sessions/  sidebar tree, harness badges, previews, and session actions
     features/split/     side-by-side panes with independent live state
     features/           workspace, viewer, models, settings, dialogs, status, notices
     shared/{ui,lib}/    reusable widgets and pure helpers
     i18n/               English & Simplified Chinese message catalogue
-  shared/protocol/      IPC contract and pi wire-protocol types
-  shared/domain/        pure settings, content, error, and compaction helpers
+  shared/protocol/      IPC contract and unified wire-protocol types
+  shared/domain/        pure harness, settings, content, error, and compaction helpers
 ```
 
-- **Zero Injection & Zero Duplication** — PiDesk never injects hidden prompts or custom extensions into `pi`. Model calls, tools, permissions, context compaction, and queues remain entirely owned by `pi`.
-- **Dormant Startup & Low Memory** — Cold launch displays local history immediately without spawning `pi`; focusing the composer wakes the agent asynchronously. On Linux/macOS/Windows, idle `pi` children can receive an optional async V8 GC hint (`PIDESK_IDLE_GC=0` disables it) and tool payloads >= 1 KiB are served on demand from a bounded temporary store.
+- **Zero Injection & Zero Duplication** — PiDesk never injects hidden prompts or custom extensions into your agents. Model calls, tools, permissions, context compaction, and queues remain entirely owned by the active harness.
+- **Dormant Startup, In-Place Reuse & Tail Pagination** — Cold launch displays local history immediately without spawning `pi`; switching reuses idle live processes across Pi/Codex/OpenCode, paints path-cached previews immediately, and loads long transcripts tail-first with on-demand pagination. Idle `pi` children can receive an optional async V8 GC hint (`PIDESK_IDLE_GC=0` disables it) and tool payloads >= 1 KiB are served on demand from a bounded temporary store.
 - **CLI Resolution Order** — `PIDESK_CLI` (or `piCliPath`) -> bundled `resources/pi-cli/cli.js` -> workspace `node_modules/@earendil-works/pi-coding-agent` -> `pi` on `PATH` -> newest release under `~/.pi/agent/install/releases/`.
 - **Linux Environment Tweaks** — `PIDESK_GTK_BACKGROUND=1` restores GTK's background fill behind WebKit, `PIDESK_CURSOR_BLINK=1` restores GTK caret blinking, and `GTK_USE_PORTAL=0` prefers GTK's built-in file chooser over `xdg-desktop-portal`.
 

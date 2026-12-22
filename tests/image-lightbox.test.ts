@@ -20,6 +20,7 @@ import { TranscriptItemView } from "../src/renderer/src/features/chat/components
 import { ForkIcon, PencilIcon } from "../src/renderer/src/shared/ui/icons";
 import { ZoomableImage } from "../src/renderer/src/shared/ui/ZoomableImage";
 import type { TranscriptItem } from "../src/renderer/src/features/chat/lib/transcript";
+import { DEFAULT_ACP_CAPABILITIES } from "../src/shared/domain/harness";
 import { sessionState } from "./helpers/session";
 
 const css = readFileSync(fileURLToPath(new URL("../src/renderer/src/styles.css", import.meta.url)), "utf8");
@@ -39,7 +40,7 @@ function withStoreState<T>(patch: Partial<ReturnType<typeof usePiStore.getState>
 	try {
 		return fn();
 	} finally {
-		usePiStore.setState({ status: prev.status, session: prev.session });
+		usePiStore.setState(prev);
 	}
 }
 
@@ -72,6 +73,34 @@ describe("zoomable images", () => {
 			expect(pencil).toBeGreaterThan(-1);
 			expect(pencil).toBeLessThan(html.indexOf(renderToStaticMarkup(createElement(ForkIcon))));
 		});
+	});
+
+	it("only offers Codex actions at the start of a turn", () => {
+		const item: TranscriptItem = { id: "u1", kind: "user", text: "again", timestamp: 1 };
+		withStoreState({ status: "ready", activeHarness: "codex" }, () => {
+			const steer = renderToStaticMarkup(createElement(TranscriptItemView, { item }));
+			expect(steer).not.toContain('class="message-action"');
+			const turn = renderToStaticMarkup(createElement(TranscriptItemView, { item: { ...item, entryId: "entry" } }));
+			expect([...turn.matchAll(/class="message-action"/g)]).toHaveLength(2);
+		});
+	});
+
+	it("only offers the actions supported by the active backend", () => {
+		const item: TranscriptItem = { id: "u1", kind: "user", text: "hello", timestamp: 0 };
+		for (const fork of [true, false]) {
+			for (const edit of [true, false]) {
+				const activeCapabilities = {
+					...DEFAULT_ACP_CAPABILITIES,
+					fork,
+					revert: edit ? ("chat-only" as const) : (false as const),
+				};
+				withStoreState({ status: "ready", activeCapabilities }, () => {
+					const html = renderToStaticMarkup(createElement(TranscriptItemView, { item }));
+					expect(html.includes(renderToStaticMarkup(createElement(PencilIcon, { size: 13 })))).toBe(edit);
+					expect(html.includes(renderToStaticMarkup(createElement(ForkIcon)))).toBe(fork);
+				});
+			}
+		}
 	});
 
 	it("shows message actions during active runs and omits them only while unavailable or pending echo", () => {

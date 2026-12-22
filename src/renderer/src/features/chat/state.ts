@@ -1,5 +1,5 @@
+import { supportsSteering } from "@shared/domain/harness";
 import type { QueueKind } from "@shared/domain/queue";
-import type { TranscriptMessage } from "@shared/protocol/types";
 import { errorMessage } from "@shared/domain/errors";
 
 import { applyDocumentTitle } from "../../app/document-title";
@@ -8,7 +8,14 @@ import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
 import { matchForkEntry } from "../sessions/model";
-import { bindBuffers, pushOptimisticUser, removeOptimisticUser, restoreSession } from "./buffers";
+import {
+	bindBuffers,
+	deletePathSnapshot,
+	discardSessionReplay,
+	pushOptimisticUser,
+	removeOptimisticUser,
+	restoreSession,
+} from "./buffers";
 import { forgetQueueImages, rememberQueueImages } from "./lib/queue";
 import { createEventHandler } from "./events";
 import { itemsFromMessages, resetIds, toolsFromMessages } from "./model";
@@ -72,8 +79,10 @@ async function stopActiveRunForEdit(api: StoreApi): Promise<void> {
 	});
 	if (hasQueue && window.pi.clearQueue) {
 		await window.pi.clearQueue();
+		if (get().activeSessionKey !== state.activeSessionKey || get().opening) return;
 	}
 	await window.pi.abort();
+	if (get().activeSessionKey !== state.activeSessionKey) return;
 	set((prev) => ({
 		streaming: null,
 		session: prev.session ? { ...prev.session, isStreaming: false, isCompacting: false } : prev.session,
@@ -96,6 +105,7 @@ export function createChatActions(
 	| "forkFromMessage"
 	| "revertMessage"
 	| "loadTranscript"
+	| "loadEarlierMessages"
 	| "focusTranscriptItem"
 	| "openSearch"
 	| "closeSearch"
@@ -106,25 +116,58 @@ export function createChatActions(
 	const handleEvent = createEventHandler(api);
 	let branchActionInFlight = false;
 
-	const applyForkFromEntry = async (entryId: string) => {
-		const outcome = await window.pi.fork(entryId);
-		if (outcome.cancelled) {
-			get().pushNotice("info", t("store.forkCancelled"));
-			return;
-		}
-		// Clear any in-flight stream snapshot before reloading so a late
-		// `agent_settled` event cannot append the aborted reply onto the fork.
-		set({ streaming: null });
-		// Forking moved the active branch onto that message: the transcript
-		// loses everything after it, and the prompt goes back into the composer
-		// for editing — pi's own fork flow, minus the terminal.
-		await get().loadTranscript();
-		// pi forked into a new session file, so the view, the sidebar and the
-		// archive/delete actions must follow it instead of the old path.
-		await get().refreshState();
-		await get().refreshSessions();
-		if (typeof window !== "undefined") {
-			window.dispatchEvent(new CustomEvent("pi:set-editor-text", { detail: outcome.text }));
+	const branch = async (
+		action: "fork" | "revert",
+		target: { entryId: string } | { text: string; fromEnd?: number },
+	) => {
+		const key = get().activeSessionKey;
+		const current = () => key === get().activeSessionKey && !get().opening;
+		if (branchActionInFlight || !get().activeCapabilities[action] || !current()) return;
+		branchActionInFlight = true;
+		try {
+			await stopActiveRunForEdit(api);
+			if (!current()) return;
+			// Replayed OpenCode prompts and Pi tree rows carry native ids. For
+			// live echoes count identical prompts backwards from the newest.
+			const entryId =
+				"entryId" in target
+					? target.entryId
+					: matchForkEntry(await window.pi.getForkMessages(), target.text, target.fromEnd);
+			if (!current()) return;
+			if (!entryId) {
+				get().pushNotice("warning", t(action === "fork" ? "store.forkNotFound" : "store.revertNotFound"));
+				return;
+			}
+			const outcome = await window.pi[action](entryId);
+			if (!current()) return;
+			if ("cancelled" in outcome && outcome.cancelled) {
+				get().pushNotice("info", t("store.forkCancelled"));
+				return;
+			}
+
+			set({ streaming: null });
+			deletePathSnapshot(get().activePath);
+			if ("sessionPath" in outcome && typeof outcome.sessionPath === "string") {
+				// OpenCode leaves the source live. Activate the fork with its own
+				// session key before handing the prompt to its composer.
+				await get().switchSession(outcome.sessionPath);
+				if (get().activePath !== outcome.sessionPath || get().status !== "ready" || get().opening) return;
+			} else {
+				await get().loadTranscript();
+				await get().refreshState();
+				await get().refreshSessions();
+				if (!current()) return;
+			}
+			if (typeof window !== "undefined") {
+				// An empty array clears the previous draft's attachments on edit.
+				const detail =
+					action === "revert" || outcome.images ? { text: outcome.text, images: outcome.images ?? [] } : outcome.text;
+				window.dispatchEvent(new CustomEvent("pi:set-editor-text", { detail }));
+			}
+		} catch (error) {
+			get().pushNotice("error", t(action === "fork" ? "store.forkFailed" : "store.revertFailed"), errorMessage(error));
+		} finally {
+			branchActionInFlight = false;
 		}
 	};
 
@@ -134,6 +177,10 @@ export function createChatActions(
 			// Extension titles and session names are per-session state, not app state.
 			applyDocumentTitle("");
 			set({
+				transcriptRead: undefined,
+				transcriptOffset: 0,
+				transcriptTotal: 0,
+				loadingEarlier: false,
 				items: [],
 				tools: {},
 				streaming: null,
@@ -172,9 +219,11 @@ export function createChatActions(
 			const trimmed = text.trim();
 			if (!trimmed && !images?.length) return false;
 
-			// While a run streams, sending steers into the active run directly instead
-			// of queueing a follow-up behind it.
 			if (get().session?.isStreaming) {
+				if (!supportsSteering(get().activeCapabilities)) {
+					get().pushNotice("info", t("composer.waitToSend"));
+					return false;
+				}
 				return get().steerRun(text, images);
 			}
 
@@ -205,23 +254,27 @@ export function createChatActions(
 		async steerRun(text, images) {
 			const trimmed = text.trim();
 			if (!trimmed && !images?.length) return false;
-			// A steer joins the conversation mid-run, so it echoes optimistically and
-			// pi's echo replaces it — unlike a queued send, which stays in the badge.
-			const optimisticId = pushOptimisticUser(trimmed, images);
+			// Codex echoes at the actual boundary in the stream. Inserting a row
+			// early would put it ahead of the assistant text still being finalized.
+			const optimisticId = get().activeCapabilities.directSteering ? undefined : pushOptimisticUser(trimmed, images);
 			const sessionKey = get().activeSessionKey ?? "";
-			rememberQueueImages(sessionKey, "steering", trimmed, images);
+			if (optimisticId) rememberQueueImages(sessionKey, "steering", trimmed, images);
 
 			try {
 				const result = await window.pi.steer(trimmed, images);
-				if (result === "handled") {
+				if (optimisticId && result === "handled") {
 					forgetQueueImages(sessionKey, "steering", trimmed);
 					removeOptimisticUser(optimisticId);
 				}
 				return true;
 			} catch (error) {
-				forgetQueueImages(sessionKey, "steering", trimmed);
-				removeOptimisticUser(optimisticId);
-				get().pushNotice("error", errorMessage(error));
+				if (optimisticId) {
+					forgetQueueImages(sessionKey, "steering", trimmed);
+					removeOptimisticUser(optimisticId);
+					get().pushNotice("error", errorMessage(error));
+				} else {
+					get().pushNotice("error", t("composer.guidanceFailed"), errorMessage(error));
+				}
 				return false;
 			}
 		},
@@ -260,78 +313,14 @@ export function createChatActions(
 			window.dispatchEvent(new CustomEvent("pi:set-editor-text", { detail: { text, images: images ?? [] } }));
 		},
 
-		async forkFromEntry(entryId) {
-			if (branchActionInFlight) return;
-			branchActionInFlight = true;
-			try {
-				await stopActiveRunForEdit(api);
-				await applyForkFromEntry(entryId);
-			} catch (error) {
-				get().pushNotice("error", t("store.forkFailed"), errorMessage(error));
-			} finally {
-				branchActionInFlight = false;
-			}
-		},
-
-		async forkFromMessage(text) {
-			if (branchActionInFlight) return;
-			branchActionInFlight = true;
-			try {
-				await stopActiveRunForEdit(api);
-				const points = await window.pi.getForkMessages();
-				const entryId = matchForkEntry(points, text);
-				if (!entryId) {
-					get().pushNotice("warning", t("store.forkNotFound"));
-					return;
-				}
-				await applyForkFromEntry(entryId);
-			} catch (error) {
-				get().pushNotice("error", t("store.forkFailed"), errorMessage(error));
-			} finally {
-				branchActionInFlight = false;
-			}
-		},
-
-		async revertMessage(text, fromEnd) {
-			if (branchActionInFlight) return;
-			branchActionInFlight = true;
-			try {
-				await stopActiveRunForEdit(api);
-				// The transcript has no entry ids, so a row names its prompt by text;
-				// `fromEnd` tells two identical prompts apart.
-				const points = await window.pi.getForkMessages();
-				const entryId = matchForkEntry(points, text, fromEnd);
-				if (!entryId) {
-					get().pushNotice("warning", t("store.revertNotFound"));
-					return;
-				}
-				const outcome = await window.pi.revert(entryId);
-				set({ streaming: null });
-				// The message left the branch, so the transcript loses it and everything
-				// its reply did; the prompt goes back into the composer, images included,
-				// ready to be edited and sent again.
-				await get().loadTranscript();
-				// The reply may have changed the model or the statistics; the shortened
-				// session can be renamed, pinned and deleted like any other.
-				await get().refreshState();
-				await get().refreshSessions();
-				if (typeof window !== "undefined") {
-					window.dispatchEvent(
-						new CustomEvent("pi:set-editor-text", {
-							// Always an array: the prompt that came back is the composer's whole
-							// content, so an image-less message clears the images it replaces.
-							detail: { text: outcome.text, images: outcome.images ?? [] },
-						}),
-					);
-				}
-			} catch (error) {
-				get().pushNotice("error", t("store.revertFailed"), errorMessage(error));
-			} finally {
-				branchActionInFlight = false;
-			}
-		},
+		forkFromEntry: (entryId) => branch("fork", { entryId }),
+		forkFromMessage: (text, fromEnd, entryId) => branch("fork", entryId ? { entryId } : { text, fromEnd }),
+		revertMessage: (text, fromEnd, entryId) => branch("revert", entryId ? { entryId } : { text, fromEnd }),
 
 		focusTranscriptItem(id) {
+			if (!get().items.some((item) => item.id === id) && get().transcriptOffset > 0) {
+				void get().loadEarlierMessages(get().transcriptOffset);
+			}
 			// The nonce is what makes "jump to the same message" work twice: the id
 			// alone would be an unchanged value the transcript has already consumed.
 			set((state) => ({ transcriptFocus: { id, nonce: (state.transcriptFocus?.nonce ?? 0) + 1 } }));
@@ -346,14 +335,51 @@ export function createChatActions(
 		},
 
 		async loadTranscript() {
+			const key = get().activeSessionKey;
+			if (!key) return;
+			const read = Symbol();
+			set({ transcriptRead: read });
 			try {
-				const messages = (await window.pi.getMessages()) as TranscriptMessage[];
+				const messages = await window.pi.getMessages(key);
+				if (get().activeSessionKey !== key || get().transcriptRead !== read) return;
+				discardSessionReplay(key);
 				set({
+					transcriptRead: undefined,
+					transcriptOffset: 0,
+					transcriptTotal: messages.length,
+					loadingEarlier: false,
 					items: itemsFromMessages(messages, useUiStore.getState().locale),
 					tools: toolsFromMessages(messages),
 				});
 			} catch {
-				// A fresh session has an empty transcript.
+				// A native switch can reject this read before the renderer switches.
+				// Leave the snapshot incomplete so returning to it retries the read.
+			}
+		},
+
+		async loadEarlierMessages(limit = 80) {
+			const state = get();
+			const key = state.activeSessionKey;
+			const offset = state.transcriptOffset;
+			if (!key || state.loadingEarlier || offset <= 0 || !window.pi.getMessagesPage) return false;
+			set({ loadingEarlier: true });
+			try {
+				const page = await window.pi.getMessagesPage(key, offset, limit);
+				if (get().activeSessionKey !== key || get().transcriptOffset !== offset) return false;
+				const locale = useUiStore.getState().locale;
+				const earlierItems = itemsFromMessages(page.messages, locale);
+				const earlierTools = toolsFromMessages(page.messages);
+				set((prev) => ({
+					loadingEarlier: false,
+					transcriptOffset: page.offset,
+					transcriptTotal: page.total,
+					items: [...earlierItems, ...prev.items],
+					tools: { ...earlierTools, ...prev.tools },
+				}));
+				return true;
+			} catch {
+				if (get().activeSessionKey === key) set({ loadingEarlier: false });
+				return false;
 			}
 		},
 

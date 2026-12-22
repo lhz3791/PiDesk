@@ -14,6 +14,7 @@ import { appState } from "./state";
 import {
 	DEFAULT_UI_SETTINGS,
 	isDiffMode,
+	isHarnessId,
 	isLocale,
 	isStringList,
 	isTheme,
@@ -37,6 +38,8 @@ export interface StoredSettings {
 	pinnedSessions?: string[];
 	/** Folder paths whose rail group the user folded away. */
 	foldedProjects?: string[];
+	/** Built-in harness used when starting a new session. */
+	defaultHarness?: string;
 }
 
 /** Import local preferences once from the legacy desktop profile. Keep any
@@ -95,6 +98,7 @@ function normalizeSettings(value: unknown): StoredSettings {
 		settings.pinnedSessions = boundedPaths(raw.pinnedSessions);
 	}
 	if (isStringList(raw.foldedProjects)) settings.foldedProjects = boundedPaths(raw.foldedProjects);
+	if (typeof raw.defaultHarness === "string") settings.defaultHarness = raw.defaultHarness;
 	return settings;
 }
 
@@ -127,6 +131,7 @@ export function uiSettings(): UiSettings {
 		diffMode: pickSetting(settings.diffMode, isDiffMode, DEFAULT_UI_SETTINGS.diffMode),
 		pinnedSessions: settings.pinnedSessions ?? DEFAULT_UI_SETTINGS.pinnedSessions,
 		foldedProjects: settings.foldedProjects ?? DEFAULT_UI_SETTINGS.foldedProjects,
+		defaultHarness: pickSetting(settings.defaultHarness, isHarnessId, DEFAULT_UI_SETTINGS.defaultHarness),
 	};
 }
 
@@ -139,6 +144,7 @@ export function patchUiSettings(patch: Partial<UiSettings>): UiSettings {
 		diffMode: pickSetting(patch.diffMode, isDiffMode, current.diffMode),
 		pinnedSessions: isStringList(patch.pinnedSessions) ? boundedPaths(patch.pinnedSessions) : current.pinnedSessions,
 		foldedProjects: isStringList(patch.foldedProjects) ? boundedPaths(patch.foldedProjects) : current.foldedProjects,
+		defaultHarness: pickSetting(patch.defaultHarness, isHarnessId, current.defaultHarness),
 	};
 	writeSettings(next);
 	return next;

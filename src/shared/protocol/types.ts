@@ -6,8 +6,11 @@
  */
 
 import type { CompactOutcome } from "../domain/compaction";
+import type { HarnessCapabilities, HarnessConfigOption, HarnessId, HarnessInfo } from "../domain/harness";
 import type { SessionTreePayload } from "../domain/session-tree";
 import type { UiSettings } from "../domain/settings";
+
+export type { HarnessCapabilities, HarnessConfigOption, HarnessId, HarnessInfo };
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
@@ -69,6 +72,7 @@ export interface SessionState {
 	autoCompactionEnabled: boolean;
 	messageCount: number;
 	pendingMessageCount: number;
+	configOptions?: HarnessConfigOption[];
 }
 
 export interface ContextUsage {
@@ -119,6 +123,8 @@ export interface SessionSummary {
 	 * is later archived moves, so the listing links the family by id instead.
 	 */
 	forkedFrom?: string;
+	/** Owning harness; omitted means `"pi"` for backward compatibility. */
+	harnessId?: HarnessId;
 }
 
 /**
@@ -143,6 +149,7 @@ export interface LiveSession {
 	 * message, so zero here means the session has nothing stored yet.
 	 */
 	messageCount: number;
+	harnessId?: HarnessId;
 }
 
 /** One session file changed outside the live event stream. */
@@ -359,6 +366,13 @@ export interface MessageUpdateEvent extends BaseEvent {
 	assistantMessageEvent: AssistantStreamEvent;
 }
 
+/** A single model response within a longer streamed assistant message. */
+export interface ResponseUsageEvent extends BaseEvent {
+	type: "response_usage";
+	/** Absent when only a combined prompt total is available. */
+	streamedOutput?: number;
+}
+
 export interface ToolExecutionStartEvent extends BaseEvent {
 	type: "tool_execution_start";
 	toolCallId: string;
@@ -459,6 +473,16 @@ export interface ThinkingLevelChangedEvent extends BaseEvent {
 	level: ThinkingLevel;
 }
 
+export interface ConfigOptionsChangedEvent extends BaseEvent {
+	type: "config_options_changed";
+	configOptions: HarnessConfigOption[];
+}
+
+export interface SessionStatsEvent extends BaseEvent {
+	type: "session_stats";
+	stats: SessionStats;
+}
+
 export interface PlainEvent extends BaseEvent {
 	type:
 		| "agent_start"
@@ -488,6 +512,7 @@ export type AgentEvent =
 	| MessageStartEvent
 	| MessageEndEvent
 	| MessageUpdateEvent
+	| ResponseUsageEvent
 	| ToolExecutionStartEvent
 	| ToolExecutionUpdateEvent
 	| ToolExecutionEndEvent
@@ -501,16 +526,33 @@ export type AgentEvent =
 	| QueueUpdateEvent
 	| SessionInfoChangedEvent
 	| ThinkingLevelChangedEvent
+	| ConfigOptionsChangedEvent
+	| SessionStatsEvent
 	| BashExecutionUpdateEvent
 	| ExtensionErrorEvent
 	| PlainEvent;
 
-/** Fire-and-forget / dialog requests raised by pi extensions. */
+export interface PermissionOption {
+	optionId: string;
+	name: string;
+	kind: "allow_once" | "allow_always" | "reject_once" | "reject_always";
+}
+
+/** Fire-and-forget / dialog requests raised by pi extensions or ACP permissions. */
 export interface ExtensionUiRequest extends BaseEvent {
 	type: "extension_ui_request";
 	id: string;
 	method:
-		"select" | "confirm" | "input" | "editor" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
+		| "select"
+		| "confirm"
+		| "input"
+		| "editor"
+		| "notify"
+		| "setStatus"
+		| "setWidget"
+		| "setTitle"
+		| "set_editor_text"
+		| "permission";
 	title?: string;
 	message?: string;
 	options?: string[];
@@ -524,6 +566,9 @@ export interface ExtensionUiRequest extends BaseEvent {
 	widgetLines?: string[];
 	widgetPlacement?: "aboveEditor" | "belowEditor";
 	text?: string;
+	toolName?: string;
+	toolPreview?: string;
+	permissionOptions?: PermissionOption[];
 }
 
 export interface ExtensionUiResponse {
@@ -571,12 +616,19 @@ export interface PiStatusPayload {
 	 * put the conversation on screen now, and the `ready` status arrives later.
 	 */
 	transcript?: TranscriptMessage[];
+	/** Starting index of `transcript` when the backend delivered a tail page. */
+	transcriptOffset?: number;
+	/** Total message count when the backend delivered a tail page. */
+	transcriptTotal?: number;
 	/**
 	 * True on the `starting` answer of a deferred open: no process exists behind
 	 * the session yet. The native renderer shows a blank draft or stored history
 	 * and calls `wake` when the message box gets focus.
 	 */
 	dormant?: boolean;
+	harnessId?: HarnessId;
+	capabilities?: HarnessCapabilities;
+	configOptions?: HarnessConfigOption[];
 }
 
 export interface StartOptions {
@@ -598,6 +650,8 @@ export interface StartOptions {
 	 * also supports this on a blank launch. An explicit open can replace it.
 	 */
 	defer?: boolean;
+	/** Built-in harness to open when starting a new session. */
+	harnessId?: HarnessId;
 }
 
 export interface SendPromptPayload {
@@ -613,6 +667,9 @@ export interface ForkMessage {
 
 /** Outcome of a fork: the prompt it forked from, unless an extension canceled it. */
 export interface ForkOutcome {
+	/** A separate session to open when the backend leaves the source active. */
+	sessionPath?: string;
+	images?: ImageContent[];
 	text: string;
 	cancelled: boolean;
 }
@@ -733,6 +790,10 @@ export interface BootstrapPayload {
 	 * Session files whose process is streaming a run right now.
 	 */
 	runningSessions?: string[];
+	/** Curated built-in harnesses and their local availability. */
+	harnesses?: HarnessInfo[];
+	/** Persisted default harness selected by the user. */
+	defaultHarness?: HarnessId;
 }
 
 // ---------------------------------------------------------------------------
@@ -1130,6 +1191,13 @@ export interface StderrLine {
 	line: string;
 }
 
+export interface TranscriptPage {
+	messages: TranscriptMessage[];
+	offset: number;
+	total: number;
+	hasMore: boolean;
+}
+
 export interface PiBridge {
 	onEvent(listener: (event: AgentEvent) => void): () => void;
 	onStatus(listener: (payload: PiStatusPayload) => void): () => void;
@@ -1185,42 +1253,43 @@ export interface PiBridge {
 	/** Relaunches the installed PiDesk build after an update was installed. */
 	restartForUpdate(): Promise<void>;
 
-	/** User-level MCP servers of the active agent. */
-	listMcpServers(): Promise<McpConfig>;
+	/** User-level MCP servers of the active or selected agent. */
+	listMcpServers(harnessId?: HarnessId): Promise<McpConfig>;
 	/** Adds an MCP server, or updates and optionally renames one. */
-	saveMcpServer(input: McpServerInput): Promise<McpConfig>;
-	deleteMcpServer(name: string): Promise<McpConfig>;
+	saveMcpServer(input: McpServerInput, harnessId?: HarnessId): Promise<McpConfig>;
+	deleteMcpServer(name: string, harnessId?: HarnessId): Promise<McpConfig>;
 	/** Keeps the entry but stops pi from connecting to it. */
-	setMcpServerEnabled(name: string, enabled: boolean): Promise<McpConfig>;
+	setMcpServerEnabled(name: string, enabled: boolean, harnessId?: HarnessId): Promise<McpConfig>;
 
-	/** User-level model providers of the active agent. */
-	listModelProviders(): Promise<ModelProviderConfig>;
+	/** User-level model providers of the active or selected agent. */
+	listModelProviders(harnessId?: HarnessId): Promise<ModelProviderConfig>;
 	/** Built-in providers of pi that have a stored credential (CLI/OAuth login). */
-	listBuiltinProviders(): Promise<BuiltinProviderSummary[]>;
+	listBuiltinProviders(harnessId?: HarnessId): Promise<BuiltinProviderSummary[]>;
 	/**
 	 * Adds or updates a provider. A saved change restarts the pi processes that are
 	 * idle so the new endpoint is live; a run in flight keeps its process and picks
 	 * the change up on its next start.
 	 */
-	saveModelProvider(input: ModelProviderInput): Promise<ModelProviderConfig>;
-	deleteModelProvider(id: string): Promise<ModelProviderConfig>;
+	saveModelProvider(input: ModelProviderInput, harnessId?: HarnessId): Promise<ModelProviderConfig>;
+	deleteModelProvider(id: string, harnessId?: HarnessId): Promise<ModelProviderConfig>;
 	/**
 	 * Saves the model new sessions start with, or clears it with `null`. Only
 	 * `settings.json` changes, so the open session keeps its model and its run.
 	 */
-	setDefaultModel(model: DefaultModel | null): Promise<ModelProviderConfig>;
+	setDefaultModel(model: DefaultModel | null, harnessId?: HarnessId): Promise<ModelProviderConfig>;
 	/** Lists the models the endpoint serves, so the form can fill them in. */
-	fetchProviderModels(input: ProviderCatalogInput): Promise<ProviderCatalog>;
+	fetchProviderModels(input: ProviderCatalogInput, harnessId?: HarnessId): Promise<ProviderCatalog>;
 
 	prompt(payload: SendPromptPayload): Promise<PromptAccepted>;
-	steer(message: string, images?: ImageContent[]): Promise<"queued" | "handled">;
+	steer(message: string, images?: ImageContent[]): Promise<"queued" | "handled" | "steered">;
 	/** Queues a message to run once the current one finishes (pi's `follow_up`). */
 	followUp(message: string, images?: ImageContent[]): Promise<"queued" | "handled">;
 	/** Drops every queued steering/follow-up message and returns their text. */
 	clearQueue(): Promise<{ steering: string[]; followUp: string[] }>;
 	abort(): Promise<void>;
 
-	getMessages(): Promise<TranscriptMessage[]>;
+	getMessages(sessionKey: string): Promise<TranscriptMessage[]>;
+	getMessagesPage?(sessionKey: string, before: number, limit?: number): Promise<TranscriptPage>;
 	getAvailableModels(): Promise<ModelSummary[]>;
 	setModel(provider: string, modelId: string): Promise<void>;
 	cycleModel(): Promise<{ provider: string; id: string } | null>;
@@ -1228,8 +1297,13 @@ export interface PiBridge {
 	setThinkingLevel(level: ThinkingLevel): Promise<void>;
 	cycleThinkingLevel(): Promise<ThinkingLevel | null>;
 
+	/** Lists curated built-in harnesses and their availability on this machine. */
+	listHarnesses?(): Promise<HarnessInfo[]>;
+	/** Updates a harness dynamic config option (mode, thinking, effort, etc.). */
+	setConfigOption?(optionId: string, value: string): Promise<HarnessConfigOption[]>;
+
 	/** Opens a new session in `cwd` (the open workspace when omitted). */
-	newSession(cwd?: string): Promise<PiStatusPayload>;
+	newSession(cwd?: string, harnessId?: HarnessId): Promise<PiStatusPayload>;
 	switchSession(sessionPath: string, cwd?: string): Promise<PiStatusPayload>;
 	/**
 	 * Boots a process for one session without moving the shared agent's active

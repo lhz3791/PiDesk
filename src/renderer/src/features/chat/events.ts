@@ -4,7 +4,7 @@ import { applyDocumentTitle } from "../../app/document-title";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
-import { applyToolPatches, nextId, reduceEvent } from "./model";
+import { applyToolPatches, interruptedItem, nextId, reduceEvent } from "./model";
 import {
 	bufferSessionEvent,
 	forgetBackgroundSampler,
@@ -216,7 +216,17 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 
 		// The context gauge describes pi's session, not the transcript, so it is read
 		// back from pi once a saved message has moved the projection.
-		if (event.type === "message_end" && !isReplayingBufferedEvents()) scheduleLiveStatsRefresh();
+		if (event.type === "session_stats") {
+			if (!isReplayingBufferedEvents() && event.stats) set({ stats: event.stats });
+			return;
+		}
+		if (
+			((event.type === "response_usage" && event.streamedOutput !== undefined) ||
+				(event.type === "message_end" && event.message.role === "assistant")) &&
+			!isReplayingBufferedEvents()
+		) {
+			scheduleLiveStatsRefresh();
+		}
 
 		if (event.type === "queue_update") {
 			const nextSteering = event.steering ?? [];
@@ -268,6 +278,10 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 			set((prev) => (prev.session ? { session: { ...prev.session, thinkingLevel: event.level } } : prev));
 			return;
 		}
+		if (event.type === "config_options_changed") {
+			set({ configOptions: event.configOptions });
+			return;
+		}
 		if (handleSessionProgress(api, event, now)) return;
 		if (event.type === "agent_start") {
 			const path = event.sessionPath;
@@ -305,32 +319,16 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 					...(prev.ttft === undefined ? { rateStartedAt: undefined } : {}),
 				};
 				if (prev.streaming && (prev.streaming.text || prev.streaming.thinking)) {
-					patch.items = [
-						...prev.items,
-						{
-							id: prev.streaming.itemId,
-							kind: "assistant" as const,
-							text: prev.streaming.text,
-							thinking: prev.streaming.thinking || undefined,
-							timestamp: prev.streaming.timestamp,
-							// A run that died on a provider error settles here instead of
-							// through message_end; the reason it carried must survive.
-							...(prev.streaming.streamError
-								? { errorMessage: prev.streaming.streamError, stopReason: "error" as const }
-								: {}),
-						},
-					];
-					patch.streaming = null;
-				} else if (prev.streaming) {
-					patch.streaming = null;
+					patch.items = [...prev.items, interruptedItem(prev.streaming, prev.tools)];
 				}
+				if (prev.streaming) patch.streaming = null;
 				return patch;
 			});
 			if (!event.aborted && !shownInPane) notifyRunComplete(state, event.sessionKey, event.sessionPath);
 			if (event.aborted) get().pushNotice("warning", t("store.runAborted"));
 			// Keep the last measured rate visible until the next run starts; it
 			// describes the response that just settled, not a live stream.
-			void Promise.all([get().refreshState(), get().refreshSessions()]);
+			void Promise.all([get().refreshState(), get().refreshSessions(), get().refreshStats()]);
 			return;
 		}
 
@@ -375,10 +373,7 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 					{
 						id: nextId("user"),
 						kind: "user" as const,
-						text: echo.text,
-						images: echo.images,
-						displayKey: echo.displayKey,
-						timestamp: echo.timestamp,
+						...echo,
 					},
 				];
 			} else {
@@ -386,11 +381,10 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 				const current = items[index]!;
 				items[index] = {
 					...current,
-					text: echo.text,
+					...echo,
 					displayKey: echo.displayKey,
 					images: echo.displayKey || echo.images?.length ? echo.images : current.images,
 					streaming: false,
-					timestamp: echo.timestamp,
 				};
 				patch.items = items;
 			}

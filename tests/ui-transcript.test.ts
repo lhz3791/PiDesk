@@ -124,12 +124,9 @@ describe("transcript disclosure defaults", () => {
 	});
 
 	it("never breaks the tool name or status across lines", () => {
-		// In a narrow split pane the header used to shrink its labels with the
-		// summary; "成功" then wrapped between its two CJK characters and the
-		// trailing status stood vertically. Only the summary may give way.
+		// Keep "成功" together even when a long tool title has to shrink.
 		expect(rule(".tool-status")).toMatch(/flex:\s*none/);
 		expect(rule(".tool-status")).toMatch(/white-space:\s*nowrap/);
-		expect(rule(".tool-name")).toMatch(/flex:\s*none/);
 		expect(rule(".tool-name")).toMatch(/white-space:\s*nowrap/);
 	});
 });

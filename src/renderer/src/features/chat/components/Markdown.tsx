@@ -288,7 +288,9 @@ export const ToolChip = memo(function ToolChip({
 		>
 			<button className="tool-chip-header" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
 				<DisclosureIcon expanded={open} />
-				<span className="tool-name">{name}</span>
+				<span className="tool-name" title={name}>
+					{name}
+				</span>
 				<span className="tool-summary" title={headline?.value}>
 					{summary}
 				</span>

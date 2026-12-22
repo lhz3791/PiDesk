@@ -1,0 +1,305 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+	DEFAULT_ACP_CAPABILITIES,
+	DEFAULT_PI_CAPABILITIES,
+	formatSessionRef,
+	harnessDisplayName,
+	harnessOfSession,
+	isHarnessId,
+	parseSessionRef,
+} from "../src/shared/domain/harness";
+import { DEFAULT_UI_SETTINGS } from "../src/shared/domain/settings";
+import type { ExtensionUiRequest, HarnessCapabilities } from "../src/shared/protocol/types";
+
+const mockPiState = vi.hoisted(() => ({
+	pendingUi: [] as ExtensionUiRequest[],
+	harnesses: [] as unknown[],
+	activeHarness: "pi" as "pi" | "opencode" | "codex",
+	activeCapabilities: null as HarnessCapabilities | null,
+	configOptions: [] as unknown[],
+	cwd: "/work",
+	activeWorkspaceKey: "w1",
+	workspaces: { w1: { label: "pixel-model", cwd: "/work" } } as Record<string, { label: string; cwd: string }>,
+	workspaceOrder: ["w1"],
+	gitStatus: null,
+	gitUnavailable: true,
+	refreshGit: async () => {},
+	openWorkspace: async () => {},
+	openWorkspaceDialog: () => {},
+	status: "ready",
+	stats: null,
+	session: null as { isStreaming?: boolean; isCompacting?: boolean; messageCount?: number } | null,
+	items: [],
+	newSession: async () => {},
+	pushNotice: () => {},
+	compact: async () => {},
+	respondUi: () => {},
+}));
+
+const mockUiState = vi.hoisted(() => ({
+	locale: "en" as "en" | "zh",
+	theme: "light" as const,
+	defaultHarness: "pi" as const,
+	setLocale: async () => {},
+	setTheme: async () => {},
+	setDefaultHarness: async () => {},
+}));
+
+vi.mock("../src/renderer/src/app/store", () => ({
+	usePiStore: (selector: (state: typeof mockPiState) => unknown) => selector(mockPiState),
+}));
+
+vi.mock("../src/renderer/src/app/settings-store", () => ({
+	useUiStore: (selector: (state: typeof mockUiState) => unknown) => selector(mockUiState),
+}));
+
+import { ExtensionDialog } from "../src/renderer/src/features/dialogs/components/ExtensionDialog";
+import { SessionRowText } from "../src/renderer/src/features/sessions/components/SessionRow";
+import { withLiveSessions } from "../src/renderer/src/features/sessions/lib/state-helpers";
+import { formatHarnessVersion, SettingsMenu } from "../src/renderer/src/features/settings/components/SettingsMenu";
+import { SessionHeaderActions } from "../src/renderer/src/features/sessions/components/SessionHeaderActions";
+import { ProjectStrip } from "../src/renderer/src/features/workspace/components/ProjectStrip";
+import { HarnessLogo } from "../src/renderer/src/shared/ui";
+
+afterEach(() => {
+	mockPiState.pendingUi = [];
+	mockPiState.session = null;
+	mockPiState.harnesses = [];
+	mockPiState.activeHarness = "pi";
+	mockPiState.activeCapabilities = DEFAULT_PI_CAPABILITIES;
+	mockUiState.locale = "en";
+});
+
+describe("multi-harness domain contracts", () => {
+	it("round-trips Pi paths and ACP URIs and rejects invalid harness refs", () => {
+		expect(isHarnessId("pi")).toBe(true);
+		expect(isHarnessId("opencode")).toBe(true);
+		expect(isHarnessId("custom-exec")).toBe(false);
+
+		expect(formatSessionRef("pi", "/tmp/a.jsonl")).toBe("/tmp/a.jsonl");
+		expect(parseSessionRef("/tmp/a.jsonl")).toEqual({ harnessId: "pi", nativeId: "/tmp/a.jsonl" });
+
+		expect(formatSessionRef("opencode", "ses_123")).toBe("acp://opencode/ses_123");
+		expect(parseSessionRef("acp://opencode/ses_123")).toEqual({ harnessId: "opencode", nativeId: "ses_123" });
+
+		expect(() => parseSessionRef("acp://unknown/ses_1")).toThrow();
+		expect(() => parseSessionRef("acp://pi/a.jsonl")).toThrow();
+		expect(() => parseSessionRef("acp://opencode/")).toThrow();
+
+		expect(harnessOfSession({ path: "/tmp/a.jsonl" })).toBe("pi");
+		expect(harnessOfSession({ path: "acp://gemini/g1" })).toBe("gemini");
+		expect(harnessOfSession({ path: "/tmp/a.jsonl", harnessId: "codex" })).toBe("codex");
+	});
+
+	it("defaults UI settings to pi and distinguishes Pi vs ACP capabilities", () => {
+		expect(DEFAULT_UI_SETTINGS.defaultHarness).toBe("pi");
+		expect(DEFAULT_PI_CAPABILITIES.steeringQueue).toBe(true);
+		expect(DEFAULT_PI_CAPABILITIES.revert).toBe("chat-only");
+		expect(DEFAULT_ACP_CAPABILITIES.steeringQueue).toBe(false);
+		expect(DEFAULT_ACP_CAPABILITIES.providerSettings).toBe(true);
+		expect(DEFAULT_ACP_CAPABILITIES.mcpSettings).toBe(true);
+		expect(DEFAULT_ACP_CAPABILITIES.configOptions).toBe(true);
+		expect(DEFAULT_ACP_CAPABILITIES.usageStats).toBe(true);
+		expect(DEFAULT_ACP_CAPABILITIES.sessionTree).toBe(true);
+	});
+});
+
+describe("multi-harness UI affordances", () => {
+	it("shows a borderless harness logo on every session row including pi", () => {
+		const base = {
+			id: "s1",
+			cwd: "/work",
+			created: "2026-01-01T00:00:00Z",
+			modified: "2026-01-01T00:00:00Z",
+			messageCount: 1,
+			firstMessage: "hi",
+		};
+		const piHtml = renderToStaticMarkup(
+			createElement(SessionRowText, {
+				entry: { ...base, path: "/work/a.jsonl", harnessId: "pi" },
+				locale: "en",
+				title: "Pi chat",
+			}),
+		);
+		expect(piHtml).toContain('class="session-harness-badge"');
+		expect(piHtml).toContain('data-harness="pi"');
+		expect(piHtml).toContain("harness-logo");
+		expect(piHtml.indexOf("session-harness-badge")).toBeLessThan(piHtml.indexOf("session-item-title"));
+
+		const ocHtml = renderToStaticMarkup(
+			createElement(SessionRowText, {
+				entry: { ...base, path: "acp://opencode/ses_1", harnessId: "opencode" },
+				locale: "en",
+				title: "OC chat",
+			}),
+		);
+		expect(ocHtml).toContain('class="session-harness-badge"');
+		expect(ocHtml).toContain('data-harness="opencode"');
+		expect(ocHtml).toContain("harness-logo");
+		expect(ocHtml.indexOf("session-harness-badge")).toBeLessThan(ocHtml.indexOf("session-item-title"));
+
+		const runningHtml = renderToStaticMarkup(
+			createElement(SessionRowText, {
+				entry: { ...base, path: "acp://codex/thr_1", harnessId: "codex" },
+				locale: "en",
+				title: "CX chat",
+				mark: { state: "running", tone: "good", label: "Running" },
+			}),
+		);
+		expect(runningHtml).toContain('data-run="running"');
+		expect(runningHtml).toContain('class="session-mark"');
+		expect(runningHtml.indexOf("session-harness-badge")).toBeLessThan(runningHtml.indexOf("session-mark"));
+		expect(runningHtml.indexOf("session-mark")).toBeLessThan(runningHtml.indexOf("session-item-title"));
+	});
+
+	it("renders ACP permission approval requests inside ExtensionDialog", () => {
+		mockUiState.locale = "en";
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "perm-1",
+				method: "permission",
+				toolName: "bash",
+				toolPreview: "rm -rf dist",
+				permissionOptions: [
+					{ optionId: "allow", name: "Allow once", kind: "allow_once" },
+					{ optionId: "deny", name: "Reject", kind: "reject_once" },
+				],
+			},
+		];
+		const html = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(html).toContain("Permission required");
+		expect(html).toContain("dialog-tool-name");
+		expect(html).toContain("rm -rf dist");
+		expect(html).toContain("Allow once");
+		expect(html).toContain("Reject");
+	});
+
+	it("localizes Codex permission controls without changing the reason or command", () => {
+		mockUiState.locale = "zh";
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "codex-perm-2",
+				method: "permission",
+				title: "可以运行验证吗？",
+				toolName: "bash",
+				toolPreview: "/bin/bash -lc 'npm run verify'",
+				permissionOptions: [
+					{ optionId: "accept", name: "Allow once", kind: "allow_once" },
+					{ optionId: "acceptForSession", name: "Allow for session", kind: "allow_always" },
+					{ optionId: "decline", name: "Deny", kind: "reject_once" },
+					{ optionId: "cancel", name: "Deny & stop", kind: "reject_always" },
+				],
+			},
+		];
+		const html = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(html).toContain('role="dialog"');
+		expect(html).toContain('aria-label="取消"');
+		expect(html).toContain("权限确认");
+		expect(html).toContain("可以运行验证吗？");
+		expect(html).toContain("/bin/bash -lc &#x27;npm run verify&#x27;");
+		expect(html).toMatch(/>拒绝<.*>拒绝并停止<.*>本次会话允许<.*>仅允许一次</s);
+		expect(html).not.toMatch(/Allow once|Allow for session|Deny|720px/);
+	});
+
+	it("distinguishes permanent ACP choices from session grants and preserves custom scopes", () => {
+		mockUiState.locale = "zh";
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "acp-perm-1",
+				method: "permission",
+				title: "Allow file changes",
+				permissionOptions: [
+					{ optionId: "all", name: "Always allow", kind: "allow_always" },
+					{ optionId: "dir", name: "Allow under /tmp/example", kind: "allow_always" },
+					{ optionId: "none", name: "Always reject", kind: "reject_always" },
+				],
+			},
+		];
+		const html = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(html).toContain("允许修改文件？");
+		expect(html).toContain("始终允许");
+		expect(html).toContain("始终拒绝");
+		expect(html).toContain("Allow under /tmp/example");
+		expect(html).not.toMatch(/本次会话允许|拒绝并停止|Allow file changes/);
+	});
+
+	it("keeps both header controls visible for non-pi capabilities", () => {
+		mockPiState.activeCapabilities = DEFAULT_ACP_CAPABILITIES;
+		const html = renderToStaticMarkup(createElement(SessionHeaderActions, { showStatus: false }));
+		expect(html).toContain("insights-button");
+		expect(html).toContain("History");
+
+		const closedMenu = renderToStaticMarkup(createElement(SettingsMenu));
+		expect(closedMenu).toContain("footer-settings");
+	});
+
+	it("preserves harnessId when synthesizing live session rows", () => {
+		const rows = withLiveSessions(
+			[],
+			[
+				{
+					sessionFile: "acp://opencode/ses_live",
+					sessionId: "ses_live",
+					cwd: "/work",
+					messageCount: 2,
+					harnessId: "opencode",
+				},
+			],
+			"/work",
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.harnessId).toBe("opencode");
+	});
+
+	it("extracts version tokens cleanly from CLI version strings", () => {
+		expect(formatHarnessVersion("opencode v2.6.6")).toBe("v2.6.6");
+		expect(formatHarnessVersion("1.11.0")).toBe("1.11.0");
+		expect(formatHarnessVersion("  ")).toBeUndefined();
+		expect(formatHarnessVersion(undefined)).toBeUndefined();
+	});
+
+	it("resolves harness display names and renders the quick switcher before the project chip", () => {
+		expect(harnessDisplayName("pi")).toBe("Pi");
+		expect(harnessDisplayName("opencode")).toBe("OpenCode");
+		expect(harnessDisplayName("codex")).toBe("Codex CLI");
+
+		mockPiState.activeHarness = "codex";
+		mockPiState.harnesses = [
+			{ id: "pi", name: "Pi", available: true },
+			{ id: "opencode", name: "OpenCode", available: true },
+			{ id: "codex", name: "Codex CLI", available: true },
+		];
+		const html = renderToStaticMarkup(createElement(ProjectStrip));
+		expect(html).toContain('aria-label="Switch kernel for this session"');
+		expect(html).toContain('aria-label="New session with Codex CLI"');
+		expect(html).toContain("Codex CLI");
+		expect(html).toContain("pixel-model");
+		expect(html.indexOf("Codex CLI")).toBeLessThan(html.indexOf("pixel-model"));
+	});
+
+	it.each([{ isStreaming: true }, { isCompacting: true }])("disables the session switcher while busy %o", (session) => {
+		mockUiState.locale = "zh";
+		mockPiState.harnesses = [{ id: "pi" }, { id: "opencode" }];
+		mockPiState.session = session;
+		const html = renderToStaticMarkup(createElement(ProjectStrip));
+		expect(html).toMatch(/<button[^>]*disabled[^>]*title="当前会话空闲后可切换内核"/);
+	});
+
+	it("renders distinct geometric SVG logos for pi, opencode, and codex", () => {
+		const pi = renderToStaticMarkup(createElement(HarnessLogo, { harness: "pi", size: 13 }));
+		const oc = renderToStaticMarkup(createElement(HarnessLogo, { harness: "opencode", size: 13 }));
+		const cx = renderToStaticMarkup(createElement(HarnessLogo, { harness: "codex", size: 13 }));
+		expect(pi).toContain("harness-logo");
+		expect(oc).toContain("harness-logo");
+		expect(cx).toContain("harness-logo");
+		expect(pi).not.toBe(oc);
+		expect(oc).not.toBe(cx);
+		expect(pi).not.toBe(cx);
+	});
+});

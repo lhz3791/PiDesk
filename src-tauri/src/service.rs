@@ -89,7 +89,7 @@ impl Service {
             // Dialogs require the normal shutdown cancellation path.
             (run.streaming || run.submitting || run.compacting || run.replaying)
                 && run.dialogs.is_empty()
-                && a.client().is_ok_and(|r| !r.ended())
+                && a.backend().is_ok_and(|b| !b.ended())
         })
     }
     pub fn shutdown(&self) {
@@ -118,13 +118,59 @@ impl Service {
         *self.roots.lock().unwrap() = roots;
         Ok(())
     }
+    fn list_all_sessions(&self, cwd: &str) -> Value {
+        let mut rows = self
+            .agents
+            .sessions
+            .list(cwd, false)
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        rows.extend(self.agents.acp_sessions.list(cwd));
+        rows.sort_by(|a, b| {
+            b["modified"]
+                .as_str()
+                .unwrap_or_default()
+                .cmp(a["modified"].as_str().unwrap_or_default())
+        });
+        self.spawn_acp_sync(cwd);
+        Value::Array(rows)
+    }
+    fn spawn_acp_sync(&self, cwd: &str) {
+        for id in crate::harness::HarnessId::VISIBLE {
+            if id == crate::harness::HarnessId::Pi {
+                continue;
+            }
+            if !self.agents.acp_sessions.mark_synced(id, cwd) {
+                continue;
+            }
+            let index = self.agents.acp_sessions.clone();
+            let events = self.events.clone();
+            let target_cwd = cwd.to_owned();
+            thread::spawn(move || {
+                let probed = crate::harness::probe_one(id, None);
+                let Some(exe) = probed.executable.filter(|_| probed.available) else {
+                    return;
+                };
+                let protocol = probed.protocol;
+                let synced = if protocol == crate::harness::HarnessProtocol::CodexAppServer {
+                    crate::codex_backend::sync_remote_sessions(&exe, &target_cwd, &index)
+                } else {
+                    crate::acp_backend::sync_remote_sessions(id, &exe, &target_cwd, &index)
+                };
+                if let Ok(true) = synced {
+                    events.emit("pi:sessions-changed", json!({"cwd": target_cwd}));
+                }
+            });
+        }
+    }
     fn bootstrap(&self) -> Result<Value> {
         let _guard = self.workspaces.lock().unwrap();
         let mut v = self.tools.run("pi:get-bootstrap", json!([]))?;
         v["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
         self.set_roots(&v["workspaces"])?;
         let cwd = string(&v["cwd"])?.to_owned();
-        v["sessions"] = self.agents.sessions.list(&cwd, false);
+        v["sessions"] = self.list_all_sessions(&cwd);
         v["archivedSessions"] = self.agents.sessions.list(&cwd, true);
         *self.active.lock().unwrap() = cwd.clone();
         if v["runtime"].is_object() {
@@ -134,11 +180,19 @@ impl Service {
                 .unwrap()
                 .insert(cwd, v["runtime"].clone());
         }
+        v["harnesses"] = json!(crate::harness::probe_all(
+            v.get("runtime").filter(|r| r.is_object())
+        ));
+        let ui = crate::settings::get_ui_settings(&self.profile);
+        v["defaultHarness"] = ui["defaultHarness"].clone();
         if let Some(a) = self.agents.active() {
             let mut view = a.describe()?;
-            if view["dormant"] == true {
+            if view["dormant"] == true && a.harness == crate::harness::HarnessId::Pi {
                 if let Some(path) = a.file() {
-                    view["transcript"] = self.agents.stored_messages(&path)?;
+                    crate::transcript::attach_transcript_tail(
+                        &mut view,
+                        self.agents.stored_messages(&path)?,
+                    );
                 }
             }
             v["activeView"] = view;
@@ -156,7 +210,13 @@ impl Service {
         let background = channel == "pi:open-background";
         let (dir, opts) = match channel {
             "pi:start" => (&args[0]["cwd"], args[0].clone()),
-            "pi:new-session" => (&args[0], json!({})),
+            "pi:new-session" => {
+                let mut opts = json!({});
+                if let Some(harness) = args[1].as_str() {
+                    opts["harnessId"] = json!(harness);
+                }
+                (&args[0], opts)
+            }
             _ => (
                 &args[1],
                 json!({"sessionPath":string(&args[0])?,"hasTranscript":background && args[2] == true}),
@@ -259,19 +319,59 @@ impl Service {
                 crate::settings::set_project_trust(&self.root(first)?, &args[1])
             }
             "pi:browse-workspace" | "pi:resolve-workspace" => self.tools.run(channel, args.clone()),
-            "pi:list-sessions" | "pi:list-archived-sessions" => Ok(self
-                .agents
-                .sessions
-                .list(&self.root(first)?, channel == "pi:list-archived-sessions")),
+            "pi:list-sessions" => Ok(self.list_all_sessions(&self.root(first)?)),
+            "pi:list-archived-sessions" => Ok(self.agents.sessions.list(&self.root(first)?, true)),
             "pi:session-messages" => self.agents.stored_messages(string(first)?),
-            "pi:session-tree" | "pi:session-usage" | "pi:rename-session" => {
+            "pi:list-harnesses" => {
+                let active_cwd = self.active.lock().unwrap().clone();
+                let runtime = self
+                    .agents
+                    .runtimes
+                    .lock()
+                    .unwrap()
+                    .get(&active_cwd)
+                    .cloned();
+                Ok(json!(crate::harness::probe_all(runtime.as_ref())))
+            }
+            "pi:session-tree" | "pi:session-usage" => {
                 if let Some(path) = first.as_str() {
-                    self.agents.sessions.check(path, None)?;
+                    let parsed = crate::harness::SessionRef::parse(path)?;
+                    if parsed.harness == crate::harness::HarnessId::Pi {
+                        self.agents.sessions.check(&parsed.native_id, None)?;
+                    }
+                }
+                self.agents.action(channel, args)
+            }
+            "pi:rename-session" => {
+                if let Some(path) = first.as_str() {
+                    let parsed = crate::harness::SessionRef::parse(path)?;
+                    if parsed.harness == crate::harness::HarnessId::Pi {
+                        self.agents.sessions.check(&parsed.native_id, None)?;
+                    }
                 }
                 self.agents.action(channel, args)
             }
             name if name.starts_with("pi:mcp-") || name.starts_with("pi:model-") => {
-                self.tools.run(channel, args.clone())
+                let explicit = match name {
+                    "pi:mcp-list" | "pi:model-providers-list" | "pi:model-builtin-providers" => {
+                        args.get(0)
+                    }
+                    "pi:mcp-set-enabled" => args.get(2),
+                    _ => args.get(1),
+                }
+                .and_then(Value::as_str)
+                .and_then(crate::harness::HarnessId::parse);
+                let harness = explicit
+                    .or_else(|| self.agents.active().map(|a| a.harness))
+                    .or_else(|| {
+                        crate::settings::get_ui_settings(&self.profile)["defaultHarness"]
+                            .as_str()
+                            .and_then(crate::harness::HarnessId::parse)
+                    })
+                    .unwrap_or(crate::harness::HarnessId::Pi);
+                self.tools.execute(
+                    json!({"channel": channel, "args": args, "harness": harness.as_str()}),
+                )
             }
             "pi:app-update-check" => self
                 .tools

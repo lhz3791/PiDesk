@@ -11,6 +11,10 @@ import type {
 	GitChange,
 	GitCommit,
 	GitStatus,
+	HarnessCapabilities,
+	HarnessConfigOption,
+	HarnessId,
+	HarnessInfo,
 	ImageContent,
 	ModelSummary,
 	PiStatusPayload,
@@ -22,6 +26,7 @@ import type {
 	ThinkingLevel,
 } from "@shared/protocol/types";
 import type { RateSample, StreamingState, ToolRun, TranscriptItem } from "../features/chat/model";
+import type { CachedTranscript } from "../features/chat/lib/path-cache";
 import type { WorkspaceView } from "../features/workspace/model";
 import type { SplitPane } from "../features/split/model";
 
@@ -131,6 +136,8 @@ export interface PiStore {
 	 * it with its `ready` status instead.
 	 */
 	opening: { path?: string } | null;
+	/** Cached transcript rendered while a session switch is still in flight. */
+	openingPreview: CachedTranscript | null;
 	/**
 	 * Session paths whose background run settled while another session was on
 	 * screen. The sidebar keeps a green dot until that row is opened; a new run in
@@ -146,6 +153,13 @@ export interface PiStore {
 	trustNotice: ProjectTrustState | null;
 
 	session: SessionState | null;
+	/** Identifies the latest live history read until it succeeds or the view changes. */
+	transcriptRead?: symbol;
+	/** Index of the first loaded message when history is tail-paginated. */
+	transcriptOffset: number;
+	/** Total messages reported by the backend for the active session. */
+	transcriptTotal: number;
+	loadingEarlier: boolean;
 	items: TranscriptItem[];
 	tools: Record<string, ToolRun>;
 	streaming: StreamingState | null;
@@ -192,6 +206,14 @@ export interface PiStore {
 
 	models: ModelSummary[];
 	thinkingLevels: ThinkingLevel[];
+	/** Curated built-in harnesses reported by the host. */
+	harnesses: HarnessInfo[];
+	/** Harness owning the active session on screen. */
+	activeHarness: HarnessId;
+	/** Runtime capabilities declared by the active harness. */
+	activeCapabilities: HarnessCapabilities;
+	/** Dynamic config options (mode / thinking / effort) for the active session. */
+	configOptions: HarnessConfigOption[];
 	stats: SessionStats | null;
 	sessions: SessionSummary[];
 	/** Sessions of the open workspace that were put away, shown on demand. */
@@ -223,7 +245,13 @@ export interface PiStore {
 	mcpProblems: Record<string, string>;
 
 	initialize(): Promise<void>;
-	start(options?: { cwd?: string; sessionPath?: string; restart?: boolean; defer?: boolean }): Promise<void>;
+	start(options?: {
+		cwd?: string;
+		sessionPath?: string;
+		restart?: boolean;
+		defer?: boolean;
+		harnessId?: HarnessId;
+	}): Promise<void>;
 	/**
 	 * Adopts a session another window opened. It never calls `start`: the main
 	 * process already moved the shared agent, so the same call here would be a
@@ -394,7 +422,7 @@ export interface PiStore {
 	 * reloads without everything after it and the prompt lands in the composer
 	 * for editing, like pi's own fork flow.
 	 */
-	forkFromMessage(text: string): Promise<void>;
+	forkFromMessage(text: string, fromEnd?: number, entryId?: string): Promise<void>;
 	/**
 	 * Forks at an entry the history tree names, which knows the id outright — no
 	 * text matching, so a prompt the user sent twice forks where they clicked.
@@ -405,14 +433,14 @@ export interface PiStore {
 	 * prompt (text and images) returns to the composer for editing. `fromEnd` picks
 	 * among identical texts, counting back from the newest prompt.
 	 */
-	revertMessage(text: string, fromEnd?: number): Promise<void>;
+	revertMessage(text: string, fromEnd?: number, entryId?: string): Promise<void>;
 	abort(): Promise<void>;
 	/**
 	 * Opens a new session, or focuses the untouched one that is already open.
 	 * `force` is for deleting that blank session, which needs a replacement first;
 	 * `cwd` starts it in another open project and moves the view there.
 	 */
-	newSession(options?: { force?: boolean; cwd?: string }): Promise<void>;
+	newSession(options?: { force?: boolean; cwd?: string; harnessId?: HarnessId }): Promise<void>;
 	/**
 	 * Opens a session in the main column. `fromSplit` is the pane's own focus path,
 	 * which keeps the closed previous session in the grid; `closeActive` removes
@@ -496,6 +524,7 @@ export interface PiStore {
 	/** Re-reads only the statistics (context, tokens, cost) the header and status bar show. */
 	refreshStats(): Promise<void>;
 	loadTranscript(): Promise<void>;
+	loadEarlierMessages(limit?: number): Promise<boolean>;
 	/** Scroll the transcript to one of its items and mark it for a moment. */
 	focusTranscriptItem(id: string): void;
 	/** Opens the transcript's find bar and focuses its input. */
@@ -506,6 +535,7 @@ export interface PiStore {
 	cycleModel(): Promise<void>;
 	setThinkingLevel(level: ThinkingLevel): Promise<void>;
 	cycleThinkingLevel(): Promise<void>;
+	setConfigOption(optionId: string, value: string): Promise<void>;
 	compact(): Promise<void>;
 	renameSession(path: string, name: string, workspaceKey?: string): Promise<void>;
 	respondUi(response: { id: string; value?: string; confirmed?: boolean; cancelled?: boolean }): void;

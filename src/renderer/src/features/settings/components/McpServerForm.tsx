@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
+import type { HarnessId } from "@shared/domain/harness";
 import type { McpConfig, McpExposure, McpServerInput, McpServerSummary, McpTransport } from "@shared/protocol/types";
 
 import { useT, type MessageKey } from "../../../i18n";
@@ -26,14 +27,17 @@ const EXPOSURE_OPTIONS: Array<{ mode: McpExposure; label: MessageKey; hint: Mess
  */
 export function McpServerForm({
 	server,
+	harness,
 	onCancel,
 	onSaved,
 }: {
 	server?: McpServerSummary;
+	harness: HarnessId;
 	onCancel: () => void;
 	onSaved: (config: McpConfig) => void;
 }) {
 	const t = useT();
+	const isPi = harness === "pi";
 	const [name, setName] = useState(server?.name ?? "");
 	const [transport, setTransport] = useState<McpTransport>(server?.transport ?? "stdio");
 	const [exposure, setExposure] = useState<McpExposure>(server?.exposure ?? "codemode");
@@ -67,14 +71,14 @@ export function McpServerForm({
 			setError(t("mcp.badUrl"));
 			return;
 		}
-		const envValues = parsePairs(env);
-		const headerValues = parsePairs(headers);
-		const toolExposureValues = parseToolExposure(toolExposure);
+		const envValues = transport === "stdio" ? parsePairs(env) : {};
+		const headerValues = transport === "http" ? parsePairs(headers) : {};
+		const toolExposureValues = isPi ? parseToolExposure(toolExposure) : undefined;
 		if (!envValues || !headerValues) {
 			setError(t("mcp.badPairs"));
 			return;
 		}
-		if (!toolExposureValues) {
+		if (toolExposureValues === null) {
 			setError(t("mcp.badToolExposure"));
 			return;
 		}
@@ -83,8 +87,7 @@ export function McpServerForm({
 			...(server ? { previousName: server.name } : {}),
 			name: trimmedName,
 			transport,
-			exposure,
-			toolExposure: toolExposureValues,
+			...(isPi ? { exposure, ...(toolExposureValues ? { toolExposure: toolExposureValues } : {}) } : {}),
 			...(transport === "stdio"
 				? {
 						command: command.trim(),
@@ -99,7 +102,7 @@ export function McpServerForm({
 		setBusy(true);
 		setError(null);
 		try {
-			onSaved(await window.pi.saveMcpServer(input));
+			onSaved(await window.pi.saveMcpServer(input, harness));
 		} catch (cause) {
 			setError(errorMessage(cause));
 		} finally {
@@ -143,33 +146,37 @@ export function McpServerForm({
 						</button>
 					</div>
 				</div>
-				<div className="mcp-field">
-					<span>{t("mcp.exposure")}</span>
-					<div className="mcp-exposure">
-						{EXPOSURE_OPTIONS.map((option) => (
-							<button
-								key={option.mode}
-								aria-pressed={exposure === option.mode}
-								data-active={exposure === option.mode}
-								onClick={() => setExposure(option.mode)}
-							>
-								{t(option.label)}
-							</button>
-						))}
-					</div>
-					<span className="mcp-hint">{t(EXPOSURE_OPTIONS.find((option) => option.mode === exposure)!.hint)}</span>
-				</div>
-				<label className="mcp-field">
-					<span>{t("mcp.toolExposure")}</span>
-					<textarea
-						spellCheck={false}
-						rows={2}
-						value={toolExposure}
-						placeholder={t("mcp.toolExposurePlaceholder")}
-						onChange={(event) => setToolExposure(event.target.value)}
-					/>
-					<span className="mcp-hint">{t("mcp.toolExposureHint")}</span>
-				</label>
+				{isPi ? (
+					<>
+						<div className="mcp-field">
+							<span>{t("mcp.exposure")}</span>
+							<div className="mcp-exposure">
+								{EXPOSURE_OPTIONS.map((option) => (
+									<button
+										key={option.mode}
+										aria-pressed={exposure === option.mode}
+										data-active={exposure === option.mode}
+										onClick={() => setExposure(option.mode)}
+									>
+										{t(option.label)}
+									</button>
+								))}
+							</div>
+							<span className="mcp-hint">{t(EXPOSURE_OPTIONS.find((option) => option.mode === exposure)!.hint)}</span>
+						</div>
+						<label className="mcp-field">
+							<span>{t("mcp.toolExposure")}</span>
+							<textarea
+								spellCheck={false}
+								rows={2}
+								value={toolExposure}
+								placeholder={t("mcp.toolExposurePlaceholder")}
+								onChange={(event) => setToolExposure(event.target.value)}
+							/>
+							<span className="mcp-hint">{t("mcp.toolExposureHint")}</span>
+						</label>
+					</>
+				) : null}
 				{transport === "stdio" ? (
 					<>
 						<label className="mcp-field">

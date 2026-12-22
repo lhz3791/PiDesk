@@ -37,6 +37,7 @@ export function SessionInsightsControl({
 }) {
 	const t = useT();
 	const compacting = usePiStore((state) => state.session?.isCompacting ?? false);
+	const canCompact = usePiStore((state) => state.activeCapabilities.compact);
 	const [open, setOpen] = useState(false);
 	const ref = useRef<HTMLDivElement | null>(null);
 	const close = useCallback(() => setOpen(false), []);
@@ -104,7 +105,7 @@ export function SessionInsightsControl({
 							<button
 								className="insights-compact"
 								onClick={confirm}
-								disabled={!enabled || compacting}
+								disabled={!enabled || compacting || !canCompact}
 								title={t("context.compactHint")}
 							>
 								{compacting ? t("status.compacting") : t("context.compact")}

@@ -15,7 +15,8 @@ export function paintInterval(mode: PaintMode, chars: number) {
 /** The store still counts every argument byte for throughput. Until pi sends
  * the actual arguments, only the tool's id and name can change its chip. */
 function sameDisplay(a: StreamingState, b: StreamingState): boolean {
-	if (a.text !== b.text || a.thinking !== b.thinking || a.streamError !== b.streamError) return false;
+	if (a.order !== b.order || a.text !== b.text || a.thinking !== b.thinking || a.streamError !== b.streamError)
+		return false;
 	if (a.toolCalls === b.toolCalls) return true;
 	const keys = Object.keys(a.toolCalls);
 	return (

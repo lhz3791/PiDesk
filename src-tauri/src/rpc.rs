@@ -18,8 +18,8 @@ use std::{
 
 pub(crate) const MAX_STDOUT_LINE: usize = 32 * 1024 * 1024;
 pub(crate) const RPC_FRAME_OVERFLOW_ERROR: &str = "pi response exceeded the RPC frame limit";
-const MAX_STDERR_LINE: usize = 16 * 1024;
-const MAX_STDERR_TAIL: usize = 16 * 1024;
+pub(crate) const MAX_STDERR_LINE: usize = 16 * 1024;
+pub(crate) const MAX_STDERR_TAIL: usize = 16 * 1024;
 
 type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>;
 pub struct Rpc {
@@ -44,7 +44,7 @@ pub enum Incoming {
 /// Returns `Ok(None)` on EOF, `Ok(Some(false))` for a complete line, or
 /// `Ok(Some(true))` when the line exceeded `max_bytes` and its remainder was
 /// drained up to the next newline.
-fn read_bounded_line<R: BufRead>(
+pub(crate) fn read_bounded_line<R: BufRead>(
     reader: &mut R,
     buf: &mut Vec<u8>,
     max_bytes: usize,
@@ -200,7 +200,7 @@ fn bounded_line_handles_non_utf8_and_overflow() {
     assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), Some(false));
     assert_eq!(buf, b"ok");
     assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), Some(true));
-    assert_eq!(String::from_utf8_lossy(&buf).len() > 0, true);
+    assert!(!String::from_utf8_lossy(&buf).is_empty());
     assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), Some(true));
     assert_eq!(buf, b"12345678");
     assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), Some(false));

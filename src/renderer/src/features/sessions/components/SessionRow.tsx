@@ -9,6 +9,7 @@
  */
 import { type CSSProperties, type DragEvent, type ReactNode, memo, useCallback, useRef, useState } from "react";
 
+import { HARNESS_DISPLAY_NAMES, harnessOfSession } from "@shared/domain/harness";
 import type { Locale } from "@shared/domain/settings";
 import type { SessionSummary } from "@shared/protocol/types";
 
@@ -16,7 +17,7 @@ import { formatRelativeTime, useT } from "../../../i18n";
 import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
-import { Icon } from "../../../shared/ui";
+import { HarnessLogo, Icon } from "../../../shared/ui";
 import { SESSION_DRAG_TYPE, sessionDragData } from "../../split/model";
 import type { MetricTone } from "../../chat";
 import { sessionRowHint } from "../lib/session-title";
@@ -55,10 +56,10 @@ function SessionMark({ state, tone, label }: RowMark) {
 	return (
 		<span className="session-mark" data-state={state} data-tone={tone} role="img" aria-label={label}>
 			{state === "running" ? (
-				<Icon size={14}>
-					<g strokeWidth={2.7}>
-						<circle cx="12" cy="12" r="9.5" opacity={0.22} />
-						<path d="M12 2.5a9.5 9.5 0 0 1 8.23 14.25" />
+				<Icon size={20}>
+					<g strokeWidth={2.2}>
+						<circle cx="12" cy="12" r="10.5" opacity={0.22} />
+						<path d="M12 1.5a10.5 10.5 0 0 1 9.09 15.75" />
 					</g>
 				</Icon>
 			) : null}
@@ -80,6 +81,7 @@ export function SessionRowText({
 	editor,
 	forked,
 	pinned,
+	mark,
 }: {
 	entry: SessionSummary;
 	locale: Locale;
@@ -89,9 +91,23 @@ export function SessionRowText({
 	forked?: boolean;
 	/** True when the user pinned this session to the top of its project. */
 	pinned?: boolean;
+	/** Active run spinner or unseen completion dot wrapped around the harness logo. */
+	mark?: RowMark;
 }) {
+	const harness = harnessOfSession(entry);
+	const harnessLabel = HARNESS_DISPLAY_NAMES[harness];
 	return (
 		<span className="session-row-text">
+			<span
+				className="session-harness-badge"
+				data-harness={harness}
+				data-run={mark?.state}
+				title={harnessLabel}
+				aria-label={harnessLabel}
+			>
+				<HarnessLogo harness={harness} size={12} />
+				{mark ? <SessionMark state={mark.state} tone={mark.tone} label={mark.label} /> : null}
+			</span>
 			{editor ?? (
 				<span className="session-item-title">
 					{pinned ? <PinMark /> : null}
@@ -146,9 +162,8 @@ export function SelectingSessionRow({
 			title={sessionRowHint(entry, title, locale)}
 			onClick={(event) => onToggle(event.shiftKey)}
 		>
-			{mark ? <SessionMark state={mark.state} tone={mark.tone} label={mark.label} /> : null}
 			<SelectionMark selected={selected} />
-			<SessionRowText entry={entry} locale={locale} title={title} forked={forked} pinned={pinned} />
+			<SessionRowText entry={entry} locale={locale} title={title} forked={forked} pinned={pinned} mark={mark} />
 		</button>
 	);
 }
@@ -313,6 +328,8 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 		);
 	}
 
+	const harness = harnessOfSession(entry);
+	const canRename = harness !== "gemini" && harness !== "claude";
 	const draggable = !renaming && !isActive;
 	return (
 		<div
@@ -327,17 +344,17 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 			}}
 			style={rowStyle}
 			onClick={renaming ? undefined : () => void openWorkspaceSession(projectKey, entry.path)}
-			onDoubleClick={renaming ? undefined : startRename}
+			onDoubleClick={renaming || !canRename ? undefined : startRename}
 		>
-			{/* The run mark rides the row so it survives the rename view: the session
-			    keeps streaming while its name is being edited. */}
-			{mark ? <SessionMark state={mark.state} tone={mark.tone} label={mark.label} /> : null}
+			{/* The run mark rides inside the harness logo slot so it survives the rename view:
+			    the session keeps streaming while its name is being edited. */}
 			{renaming ? (
 				<span className="session-open">
 					<SessionRowText
 						entry={entry}
 						locale={locale}
 						title={title}
+						mark={mark}
 						editor={
 							<RenameField
 								initial={title}
@@ -360,14 +377,14 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 						parentTitle ? `\n${t("sidebar.forkedFrom", { title: parentTitle })}` : ""
 					}`}
 				>
-					<SessionRowText entry={entry} locale={locale} title={title} forked={depth > 0} pinned={pinned} />
+					<SessionRowText entry={entry} locale={locale} title={title} forked={depth > 0} pinned={pinned} mark={mark} />
 				</button>
 			)}
 			<RowMenu
 				onTogglePin={() => void togglePinnedSession(entry.path)}
 				pinned={pinned}
-				onRename={startRename}
-				onArchive={() => void archiveOne(entry.path)}
+				onRename={canRename ? startRename : undefined}
+				onArchive={harness === "pi" ? () => void archiveOne(entry.path) : undefined}
 				onDelete={() => void deleteOne(entry.path)}
 				disabled={!ready}
 			/>

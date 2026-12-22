@@ -1,0 +1,292 @@
+use super::*;
+
+#[test]
+fn maps_models_config_options_and_effort_fallback() {
+    let mut p = CodexProjector::new();
+    p.load_models(&json!({
+        "data": [
+            {
+                "id": "gpt-6.3-astra",
+                "model": "gpt-6.3-astra",
+                "displayName": "GPT-6.3-Astra",
+                "defaultReasoningEffort": "high",
+                "supportedReasoningEfforts": [
+                    {"reasoningEffort": "low"},
+                    {"reasoningEffort": "high"},
+                    {"reasoningEffort": "xhigh"},
+                ],
+                "inputModalities": ["text", "image"]
+            },
+            {
+                "id": "gpt-mini",
+                "model": "gpt-mini",
+                "displayName": "GPT Mini",
+                "defaultReasoningEffort": "low",
+                "supportedReasoningEfforts": [{"reasoningEffort": "low"}]
+            },
+            { "id": "hidden-m", "model": "hidden-m", "hidden": true }
+        ]
+    }));
+    p.apply_thread_settings(&json!({
+        "modelProvider": "openai",
+        "model": "gpt-6.3-astra",
+        "reasoningEffort": "xhigh",
+        "approvalPolicy": "on-request",
+        "sandbox": {"type": "workspaceWrite"}
+    }));
+    assert_eq!(p.extract_models().as_array().unwrap().len(), 2);
+    assert_eq!(p.current_thinking_level(), "xhigh");
+    p.set_model("gpt-mini");
+    assert_eq!(p.current_effort, "low");
+    p.set_config_option("sandbox", "read-only");
+    assert!(p.sandbox_overridden);
+    assert_eq!(p.sandbox_policy_value(), json!({"type": "readOnly"}));
+}
+
+#[test]
+fn projects_live_deltas_tools_replay_and_approvals() {
+    let mut p = CodexProjector::new();
+    p.current_model = "gpt-6.3-astra".to_owned();
+    let start = p.record_user_prompt("check git", None);
+    assert_eq!(start[0]["type"], "agent_start");
+    assert_eq!(start[1]["type"], "turn_start");
+    let (ev1, s1) = p.handle_notification(
+        "item/reasoning/summaryTextDelta",
+        &json!({"itemId": "r1", "delta": "plan"}),
+    );
+    assert!(!s1 && ev1[1]["assistantMessageEvent"]["type"] == "thinking_delta");
+    let (ev2, _) = p.handle_notification("item/started", &json!({"item": {"type": "commandExecution", "id": "c1", "command": "git status", "cwd": "/w"}}));
+    assert_eq!(ev2[0]["assistantMessageEvent"]["type"], "toolcall_start");
+    assert_eq!(ev2[1]["assistantMessageEvent"]["type"], "toolcall_delta");
+    assert_eq!(ev2[2]["type"], "tool_execution_start");
+    let (ev3, _) = p.handle_notification("item/completed", &json!({"item": {"type": "commandExecution", "id": "c1", "command": "git status", "status": "completed", "exitCode": 0, "aggregatedOutput": "clean"}}));
+    assert_eq!(ev3[0]["type"], "tool_execution_end");
+    assert_eq!(ev3[0]["isError"], false);
+    let (ev4, _) = p.handle_notification(
+        "item/agentMessage/delta",
+        &json!({"itemId": "m1", "delta": "All clean"}),
+    );
+    assert_eq!(ev4[0]["assistantMessageEvent"]["type"], "text_delta");
+    p.handle_notification(
+        "thread/tokenUsage/updated",
+        &json!({
+            "tokenUsage": {
+                "modelContextWindow": 200000,
+                "last": {"inputTokens": 1500, "cachedInputTokens": 500, "outputTokens": 100, "reasoningOutputTokens": 20, "totalTokens": 1600},
+                "total": {"inputTokens": 1500, "cachedInputTokens": 500, "outputTokens": 100, "reasoningOutputTokens": 20, "totalTokens": 1600}
+            }
+        }),
+    );
+    let (end, settled) = p.handle_notification(
+        "turn/completed",
+        &json!({"turn": {"id": "t1", "status": "completed"}}),
+    );
+    assert!(settled && end[1]["type"] == "agent_settled");
+    assert_eq!(p.message_count(), 3);
+    let stats = p.build_stats("thr_1", "acp://codex/thr_1");
+    assert_eq!(stats["tokens"]["input"], 1000);
+    assert_eq!(stats["tokens"]["cacheRead"], 500);
+    assert_eq!(stats["tokens"]["output"], 100);
+    assert_eq!(stats["contextUsage"]["tokens"], 1600);
+    assert_eq!(stats["contextUsage"]["contextWindow"], 200000);
+    assert_eq!(p.messages()[2]["usage"]["totalTokens"], 1600);
+
+    let mut replayed = CodexProjector::new();
+    replayed.replay_turns(&[json!({
+        "status": "completed",
+        "items": [
+            {"type": "userMessage", "content": [{"type": "text", "text": "hi"}], "startedAtMs": 1},
+            {"type": "agentMessage", "text": "hello"}
+        ]
+    })]);
+    assert_eq!(replayed.message_count(), 2);
+
+    let req = project_approval(
+        "d1",
+        ApprovalKind::Command,
+        &json!({"command": "rm -rf /tmp/x", "reason": "Cleanup"}),
+    );
+    assert_eq!(req["method"], "permission");
+    assert_eq!(
+        build_approval_response(
+            ApprovalKind::Command,
+            &json!({}),
+            &json!({"value": "accept"})
+        ),
+        json!({"decision": "accept"})
+    );
+    assert_eq!(
+        build_approval_response(
+            ApprovalKind::LegacyExec,
+            &json!({}),
+            &json!({"cancelled": true})
+        ),
+        json!({"decision": "abort"})
+    );
+}
+
+#[test]
+fn steering_splits_assistant_output_at_the_same_point_in_live_and_saved_turns() {
+    let items = [
+        json!({"type":"userMessage","content":[{"type":"text","text":"request"}]}),
+        json!({"type":"agentMessage","id":"a1","text":"before"}),
+        json!({"type":"userMessage","content":[{"type":"text","text":"change"},
+            {"type":"image","url":"data:image/png;base64,YQ=="}]}),
+        json!({"type":"agentMessage","id":"a2","text":"after"}),
+    ];
+    let mut live = CodexProjector::new();
+    let mut events = live.record_user_prompt("request", None);
+    for item in &items {
+        let (output, settled) = live.handle_notification("item/completed", &json!({"item":item}));
+        assert!(!settled);
+        events.extend(output);
+    }
+    events.extend(live.finish_turn(false, None));
+    let kinds: Vec<_> = events
+        .iter()
+        .filter_map(|event| event["type"].as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "agent_start",
+            "turn_start",
+            "message_start",
+            "message_end",
+            "message_start",
+            "message_update",
+            "message_end",
+            "message_start",
+            "message_end",
+            "message_start",
+            "message_update",
+            "message_end",
+            "agent_settled",
+        ]
+    );
+    let mut replay = CodexProjector::new();
+    replay.replay_turns(&[json!({"items":items, "status":"completed"})]);
+    assert_eq!(replay.message_count(), 4);
+    assert_eq!(replay.messages[2]["content"][1]["data"], "YQ==");
+    for (live, saved) in live.messages.iter().zip(&replay.messages) {
+        assert_eq!(live["role"], saved["role"]);
+        assert_eq!(live["content"], saved["content"]);
+    }
+}
+
+#[test]
+fn response_counts_accumulate_once_without_changing_thread_or_context_semantics() {
+    let mut p = CodexProjector::new();
+    let usage = "thread/tokenUsage/updated";
+    let report = |n: u64| {
+        json!({
+            "turnId": "current",
+            "tokenUsage": {
+                "modelContextWindow": 200000,
+                "last": {"inputTokens": 1000, "cachedInputTokens": 800,
+                         "outputTokens": 120, "reasoningOutputTokens": 20, "totalTokens": 1120},
+                "total": {"inputTokens": n * 1000, "cachedInputTokens": n * 800,
+                          "outputTokens": n * 120, "reasoningOutputTokens": n * 20, "totalTokens": n * 1120}
+            }
+        })
+    };
+    // Resuming can populate session stats before the next prompt.
+    assert!(p.handle_notification(usage, &report(10)).0.is_empty());
+    p.record_user_prompt("check", None);
+    p.handle_notification("turn/started", &json!({"turn":{"id":"current"}}));
+    p.handle_notification(
+        "item/reasoning/summaryTextDelta",
+        &json!({"itemId":"r", "delta":"plan"}),
+    );
+    let tool = json!({"item":{"type":"commandExecution", "id":"t", "command":"ls"}});
+    p.handle_notification("item/started", &tool);
+    p.handle_notification("item/completed", &tool);
+    assert_eq!(
+        p.handle_notification(usage, &report(11)).0,
+        [json!({"type":"response_usage", "streamedOutput":120})]
+    );
+    assert!(p.handle_notification(usage, &report(11)).0.is_empty());
+    assert!(p.handle_notification(usage, &report(10)).0.is_empty());
+    assert!(p.handle_notification(usage, &report(11)).0.is_empty());
+    let mut stale = report(12);
+    stale["turnId"] = json!("old");
+    assert!(p.handle_notification(usage, &stale).0.is_empty());
+    p.handle_notification(
+        "item/agentMessage/delta",
+        &json!({"itemId":"a","delta":"done"}),
+    );
+    assert_eq!(
+        p.handle_notification(usage, &report(12)).0,
+        [json!({"type":"response_usage", "streamedOutput":100})]
+    );
+    let events = p.finish_turn(false, None);
+    let counted = &events[0]["message"]["usage"];
+    assert_eq!(counted["output"], 240);
+    assert_eq!(counted["reasoning"], 40);
+    assert_eq!(counted["input"], 400);
+    assert_eq!(counted["cacheRead"], 1600);
+    assert_eq!(counted["totalTokens"], 2240);
+    let stats = p.build_stats("t", "acp://codex/t");
+    assert_eq!(stats["tokens"]["output"], 1440);
+    assert_eq!(stats["tokens"]["total"], 13440);
+    assert_eq!(stats["contextUsage"]["tokens"], 1120);
+    assert_eq!(p.message_count(), 3);
+}
+
+#[test]
+fn usage_from_a_turn_without_visible_output_does_not_leak_to_the_next_turn() {
+    let mut p = CodexProjector::new();
+    p.handle_notification("turn/started", &json!({"turn":{"id":"old"}}));
+    p.handle_notification(
+        "thread/tokenUsage/updated",
+        &json!({
+            "turnId":"old","tokenUsage":{"last":{"outputTokens":99},"total":{"totalTokens":200}}
+        }),
+    );
+    p.finish_turn(true, None);
+    p.handle_notification("turn/started", &json!({"turn":{"id":"new"}}));
+    p.handle_notification(
+        "item/agentMessage/delta",
+        &json!({"itemId":"a","delta":"ok"}),
+    );
+    let events = p.finish_turn(false, None);
+    assert_eq!(events[0]["message"]["usage"]["output"], 0);
+}
+
+#[test]
+fn approval_previews_handle_argv_arrays_and_omit_null_fields() {
+    let legacy = project_approval(
+        "a1",
+        ApprovalKind::LegacyExec,
+        &json!({"command": ["git", "status", "-s"]}),
+    );
+    assert_eq!(legacy["toolPreview"], "git status -s");
+
+    let file_change = project_approval(
+        "a2",
+        ApprovalKind::FileChange,
+        &json!({"changes": [{"path": "src/main.rs", "diff": "+fn main() {}"}]}),
+    );
+    assert_eq!(file_change["toolPreview"], "src/main.rs\n+fn main() {}");
+
+    let empty_perms = project_approval("a3", ApprovalKind::Permissions, &json!({}));
+    assert!(empty_perms.get("toolPreview").is_none());
+}
+
+#[test]
+fn tool_output_delta_buffer_is_bounded() {
+    let mut p = CodexProjector::new();
+    let chunk = "x".repeat(40 * 1024);
+    let _ = p.handle_notification(
+        "item/commandExecution/outputDelta",
+        &json!({"itemId": "cmd-1", "delta": chunk}),
+    );
+    let (events, _) = p.handle_notification(
+        "item/commandExecution/outputDelta",
+        &json!({"itemId": "cmd-1", "delta": chunk}),
+    );
+    let text = events[0]["partialResult"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert!(text.len() <= 64 * 1024);
+}

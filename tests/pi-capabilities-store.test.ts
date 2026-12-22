@@ -8,6 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_ACP_CAPABILITIES } from "../src/shared/domain/harness";
 import { sessionState } from "./helpers/session";
 
 const bridge = {
@@ -22,11 +23,14 @@ const bridge = {
 	getState: vi.fn(),
 	getAvailableModels: vi.fn(),
 	getAvailableThinkingLevels: vi.fn(),
+	getSessionStats: vi.fn(),
 	getMessages: vi.fn(),
 	loadTranscript: vi.fn(),
 	listSessions: vi.fn(),
 	listArchivedSessions: vi.fn(),
 	getLiveSessions: vi.fn(),
+	newSession: vi.fn(),
+	setConfigOption: vi.fn(),
 };
 
 beforeEach(() => {
@@ -42,6 +46,7 @@ beforeEach(() => {
 	bridge.revert.mockResolvedValue({ text: "" });
 	bridge.getAvailableModels.mockResolvedValue([]);
 	bridge.getAvailableThinkingLevels.mockResolvedValue([]);
+	bridge.getSessionStats.mockResolvedValue(undefined);
 	(globalThis as unknown as { window: unknown }).window = {
 		pi: bridge,
 		dispatchEvent: vi.fn(),
@@ -72,6 +77,44 @@ async function freshStore(streaming: boolean) {
 }
 
 describe("sending while a run streams", () => {
+	it("places a Codex steer at the server's user message boundary and leaves the turn active", async () => {
+		const store = await freshStore(true);
+		store.setState({
+			activeHarness: "codex",
+			activeCapabilities: { ...DEFAULT_ACP_CAPABILITIES, directSteering: true },
+		});
+		const image = { type: "image" as const, data: "YQ==", mimeType: "image/png" };
+		bridge.steer.mockResolvedValue("steered");
+		expect(await store.getState().sendPrompt("  inspect this  ", [image])).toBe(true);
+		expect(bridge.steer).toHaveBeenCalledWith("inspect this", [image]);
+		expect(bridge.prompt).not.toHaveBeenCalled();
+		expect(bridge.followUp).not.toHaveBeenCalled();
+		expect(store.getState().items).toHaveLength(0);
+		store.getState().handleEvent({
+			type: "message_end",
+			message: { role: "user", content: [{ type: "text", text: "inspect this" }, image], timestamp: 10 },
+		});
+		expect(store.getState().items).toMatchObject([{ kind: "user", text: "inspect this", images: [image] }]);
+		expect(store.getState().session?.isStreaming).toBe(true);
+		expect(store.getState().queue.steering).toEqual([]);
+	});
+
+	it("returns a rejected Codex steer to the composer without starting another turn", async () => {
+		const store = await freshStore(true);
+		store.setState({
+			activeHarness: "codex",
+			activeCapabilities: { ...DEFAULT_ACP_CAPABILITIES, directSteering: true },
+		});
+		bridge.steer.mockRejectedValue(new Error("No active Codex turn"));
+		expect(await store.getState().sendPrompt("try again")).toBe(false);
+		expect(store.getState().items).toHaveLength(0);
+		expect(store.getState().notices).toHaveLength(1);
+		store.setState({ activeHarness: "opencode", activeCapabilities: DEFAULT_ACP_CAPABILITIES });
+		expect(await store.getState().sendPrompt("wait")).toBe(false);
+		expect(bridge.steer).toHaveBeenCalledTimes(1);
+		expect(bridge.prompt).not.toHaveBeenCalled();
+	});
+
 	it("steers directly into the active run instead of queueing a follow-up", async () => {
 		const streaming = await freshStore(true);
 		await streaming.getState().sendPrompt("then run the tests");
@@ -231,6 +274,84 @@ describe("forking from the history tree", () => {
 });
 
 describe("forking from a user message", () => {
+	it("opens the OpenCode fork at the clicked duplicate and restores the draft there", async () => {
+		const store = await freshStore(false);
+		const sessionPath = "acp://opencode/ses_fork";
+		const images = [{ type: "image", data: "YQ==", mimeType: "image/png" }];
+		const switchSession = vi.fn(async (path: string) => {
+			expect(window.dispatchEvent).not.toHaveBeenCalled();
+			store.setState({ activeSessionKey: "new", activePath: path });
+		});
+		store.setState({
+			activeHarness: "opencode",
+			activePath: "acp://opencode/ses_source",
+			activeCapabilities: { ...DEFAULT_ACP_CAPABILITIES, fork: true },
+			switchSession,
+		});
+		bridge.getForkMessages.mockResolvedValue([
+			{ entryId: "msg_first", text: "again" },
+			{ entryId: "msg_last", text: "again" },
+		]);
+		bridge.fork.mockResolvedValue({ sessionPath, text: "again", images, cancelled: false });
+
+		await store.getState().forkFromMessage("again", 1);
+		expect(bridge.fork).toHaveBeenCalledWith("msg_first");
+		expect(switchSession).toHaveBeenCalledWith(sessionPath);
+		expect(window.dispatchEvent).toHaveBeenCalledWith(
+			expect.objectContaining({ type: "pi:set-editor-text", detail: { text: "again", images } }),
+		);
+	});
+
+	it("keeps the Codex turn id on the echoed row when a steer repeats the same text", async () => {
+		const store = await freshStore(false);
+		store.setState({
+			activeHarness: "codex",
+			activeCapabilities: { ...DEFAULT_ACP_CAPABILITIES, fork: true, revert: "chat-only" },
+		});
+		const prompt = { role: "user" as const, content: "again", timestamp: 123 };
+		store.getState().handleEvent({ type: "message_end", message: { ...prompt, entryId: "entry" } });
+		store.getState().handleEvent({ type: "message_end", message: prompt });
+		const [first, steer] = store.getState().items;
+		expect(first?.entryId).toBe("entry");
+		expect(steer?.entryId).toBeUndefined();
+		await store.getState().forkFromMessage("again", 1, first?.entryId);
+		expect(bridge.fork).toHaveBeenCalledWith("entry");
+		expect(bridge.getForkMessages).not.toHaveBeenCalled();
+	});
+
+	it("edits a replayed OpenCode prompt by its native id without listing the whole chat", async () => {
+		const store = await freshStore(false);
+		store.setState({
+			activeHarness: "opencode",
+			activeCapabilities: { ...DEFAULT_ACP_CAPABILITIES, revert: "chat-only" },
+		});
+		bridge.revert.mockResolvedValue({ text: "again" });
+		await store.getState().revertMessage("again", 1, "msg_old");
+		expect(bridge.revert).toHaveBeenCalledWith("msg_old");
+		expect(bridge.getForkMessages).not.toHaveBeenCalled();
+		expect(window.dispatchEvent).toHaveBeenCalledWith(
+			expect.objectContaining({ detail: { text: "again", images: [] } }),
+		);
+	});
+
+	it("leaves unsupported harnesses running and ignores points from a previous session", async () => {
+		const store = await freshStore(true);
+		store.setState({ activeCapabilities: DEFAULT_ACP_CAPABILITIES });
+		await store.getState().forkFromMessage("hello");
+		await store.getState().revertMessage("hello");
+		expect(bridge.abort).not.toHaveBeenCalled();
+		expect(bridge.getForkMessages).not.toHaveBeenCalled();
+
+		store.setState({ activeCapabilities: { ...DEFAULT_ACP_CAPABILITIES, revert: "chat-only" } });
+		bridge.getForkMessages.mockImplementation(async () => {
+			store.setState({ activeSessionKey: "another" });
+			return [{ entryId: "msg_first", text: "hello" }];
+		});
+		await store.getState().revertMessage("hello");
+		expect(bridge.revert).not.toHaveBeenCalled();
+		expect(window.dispatchEvent).not.toHaveBeenCalled();
+	});
+
 	it("forks at the newest point carrying the text and hands the prompt to the composer", async () => {
 		const store = await freshStore(false);
 		bridge.getForkMessages.mockResolvedValue([
@@ -364,5 +485,41 @@ describe("taking a prompt back", () => {
 			type: "pi:set-editor-text",
 			detail: { text: "run the tests", images: [image] },
 		});
+	});
+});
+
+describe("multi-harness runtime and config guards", () => {
+	it("allows opening a Codex session when only pi CLI is missing", async () => {
+		const store = await freshStore(false);
+		store.setState({ runtimeMissing: true, cwd: "/work" });
+		bridge.newSession.mockResolvedValue({
+			status: "ready",
+			sessionKey: "k-cx",
+			sessionPath: "acp://codex/t1",
+			harnessId: "codex",
+			state: sessionState("acp://codex/t1"),
+		});
+
+		await store.getState().newSession({ cwd: "/work", harnessId: "codex" });
+		expect(bridge.newSession).toHaveBeenCalledWith("/work", "codex");
+		expect(store.getState().activeHarness).toBe("codex");
+	});
+
+	it("ignores stale setConfigOption replies after switching sessions", async () => {
+		const store = await freshStore(false);
+		let resolveOld!: (value: unknown) => void;
+		bridge.setConfigOption.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					resolveOld = resolve;
+				}),
+		);
+
+		const pending = store.getState().setConfigOption("effort", "high");
+		store.setState({ activeSessionKey: "k-b", configOptions: [] });
+		resolveOld([{ id: "effort", name: "Effort", currentValue: "high", options: [] }]);
+		await pending;
+
+		expect(store.getState().configOptions).toEqual([]);
 	});
 });

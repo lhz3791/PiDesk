@@ -7,6 +7,7 @@ import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
 import { ForkIcon, PencilIcon } from "../../../shared/ui";
 import { HistoryImages } from "./HistoryImages";
+import { assistantParts } from "../lib/assistant-content";
 import { Markdown, StreamingMarkdown, Thinking } from "./Markdown";
 import { LiveStreamingToolChip, PreviewStreamingToolChip, ToolBlocks } from "./ToolBlocks";
 import { activeStreamingBlock, promptDurations, promptPositions } from "../lib/transcript";
@@ -158,35 +159,34 @@ function StreamingRow({ streaming: supplied, tools: providedTools, following = t
 	);
 	if (!streaming) return null;
 
-	const pendingCalls = Object.entries(streaming.toolCalls).map(([index, call]) => ({
-		index: Number(index),
-		id: call.id,
-		name: call.name,
-	}));
-
+	const pendingCalls = Object.entries(streaming.toolCalls);
+	const parts = assistantParts(streaming, pendingCalls.length);
+	const lastVisible = parts.findLast((part) => part.type === "tools" || Boolean(part.value.trim()));
 	return (
 		<div className="message" data-kind="assistant">
-			{streaming.thinking ? (
-				<Thinking text={streaming.thinking} streaming latest={active?.kind === "thinking"} />
-			) : null}
-			{streaming.text ? <StreamingMarkdown text={streaming.text} /> : null}
-			{pendingCalls.map((call) =>
-				providedTools ? (
-					<PreviewStreamingToolChip
-						key={call.index}
-						name={call.name}
-						run={call.id ? providedTools[call.id] : undefined}
-						latest={active?.kind === "tool" && call.id === active.id}
-					/>
-				) : (
-					<LiveStreamingToolChip
-						key={call.index}
-						id={call.id}
-						name={call.name}
-						latest={active?.kind === "tool" && call.id === active.id}
-					/>
-				),
-			)}
+			{parts.map((part) => {
+				if (part.type === "tools") {
+					return pendingCalls.slice(part.from, part.to).map(([index, call]) => {
+						const latest = active?.kind === "tool" && call.id === active.id;
+						return providedTools ? (
+							<PreviewStreamingToolChip
+								key={index}
+								name={call.name}
+								run={call.id ? providedTools[call.id] : undefined}
+								latest={latest}
+							/>
+						) : (
+							<LiveStreamingToolChip key={index} id={call.id} name={call.name} latest={latest} />
+						);
+					});
+				}
+				if (!part.value.trim()) return null;
+				if (part.type === "thinking") {
+					const latest = active?.kind === "thinking" && part === lastVisible;
+					return <Thinking key={part.index} text={part.value} streaming latest={latest} />;
+				}
+				return <StreamingMarkdown key={part.index} text={part.value} />;
+			})}
 			{streaming.streamError ? (
 				<div className="notice" data-level="error" style={{ position: "static" }}>
 					<div className="notice-body">{streaming.streamError}</div>
@@ -203,43 +203,51 @@ function StreamingRow({ streaming: supplied, tools: providedTools, following = t
  * The two things a user message offers: edit it, or branch from it.
  *
  * `fromEnd` is how many later prompts carry the same text; editing the second
- * "run the tests" must not remove the first, and the transcript has no entry ids
- * to say so.
+ * "run the tests" must not remove the first, when live echoes
+ * lack a native entry id.
  *
  * Subscribes to primitives only: it renders inside every memoized user row, and a
  * session-object subscription here would re-render the whole transcript per delta.
  */
-function MessageActions({ text, fromEnd }: { text: string; fromEnd: number }) {
+function MessageActions({ text, fromEnd, entryId }: { text: string; fromEnd: number; entryId?: string }) {
 	const t = useT();
 	const forkFromMessage = usePiStore((state) => state.forkFromMessage);
 	const revertMessage = usePiStore((state) => state.revertMessage);
-	const available = usePiStore((state) => state.status === "ready");
+	const canEdit = usePiStore((state) => state.status === "ready" && Boolean(state.activeCapabilities.revert));
+	const canFork = usePiStore((state) => state.status === "ready" && state.activeCapabilities.fork);
+	// Codex only supports whole turns. In-turn steering has no branch id.
+	const needsEntry = usePiStore((state) => state.activeHarness === "codex");
+	if (needsEntry && !entryId) return null;
 	// Omit the buttons while pi is not ready instead of leaving disabled nodes
 	// hidden at opacity: 0: disabled flex children still reserve 64px of empty
 	// space between the sent clock and the bubble, and toggling `:disabled` on
 	// an existing button inside a contained hover row can leave WebKitGTK stuck
 	// at opacity: 0. Clicking edit or fork during an active run aborts it first.
-	if (!available) return null;
+	if (!canEdit && !canFork) return null;
 	return (
 		<>
-			<button
-				type="button"
-				className="message-action"
-				title={t("transcript.editFromHere")}
-				aria-label={t("transcript.editFromHere")}
-				onClick={() => void revertMessage(text, fromEnd)}
-			>
-				<PencilIcon size={13} />
-			</button>
-			<button
-				type="button"
-				className="message-action"
-				title={t("transcript.forkFromHere")}
-				aria-label={t("transcript.forkFromHere")}
-				onClick={() => void forkFromMessage(text)}
-			>
-				<ForkIcon />
-			</button>
+			{canEdit ? (
+				<button
+					type="button"
+					className="message-action"
+					title={t("transcript.editFromHere")}
+					aria-label={t("transcript.editFromHere")}
+					onClick={() => void revertMessage(text, fromEnd, entryId)}
+				>
+					<PencilIcon size={13} />
+				</button>
+			) : null}
+			{canFork ? (
+				<button
+					type="button"
+					className="message-action"
+					title={t("transcript.forkFromHere")}
+					aria-label={t("transcript.forkFromHere")}
+					onClick={() => void forkFromMessage(text, fromEnd, entryId)}
+				>
+					<ForkIcon />
+				</button>
+			) : null}
 		</>
 	);
 }
@@ -290,7 +298,7 @@ export const TranscriptItemView = memo(function TranscriptItemView({
 						</time>
 					) : null}
 					{!readOnly && !item.streaming && item.text?.trim() ? (
-						<MessageActions text={item.text} fromEnd={fromEnd ?? 0} />
+						<MessageActions text={item.text} fromEnd={fromEnd ?? 0} entryId={item.entryId} />
 					) : null}
 					<div className="message-body">
 						{item.text}
@@ -304,13 +312,22 @@ export const TranscriptItemView = memo(function TranscriptItemView({
 	}
 
 	if (item.kind === "assistant") {
-		const hasText = Boolean(item.text?.trim());
-		const hasThinking = Boolean(item.thinking?.trim());
+		const parts = assistantParts(item, item.blocks?.length ?? 0);
+		const lastVisible = parts.findLast((part) => part.type === "tools" || Boolean(part.value.trim()));
 		return (
 			<div className="message" data-kind="assistant" data-item-id={item.id}>
-				{hasThinking ? <Thinking text={item.thinking!} latest={thinkingId === item.id} /> : null}
-				{hasText ? <Markdown text={item.text!} /> : null}
-				{item.blocks?.length ? <ToolBlocks calls={item.blocks} latestId={toolCallId} /> : null}
+				{parts.map((part) => {
+					if (part.type === "tools") {
+						const calls = item.blocks?.slice(part.from, part.to);
+						return calls?.length ? <ToolBlocks key={part.index} calls={calls} latestId={toolCallId} /> : null;
+					}
+					if (!part.value.trim()) return null;
+					if (part.type === "thinking") {
+						const latest = thinkingId === item.id && part === lastVisible;
+						return <Thinking key={part.index} text={part.value} latest={latest} />;
+					}
+					return <Markdown key={part.index} text={part.value} />;
+				})}
 				{item.errorMessage ? (
 					<div className="notice" data-level="error" style={{ position: "static" }}>
 						<div className="notice-body">{item.errorMessage}</div>

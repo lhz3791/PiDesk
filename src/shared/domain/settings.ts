@@ -6,6 +6,8 @@
  * translates its interface with them.
  */
 
+import { isHarnessId, type HarnessId } from "./harness";
+
 export type Locale = "zh" | "en";
 export type Theme = "light" | "dark";
 /**
@@ -27,15 +29,18 @@ export interface UiSettings {
 	 * the first time still starts expanded.
 	 */
 	foldedProjects: string[];
+	/** Built-in harness selected when creating a new session. */
+	defaultHarness: HarnessId;
 }
 
-/** Chinese, the light theme, the one-column diff, no pins and every project open are the defaults. */
+/** Chinese, the light theme, the one-column diff, no pins, every project open and pi are the defaults. */
 export const DEFAULT_UI_SETTINGS: UiSettings = {
 	locale: "zh",
 	theme: "light",
 	diffMode: "unified",
 	pinnedSessions: [],
 	foldedProjects: [],
+	defaultHarness: "pi",
 };
 
 export function isLocale(value: unknown): value is Locale {
@@ -53,3 +58,5 @@ export function isDiffMode(value: unknown): value is DiffMode {
 export function isStringList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every((entry) => typeof entry === "string");
 }
+
+export { isHarnessId };

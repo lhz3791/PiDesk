@@ -1,0 +1,210 @@
+use super::*;
+
+#[test]
+fn projects_live_deltas_tools_and_turn_settlement() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.config_options = extract_config_options(&json!({
+        "configOptions": [{
+            "id": "model",
+            "category": "model",
+            "name": "Model",
+            "currentValue": "opencode/test-model",
+            "options": [{"value": "opencode/test-model", "name": "Test Model"}]
+        }, {
+            "id": "mode",
+            "category": "mode",
+            "name": "Mode",
+            "currentValue": "build",
+            "options": [{"value": "build", "name": "Build"}, {"value": "plan", "name": "Plan"}]
+        }]
+    }));
+    let start = p.record_user_prompt("hello world", None);
+    assert_eq!(start[0]["type"], "agent_start");
+    assert_eq!(start[1]["type"], "turn_start");
+    assert_eq!(p.first_message, "hello world");
+
+    let thought = p.handle_update(&json!({
+        "update": {"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "hmm"}}
+    }));
+    assert_eq!(thought[0]["type"], "message_start");
+    assert_eq!(
+        thought[1]["assistantMessageEvent"]["type"],
+        "thinking_delta"
+    );
+
+    let text = p.handle_update(&json!({
+        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "hi"}}
+    }));
+    assert_eq!(text[0]["assistantMessageEvent"]["type"], "text_delta");
+
+    let tc = p.handle_update(&json!({
+        "update": {"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "bash", "rawInput": {"cmd": "ls"}}
+    }));
+    assert_eq!(tc[0]["assistantMessageEvent"]["type"], "toolcall_start");
+    assert_eq!(tc[1]["assistantMessageEvent"]["type"], "toolcall_delta");
+    assert_eq!(tc[2]["type"], "tool_execution_start");
+    assert_eq!(tc[2]["toolCallId"], "t1");
+
+    let done = p.handle_update(&json!({
+        "update": {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": "a.rs"}}]}
+    }));
+    assert_eq!(done[0]["type"], "tool_execution_end");
+    assert_eq!(done[0]["isError"], false);
+
+    let end = p.finish_turn(false, None, None);
+    assert_eq!(end[0]["type"], "message_end");
+    assert_eq!(end[0]["message"]["role"], "assistant");
+    assert_eq!(end[1]["type"], "agent_settled");
+    assert_eq!(p.message_count(), 3);
+}
+
+#[test]
+fn projects_usage_update_and_prompt_usage_into_stats() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.record_user_prompt("hi", None);
+    p.handle_update(&json!({
+        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "hello"}}
+    }));
+    p.handle_update(&json!({
+        "update": {"sessionUpdate": "usage_update", "used": 1200, "size": 10000, "cost": {"amount": 0.05}}
+    }));
+    p.finish_turn(
+        false,
+        None,
+        Some(&json!({
+            "input": 1000,
+            "output": 200,
+            "cache": {"read": 100, "write": 50},
+            "total": 1350
+        })),
+    );
+    let stats = p.build_stats("ses_1", "acp://opencode/ses_1");
+    assert_eq!(stats["tokens"]["total"], 1350);
+    assert_eq!(stats["tokens"]["cacheRead"], 100);
+    assert_eq!(stats["tokens"]["cacheWrite"], 50);
+    assert_eq!(stats["cost"], 0.05);
+    assert_eq!(stats["contextUsage"]["tokens"], 1200);
+    assert_eq!(stats["contextUsage"]["contextWindow"], 10000);
+    assert_eq!(p.messages()[1]["usage"]["totalTokens"], 1350);
+}
+
+#[test]
+fn replays_history_silently_and_projects_permissions() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.replaying = true;
+    assert!(p
+        .handle_update(&json!({
+            "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "old prompt"}}
+        }))
+        .is_empty());
+    assert!(p
+        .handle_update(&json!({
+            "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "old reply"}}
+        }))
+        .is_empty());
+    p.finish_replay();
+    assert_eq!(p.message_count(), 2);
+    assert_eq!(p.messages()[0]["role"], "user");
+    assert_eq!(p.messages()[1]["role"], "assistant");
+
+    let perm = project_permission(
+        "perm-1",
+        &json!({
+            "toolCall": {"title": "Run bash", "kind": "execute", "rawInput": {"command": "echo hi"}},
+            "options": [{"optionId": "allow", "name": "Allow once", "kind": "allow_once"}]
+        }),
+    );
+    assert_eq!(perm["method"], "permission");
+    assert_eq!(perm["toolName"], "execute");
+    assert!(perm["toolPreview"].as_str().unwrap().contains("echo hi"));
+}
+#[test]
+fn adjacent_prompts_keep_distinct_ids_and_stale_points_are_rejected() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.replaying = true;
+    for (id, text) in [("msg_a", "ag"), ("msg_a", "ain"), ("msg_b", "again")] {
+        p.handle_update(&json!({"update":{"sessionUpdate":"user_message_chunk",
+            "messageId":id,"content":{"type":"text","text":text}}}));
+    }
+    p.finish_replay();
+    assert_eq!(p.message_count(), 2);
+    let mut points = vec![
+        json!({"entryId":"msg_a","text":"again"}),
+        json!({"entryId":"msg_b","text":"again"}),
+    ];
+    assert!(p.bind_prompt_ids(&points));
+    assert!(!p.bind_prompt_ids(&points[..1]));
+    points.reverse();
+    assert!(!p.bind_prompt_ids(&points));
+    let mut fallback = AcpProjector::new(HarnessId::OpenCode);
+    fallback.retain_prefix(p, 1);
+    assert_eq!(fallback.message_count(), 1);
+    assert_eq!(fallback.prompt_position("msg_a"), Some(0));
+    assert_eq!(fallback.prompt_position("msg_b"), None);
+}
+
+#[test]
+fn opencode_counts_reasoning_once_and_times_only_visible_output() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    for (output, total) in [(60, Some(1080)), (80, Some(1080)), (60, None)] {
+        p.record_user_prompt("check", None);
+        p.handle_update(&json!({"update":{"sessionUpdate":"agent_message_chunk",
+            "messageId":"msg_reply", "content":{"type":"text","text":"ok"}}}));
+        let usage = json!({"inputTokens":200,"cachedReadTokens":800,"outputTokens":output,
+            "thoughtTokens":20,"totalTokens":total});
+        for _ in 0..2 {
+            p.handle_update(&json!({"update":{"sessionUpdate":"usage_update","usage":usage}}));
+        }
+        let events = p.finish_turn(false, None, Some(&usage));
+        assert_eq!(
+            events[0],
+            json!({"type":"response_usage","streamedOutput":60})
+        );
+        let counted = &events[1]["message"]["usage"];
+        assert_eq!(counted["reasoning"], 20);
+        assert_eq!(counted["output"], 80);
+        assert_eq!(counted["totalTokens"], 1080);
+    }
+    assert_eq!(
+        p.build_stats("s", "p")["tokens"],
+        json!({
+            "input":600,"cacheRead":2400,"cacheWrite":0,"output":240,"total":3240
+        })
+    );
+}
+
+#[test]
+fn opencode_keeps_thought_parts_with_their_response_and_degrades_without_step_counts() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    let chunk = |kind: &str, id: &str| {
+        json!({"update":{
+            "sessionUpdate":kind,"messageId":id,"content":{"type":"text","text":"delta"}
+        }})
+    };
+    p.record_user_prompt("go", None);
+    p.handle_update(&chunk("agent_thought_chunk", "msg_1:reasoning:0"));
+    let same = p.handle_update(&chunk("agent_message_chunk", "msg_1"));
+    assert_eq!(same[0]["type"], "message_update");
+    assert_eq!(p.final_response_id(), None);
+    let next = p.handle_update(&chunk("agent_message_chunk", "msg_2"));
+    assert_eq!(next[0], json!({"type":"response_usage"}));
+    assert_eq!(p.final_response_id(), Some("msg_2"));
+    let end = p.finish_turn(
+        false,
+        None,
+        Some(&json!({"outputTokens":160,"thoughtTokens":40})),
+    );
+    assert_eq!(end[0]["type"], "message_end");
+    assert_eq!(end[0]["message"]["usage"]["output"], 200);
+    assert_eq!(p.final_response_id(), None);
+
+    p.record_user_prompt("again", None);
+    p.handle_update(&chunk("agent_thought_chunk", "msg_3:reasoning:0"));
+    p.handle_update(&chunk("agent_message_chunk", "msg_3"));
+    let end = p.finish_turn(
+        false,
+        None,
+        Some(&json!({"outputTokens":60,"thoughtTokens":20})),
+    );
+    assert_eq!(end[0], json!({"type":"response_usage","streamedOutput":80}));
+}

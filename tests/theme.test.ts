@@ -37,6 +37,7 @@ describe("theme palette", () => {
 			"--rightbar-width",
 			"--resize-inset",
 			"--scrollbar-size",
+			"--button-radius",
 		]);
 		const lightOnly = [...light].filter((name) => !dark.has(name) && !shared.has(name));
 		const darkOnly = [...dark].filter((name) => !light.has(name));

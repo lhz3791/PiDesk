@@ -14,13 +14,17 @@ import type { MessageKey } from "../../i18n/messages";
 import {
 	DEFAULT_CHARS_PER_TOKEN,
 	applyToolPatches,
+	deltaChars,
 	estimateTokens,
-	generatedChars,
+	responseChars,
+	interruptedItem,
 	itemsFromMessages,
 	liveRate,
 	nextId,
 	nextRateSample,
 	reduceEvent,
+	settledRate,
+	timedOutput,
 	toolsFromMessages,
 	type RateSample,
 	type StreamingState,
@@ -177,6 +181,7 @@ interface PaneView {
 	rateSample?: RateSample;
 	/** When this pane's message produced its first token: the rate's baseline. */
 	firstTokenAt?: number;
+	lastTokenAt?: number;
 }
 
 /**
@@ -237,21 +242,35 @@ export function emptyPaneView(session: SessionState | null = null): PaneView {
  * own token arrivals so another session's deltas can never move it.
  */
 function foldPaneRate(view: PaneView, event: AgentEvent, now: number): Partial<PaneView> | undefined {
-	if (event.type === "agent_start") return { rate: undefined, rateSample: undefined, firstTokenAt: undefined };
+	if (event.type === "agent_start")
+		return { rate: undefined, rateSample: undefined, firstTokenAt: undefined, lastTokenAt: undefined };
 	// Each assistant message restarts its own token count: a sample from the message
 	// before it would read as a negative delta and drag the next rate down.
 	if (event.type === "message_start" && event.message.role === "assistant") {
-		return { rateSample: undefined, firstTokenAt: undefined };
+		return { rateSample: undefined, firstTokenAt: undefined, lastTokenAt: undefined };
 	}
-	if (event.type !== "message_update" || !view.streaming) return undefined;
-	const tokens = estimateTokens(generatedChars(view.streaming), DEFAULT_CHARS_PER_TOKEN);
+	if (event.type === "response_usage" || event.type === "message_end") {
+		let output: number | undefined;
+		if (event.type === "message_end") {
+			if (event.message.role !== "assistant" || view.streaming?.responseStartChars !== undefined) return undefined;
+			output = timedOutput(event.message, view.streaming);
+		} else {
+			output = event.streamedOutput;
+		}
+		const rate = settledRate(output, view.firstTokenAt, view.lastTokenAt) ?? view.rate;
+		return { rate, rateSample: undefined, firstTokenAt: undefined, lastTokenAt: undefined };
+	}
+	if (event.type !== "message_update" || !view.streaming || deltaChars(event.assistantMessageEvent) <= 0)
+		return undefined;
+	const tokens = estimateTokens(responseChars(view.streaming), DEFAULT_CHARS_PER_TOKEN);
 	if (tokens <= 0) return undefined;
-	if (view.firstTokenAt === undefined) return { firstTokenAt: now, rateSample: { tokens, timestamp: now } };
+	if (view.firstTokenAt === undefined)
+		return { firstTokenAt: now, lastTokenAt: now, rateSample: { tokens, timestamp: now } };
 	const previous = view.rateSample ?? { tokens: 0, timestamp: view.firstTokenAt };
 	const sample = nextRateSample(previous, tokens, now);
-	if (sample === undefined || sample === previous) return undefined;
+	if (sample === undefined || sample === previous) return { lastTokenAt: now };
 	const rate = liveRate(previous, sample, view.rate);
-	return rate === undefined ? { rateSample: sample } : { rateSample: sample, rate };
+	return { rateSample: sample, lastTokenAt: now, rate: rate ?? view.rate };
 }
 
 /** A pane's first paint, from the transcript stored beside the session. */
@@ -286,17 +305,7 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 	} else if (event.type === "agent_settled") {
 		const streaming = view.streaming;
 		if (streaming && (streaming.text || streaming.thinking)) {
-			next.items = [
-				...next.items,
-				{
-					id: streaming.itemId,
-					kind: "assistant",
-					text: streaming.text,
-					thinking: streaming.thinking || undefined,
-					timestamp: streaming.timestamp,
-					...(streaming.streamError ? { errorMessage: streaming.streamError, stopReason: "error" as const } : {}),
-				},
-			];
+			next.items = [...next.items, interruptedItem(streaming, view.tools)];
 		}
 		next.streaming = null;
 		if (next.session) next.session = { ...next.session, isStreaming: false };
@@ -329,6 +338,7 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 				{
 					id: nextId("user"),
 					kind: "user",
+					...(echo.entryId ? { entryId: echo.entryId } : {}),
 					text: echo.text,
 					images: echo.images,
 					displayKey: echo.displayKey,
@@ -340,6 +350,7 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 			const current = items[index]!;
 			items[index] = {
 				...current,
+				...(echo.entryId ? { entryId: echo.entryId } : {}),
 				text: echo.text,
 				displayKey: echo.displayKey,
 				images: echo.displayKey || echo.images?.length ? echo.images : current.images,
@@ -354,6 +365,7 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 		next.tools = applyToolPatches(next.tools, reduction.toolPatches);
 	}
 
-	const rate = foldPaneRate(next, event, now);
+	// message_end clears the stream, so settle against its previous contents.
+	const rate = foldPaneRate(event.type === "message_end" ? view : next, event, now);
 	return rate ? Object.assign(next, rate) : next;
 }

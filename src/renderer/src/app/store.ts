@@ -7,14 +7,15 @@
  */
 import { create } from "zustand";
 
+import { DEFAULT_PI_CAPABILITIES, harnessOfSession } from "@shared/domain/harness";
 import { THINKING_LEVELS, type PiStatusPayload, type ProjectTrustState } from "@shared/protocol/types";
 import { errorMessage } from "@shared/domain/errors";
 
+import { useUiStore } from "./settings-store";
 import { t } from "../i18n";
 import type { PiStore } from "./store-types";
 import { createNoticeActions, reportCompaction } from "../features/notifications/state";
 import { createWorkspaceActions } from "../features/workspace/state";
-import { keyForCwd } from "../features/workspace/model";
 import { viewsOf } from "../features/workspace/lib/views";
 import { createSessionActions, runningSessionsFrom } from "../features/sessions/state";
 import { createSplitActions } from "../features/split/state";
@@ -24,7 +25,8 @@ import { restartAgent } from "./restart-agent";
 import { DEFAULT_CHARS_PER_TOKEN } from "../features/chat/model";
 import { createChatActions } from "../features/chat/state";
 import { createExtensionActions } from "../features/dialogs/state";
-import { forgetSessionPath, markSessionUsed } from "../features/chat/buffers";
+import { forgetSessionPath, getPathSnapshot, markSessionUsed } from "../features/chat/buffers";
+import { invalidateDetailsCache, refreshSessionDetails, setCachedDetails } from "./details-cache";
 import {
 	adoptBootstrap,
 	applyModelProvidersConfig,
@@ -33,12 +35,14 @@ import {
 	commitOpen,
 	focusSetupGuide,
 	handleStartFailure,
+	isCodexBlank,
 	missingRuntimePatch,
-	openOfflineSession,
+	openWorkspaceSession,
 	reportOpenFailure,
 	retryPiRuntime,
 	statusFields,
 	wakeDormantSession,
+	workspaceBlank,
 	type StartupResumeRef,
 } from "./store-lifecycle";
 
@@ -80,11 +84,15 @@ export const usePiStore = create<PiStore>((set, get) => {
 		runningSessions: {},
 		autoContinue: null,
 		opening: null,
+		openingPreview: null,
 		finishedSessions: {},
 		sessionRates: {},
 		trustNotice: null,
 
 		session: null,
+		transcriptOffset: 0,
+		transcriptTotal: 0,
+		loadingEarlier: false,
 		items: [],
 		tools: {},
 		streaming: null,
@@ -104,6 +112,10 @@ export const usePiStore = create<PiStore>((set, get) => {
 		models: [],
 		// pi's levels are fixed; the first read narrows them to the model's own.
 		thinkingLevels: THINKING_LEVELS,
+		harnesses: [],
+		activeHarness: "pi",
+		activeCapabilities: DEFAULT_PI_CAPABILITIES,
+		configOptions: [],
 		stats: null,
 		sessions: [],
 		archivedSessions: [],
@@ -141,6 +153,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 				const archivedSessions = bootstrap.archivedSessions ?? [];
 				set({
 					bootstrap,
+					harnesses: bootstrap.harnesses ?? [],
 					cwd: bootstrap.cwd,
 					workspaces: viewsOf(list, activeWorkspaceKey, bootstrap.sessions, archivedSessions),
 					workspaceOrder: list.map((entry) => entry.key),
@@ -174,8 +187,13 @@ export const usePiStore = create<PiStore>((set, get) => {
 				// A reloaded view already owns its session and must never replace it.
 				const native = Boolean(tauriCore());
 				if (!get().activeSessionKey) {
-					if (bootstrap.runtimeMissing) set(missingRuntimePatch(false));
-					else await get().start({ cwd: bootstrap.cwd, defer: native || undefined });
+					const startupHarness = bootstrap.defaultHarness ?? useUiStore.getState().defaultHarness ?? "pi";
+					if (bootstrap.runtimeMissing && startupHarness === "pi") set(missingRuntimePatch(false));
+					else
+						await get().start({
+							cwd: bootstrap.cwd,
+							...(startupHarness !== "pi" ? { harnessId: startupHarness } : { defer: native || undefined }),
+						});
 				}
 
 				// Recovery can launch background agents too. Leave the journal intact
@@ -208,6 +226,9 @@ export const usePiStore = create<PiStore>((set, get) => {
 			startupRef.resume = undefined;
 			const cwd = options?.cwd ?? get().cwd;
 			if (!cwd) return;
+			if (isCodexBlank(get(), cwd, options?.sessionPath)) {
+				options = { ...options, sessionPath: undefined, harnessId: "codex" };
+			}
 			const request = ++activationSequence;
 			// Opening a workspace grants trust for this run, so nothing blocks startup.
 			// The answer only feeds a notice, so it is fetched while pi boots instead of
@@ -217,7 +238,15 @@ export const usePiStore = create<PiStore>((set, get) => {
 			// until the answer names the next session, and `opening` holds the send. The
 			// MCP report belongs to the process that probed the servers, so the new one
 			// starts without a stale grey row and fills its own in when it settles.
-			set({ ...statusFields({ status: "starting" }), dormant: false, opening: {}, trustNotice: null, mcpProblems: {} });
+			if (options?.restart) invalidateDetailsCache(options.harnessId ?? get().activeHarness, cwd);
+			set({
+				...statusFields({ status: "starting" }),
+				dormant: false,
+				opening: {},
+				openingPreview: null,
+				trustNotice: null,
+				mcpProblems: {},
+			});
 			let answer: PiStatusPayload;
 			try {
 				answer = await window.pi.start({
@@ -225,6 +254,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 					sessionPath: options?.sessionPath,
 					restart: options?.restart,
 					defer: options?.defer,
+					...(options?.harnessId ? { harnessId: options.harnessId } : {}),
 				});
 			} catch (error) {
 				handleStartFailure(api, error);
@@ -276,38 +306,23 @@ export const usePiStore = create<PiStore>((set, get) => {
 		wake: () => wakeDormantSession(api),
 		restartAgent: () => restartAgent(api),
 
-		retryRuntime() {
-			return retryPiRuntime(api);
-		},
-
-		applyModelProviders() {
-			return applyModelProvidersConfig(api);
-		},
+		retryRuntime: () => retryPiRuntime(api),
+		applyModelProviders: () => applyModelProvidersConfig(api),
 
 		async newSession(options) {
-			if (get().runtimeMissing) {
-				await focusSetupGuide(api, options?.cwd);
-				return;
-			}
-			// Each folder row starts its own session, so the action carries the project
-			// it belongs to; no cwd means the folder on screen (the keyboard shortcut).
 			const cwd = options?.cwd ?? get().cwd;
 			const sameProject = cwd === get().cwd;
+			const requestedHarness = options?.harnessId ?? useUiStore.getState().defaultHarness ?? "pi";
+			if (get().runtimeMissing && requestedHarness === "pi") return focusSetupGuide(api, options?.cwd);
 			startupRef.resume = undefined;
-			// Only one untouched new session may be open per project. Pressing the action
-			// again would spawn another pi process and another untitled row; a blank
-			// session left in the background is focused instead of duplicated. The flat
-			// field is the active folder's; another project keeps its own in its view.
-			const target = sameProject ? undefined : get().workspaces[keyForCwd(get().workspaces, cwd) ?? ""];
-			const blank = sameProject ? get().blankSessionPath : target?.blankSessionPath;
-			if (!options?.force && blank) {
-				if (blank !== get().activePath) {
-					await get().switchSession(blank, sameProject ? undefined : { cwd });
-					// An untouched session exists only inside its process — pi writes no file
-					// for it — so one a retirement already dropped cannot be focused again.
-					// The press still owes the user a blank, so open a real one.
-					if (get().activePath !== blank) await get().newSession({ force: true, cwd });
-				}
+			// A Codex blank belongs to its live process. Let the native lookup handle reuse.
+			const blank = workspaceBlank(get(), cwd);
+			const sameHarnessBlank = blank && harnessOfSession({ path: blank }) === requestedHarness;
+			if (!options?.force && sameHarnessBlank && blank === get().activePath) return;
+			if (!options?.force && sameHarnessBlank && requestedHarness !== "codex") {
+				await get().switchSession(blank, sameProject ? undefined : { cwd });
+				// Pi writes no file for an untouched session. Its process may already be gone.
+				if (get().activePath !== blank) await get().newSession({ force: true, cwd, harnessId: requestedHarness });
 				return;
 			}
 			const request = ++activationSequence;
@@ -315,7 +330,10 @@ export const usePiStore = create<PiStore>((set, get) => {
 			set({ opening: {} });
 			let answer: PiStatusPayload;
 			try {
-				answer = await window.pi.newSession(cwd);
+				answer =
+					requestedHarness === "pi"
+						? await window.pi.newSession(cwd)
+						: await window.pi.newSession(cwd, requestedHarness);
 			} catch (error) {
 				if (request !== activationSequence) return;
 				reportOpenFailure(api, errorMessage(error));
@@ -325,27 +343,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 			await commitOpen(api, answer, { cwd, workspaceChanged: !sameProject });
 		},
 
-		async openWorkspaceSession(key, path) {
-			const state = get();
-			const view = state.workspaces[key];
-			if (!view) return;
-			if (state.runtimeMissing) {
-				await openOfflineSession(api, key, path);
-				return;
-			}
-			if (key === state.activeWorkspaceKey) {
-				await get().switchSession(path);
-				return;
-			}
-			// The row names another project, so the open has to carry that folder:
-			// `switchSession` adopts the process's cwd and moves the view while the
-			// panes keep running in the projects they belong to.
-			await get().switchSession(path, { cwd: view.cwd });
-			// The folder may have been left on its archived list. The row just
-			// clicked is a live one, so the tree has to come back to live rows;
-			// otherwise the opened session is missing from the list that names it.
-			if (get().activeWorkspaceKey === key && get().archiveOpen) get().closeArchive();
-		},
+		openWorkspaceSession: (key, path) => openWorkspaceSession(api, key, path),
 
 		async switchSession(path, options) {
 			// A pane of another project opens in that project; a row of the open
@@ -358,14 +356,15 @@ export const usePiStore = create<PiStore>((set, get) => {
 				return;
 			}
 			startupRef.resume = undefined;
-			// The open session (a brand new one included, whose file does not exist
-			// yet) has nothing to switch to; reopening it would risk re-creating it.
-			// A row is now a click target everywhere, so a double click reports twice
-			// before the first answer lands; the second must not start it again.
+			// Ignore a double click or a request to reopen the session already on screen.
 			if (path === get().activePath || path === get().opening?.path) return;
+			if (!options?.fromSplit && isCodexBlank(get(), cwd, path)) {
+				return get().newSession({ cwd, harnessId: "codex" });
+			}
 			const request = ++activationSequence;
-			// The row lights up with the click; the answer swaps the conversation.
-			set({ opening: { path } });
+			// The row lights up with the click; show any cached transcript immediately
+			// while the backend completes activation.
+			set({ opening: { path }, openingPreview: getPathSnapshot(path) ?? null });
 			let answer: PiStatusPayload;
 			try {
 				answer = await window.pi.switchSession(path, cwd);
@@ -404,10 +403,17 @@ export const usePiStore = create<PiStore>((set, get) => {
 					window.pi.getAvailableThinkingLevels().catch(() => undefined),
 				]);
 				if (!current()) return;
+				setCachedDetails(get().activeHarness, get().cwd, { models, thinkingLevels });
 				// A lifecycle event may have overtaken get_state while the model list
 				// was loading. Never let the older answer hide the stop button.
 				set((state) => ({
-					...(state.session === before ? { session, activePath: session.sessionFile ?? state.activePath } : {}),
+					...(state.session === before
+						? {
+								session,
+								activePath: session.sessionFile ?? state.activePath,
+								...(session.configOptions ? { configOptions: session.configOptions } : {}),
+							}
+						: {}),
 					...(models ? { models } : {}),
 					...(thinkingLevels?.length ? { thinkingLevels } : {}),
 				}));
@@ -416,23 +422,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 			}
 		},
 
-		async refreshDetails() {
-			// A switch replaces the whole view, so an answer that describes the previous
-			// session must not put its models or statistics on the new one.
-			const key = get().activeSessionKey;
-			const [models, thinkingLevels, stats] = await Promise.all([
-				window.pi.getAvailableModels().catch(() => undefined),
-				window.pi.getAvailableThinkingLevels().catch(() => undefined),
-				window.pi.getSessionStats().catch(() => undefined),
-			]);
-			if (get().activeSessionKey !== key) return;
-			set({
-				// A failed read keeps the previous list instead of emptying a picker.
-				...(models ? { models } : {}),
-				...(thinkingLevels?.length ? { thinkingLevels } : {}),
-				...(stats ? { stats } : {}),
-			});
-		},
+		refreshDetails: () => refreshSessionDetails(api),
 
 		async refreshStats() {
 			// A switch replaces the whole view, so an answer that describes the previous
@@ -453,19 +443,17 @@ export const usePiStore = create<PiStore>((set, get) => {
 			await window.pi.setModel(provider, modelId);
 			await get().refreshState();
 		},
+		cycleModel: async () => (await window.pi.cycleModel(), get().refreshState()),
+		setThinkingLevel: async (level) => (await window.pi.setThinkingLevel(level), get().refreshState()),
+		cycleThinkingLevel: async () => (await window.pi.cycleThinkingLevel(), get().refreshState()),
 
-		async cycleModel() {
-			await window.pi.cycleModel();
-			await get().refreshState();
-		},
-
-		async setThinkingLevel(level) {
-			await window.pi.setThinkingLevel(level);
-			await get().refreshState();
-		},
-
-		async cycleThinkingLevel() {
-			await window.pi.cycleThinkingLevel();
+		async setConfigOption(optionId, value) {
+			if (!window.pi.setConfigOption) return;
+			const key = get().activeSessionKey;
+			const request = activationSequence;
+			const next = await window.pi.setConfigOption(optionId, value);
+			if (request !== activationSequence || get().activeSessionKey !== key) return;
+			if (Array.isArray(next)) set({ configOptions: next });
 			await get().refreshState();
 		},
 

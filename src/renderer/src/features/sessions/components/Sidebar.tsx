@@ -33,6 +33,12 @@ export function Sidebar({
 	const cancelSelection = usePiStore((state) => state.cancelSelection);
 	const openArchive = usePiStore((state) => state.openArchive);
 	const closeArchive = usePiStore((state) => state.closeArchive);
+	const startNewSession = () => {
+		if (archiveOpen) closeArchive();
+		else if (selecting) cancelSelection();
+		void newSession();
+		onNavigate?.();
+	};
 
 	const selecting = selection !== null;
 	const selectedCount = selection?.length ?? 0;
@@ -65,16 +71,7 @@ export function Sidebar({
 			<div className="sidebar-clip">
 				<div className="sidebar-body" inert={collapsed}>
 					<div className="sidebar-shortcuts">
-						<button
-							className="sidebar-link"
-							data-new-session="true"
-							onClick={() => {
-								if (archiveOpen) closeArchive();
-								else if (selecting) cancelSelection();
-								void newSession();
-								onNavigate?.();
-							}}
-						>
+						<button className="sidebar-link" data-new-session="true" onClick={startNewSession}>
 							<NewSessionIcon />
 							{t("project.newSession")}
 							<kbd>{t("sidebar.newShortcut")}</kbd>

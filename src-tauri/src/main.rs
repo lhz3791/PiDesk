@@ -1,17 +1,27 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod acp_backend;
+mod acp_project;
+mod acp_rpc;
 mod actions;
 mod agent;
+mod agent_boot;
 mod agent_lifecycle;
+mod agent_open;
 mod attachments;
+mod backend;
 mod clipboard;
+mod codex_backend;
+mod codex_project;
 mod desktop;
 mod files;
 mod git;
+mod harness;
 mod history;
 mod idle;
 #[cfg(test)]
 mod native_tests;
+mod pi_backend;
 mod process_tree;
 mod proxy;
 mod report_entries;
@@ -19,6 +29,7 @@ mod reports;
 mod rpc;
 mod runs;
 mod service;
+mod session_index;
 mod sessions;
 mod settings;
 mod shell_output;

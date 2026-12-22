@@ -22,6 +22,9 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 	const forkFromEntry = usePiStore((state) => state.forkFromEntry);
 	const focusTranscriptItem = usePiStore((state) => state.focusTranscriptItem);
 	const previewSession = usePiStore((state) => state.previewSession);
+	const activeHarness = usePiStore((state) => state.activeHarness);
+	// ACP outline ids are display positions, not native message ids.
+	const canFork = usePiStore((state) => state.activeHarness === "pi" && state.activeCapabilities.fork);
 	const summary = usePiStore((state) => state.sessions.find((session) => session.path === state.activePath));
 	const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set());
 	const listRef = useRef<HTMLDivElement | null>(null);
@@ -62,9 +65,9 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 			const target = row ? transcriptTargetForRow(usePiStore.getState().items, row) : targets?.get(entryId);
 			if (target) focusTranscriptItem(target);
 			// Compaction and branching can leave a saved message outside pi's live context.
-			else if (summary) void previewSession(summary, entryId);
+			else if (summary && activeHarness === "pi") void previewSession(summary, entryId);
 		},
-		[focusTranscriptItem, onClose, previewSession, rows, summary, targets],
+		[activeHarness, focusTranscriptItem, onClose, previewSession, rows, summary, targets],
 	);
 
 	const fork = useCallback(
@@ -114,7 +117,7 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 									current={row.id === tree.leafId}
 									expanded={openSteps.has(row.id)}
 									onToggleSteps={toggleSteps}
-									onFork={row.forkable ? fork : undefined}
+									onFork={row.forkable && canFork ? fork : undefined}
 									jumpTarget={row.id}
 									onJumpTarget={jumpable ? jump : undefined}
 								/>

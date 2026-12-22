@@ -4,12 +4,13 @@
  * pi reads `mcp.json` from its agent data directory. Using the shared parser
  * ensures an entry edited here is exactly what pi will read.
  */
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
+import type { HarnessId } from "@shared/domain/harness";
 import type { McpConfig, McpServerInput } from "@shared/protocol/types";
 
+import { writeFileAtomic } from "../../platform/atomic-write";
 import { piAgentDir } from "../../platform/pi-dir";
 import {
 	MCP_FILE,
@@ -21,45 +22,68 @@ import {
 	summarizeMcpDocument,
 	type McpDocument,
 } from "./config";
+import { deleteCodexMcp, listCodexMcp, saveCodexMcp, setCodexMcpEnabled } from "./codex";
+import { deleteOpenCodeMcp, listOpenCodeMcp, saveOpenCodeMcp, setOpenCodeMcpEnabled } from "./opencode";
 
 /** The local agent's file, in the directory pi itself reads. */
 export function localMcpPath(): string {
 	return join(piAgentDir(), MCP_FILE);
 }
 
-function readDocument(): McpDocument {
-	const path = localMcpPath();
+function mcpJsonPathFor(harness: HarnessId): string | undefined {
+	if (harness === "pi") return localMcpPath();
+	return undefined;
+}
+
+function readDocument(path: string): McpDocument {
 	if (!existsSync(path)) return { path, exists: false, raw: { mcpServers: {} } };
 	return parseMcpDocument(path, readFileSync(path, "utf8"));
 }
 
 /** Atomic replace, like the trust store: a torn write would make pi skip every server. */
 function writeDocument(document: McpDocument): void {
-	mkdirSync(dirname(document.path), { recursive: true });
-	const temporary = `${document.path}.${randomUUID()}.tmp`;
-	writeFileSync(temporary, serializeMcpDocument(document.raw), { encoding: "utf8", mode: 0o600 });
-	renameSync(temporary, document.path);
+	writeFileAtomic(document.path, serializeMcpDocument(document.raw), 0o600);
 }
 
-/** Every user-level server of the local agent, including disabled ones. */
-export async function listMcpServers(): Promise<McpConfig> {
-	return summarizeMcpDocument(readDocument());
+/** Every user-level server of the selected harness, including disabled ones. */
+export async function listMcpServers(harness: HarnessId = "pi"): Promise<McpConfig> {
+	if (harness === "opencode") return listOpenCodeMcp();
+	if (harness === "codex") return listCodexMcp();
+	const path = mcpJsonPathFor(harness);
+	if (!path) throw new Error(`MCP listing is not supported for ${harness}`);
+	return summarizeMcpDocument(readDocument(path));
 }
 
-export async function saveMcpServer(input: McpServerInput): Promise<McpConfig> {
-	const document = applyMcpServer(readDocument(), input);
+export async function saveMcpServer(input: McpServerInput, harness: HarnessId = "pi"): Promise<McpConfig> {
+	if (harness === "opencode") return saveOpenCodeMcp(input);
+	if (harness === "codex") return saveCodexMcp(input);
+	const path = mcpJsonPathFor(harness);
+	if (!path) throw new Error(`MCP editing is not supported for ${harness} yet`);
+	const document = applyMcpServer(readDocument(path), input);
 	writeDocument(document);
 	return summarizeMcpDocument(document);
 }
 
-export async function deleteMcpServer(name: string): Promise<McpConfig> {
-	const document = removeMcpServer(readDocument(), name);
+export async function deleteMcpServer(name: string, harness: HarnessId = "pi"): Promise<McpConfig> {
+	if (harness === "opencode") return deleteOpenCodeMcp(name);
+	if (harness === "codex") return deleteCodexMcp(name);
+	const path = mcpJsonPathFor(harness);
+	if (!path) throw new Error(`MCP editing is not supported for ${harness} yet`);
+	const document = removeMcpServer(readDocument(path), name);
 	writeDocument(document);
 	return summarizeMcpDocument(document);
 }
 
-export async function setMcpServerEnabled(name: string, enabled: boolean): Promise<McpConfig> {
-	const document = applyEnabled(readDocument(), name, enabled);
+export async function setMcpServerEnabled(
+	name: string,
+	enabled: boolean,
+	harness: HarnessId = "pi",
+): Promise<McpConfig> {
+	if (harness === "opencode") return setOpenCodeMcpEnabled(name, enabled);
+	if (harness === "codex") return setCodexMcpEnabled(name, enabled);
+	const path = mcpJsonPathFor(harness);
+	if (!path) throw new Error(`MCP editing is not supported for ${harness} yet`);
+	const document = applyEnabled(readDocument(path), name, enabled);
 	writeDocument(document);
 	return summarizeMcpDocument(document);
 }

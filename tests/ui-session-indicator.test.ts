@@ -7,13 +7,15 @@ import { describe, expect, it } from "vitest";
 import { css, rule } from "./helpers/layout";
 
 describe("session row indicator", () => {
-	it("aligns the spinner and completion dot with the folder in both selection modes", () => {
+	it("wraps the spinner ring and completion dot onto the harness icon", () => {
 		const mark = rule(".session-mark");
 		expect(mark).toMatch(/position:\s*absolute/);
-		expect(mark).toContain("left: -9.5px");
-		expect(mark).toContain("transform: translate(-50%, -50%)");
-		expect(rule('.session-list[data-selecting="true"] .session-mark')).toContain("left: -10.5px");
+		expect(mark).toContain("inset: 0");
 		expect(mark).toContain("pointer-events: none");
+		const badge = rule(".session-harness-badge");
+		expect(badge).toMatch(/position:\s*relative/);
+		expect(badge).toContain("width: 20px");
+		expect(badge).toContain("height: 20px");
 		for (const [tone, color] of [
 			["good", "success"],
 			["slow", "warning"],
@@ -134,7 +136,7 @@ describe("session row indicator", () => {
 		expect(sidebar).toContain(
 			"onClick={renaming ? undefined : () => void openWorkspaceSession(projectKey, entry.path)}",
 		);
-		expect(sidebar).toContain("onDoubleClick={renaming ? undefined : startRename}");
+		expect(sidebar).toContain("onDoubleClick={renaming || !canRename ? undefined : startRename}");
 		expect(rule(".session-row")).toMatch(/cursor:\s*pointer/);
 		// A double click reports twice before the first answer lands; the store drops
 		// the second so one row cannot start two switches.

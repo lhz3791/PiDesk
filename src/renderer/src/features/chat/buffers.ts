@@ -1,21 +1,26 @@
 import type { AgentEvent, ImageContent, TranscriptMessage } from "@shared/protocol/types";
 
+import {
+	clearBackgroundSamplers,
+	forgetBackgroundSampler,
+	measureBackgroundRate as sampleBackgroundRate,
+} from "./lib/background-rate";
 import { forgetQueueSession } from "./lib/queue";
+import {
+	clearPathSnapshots,
+	deletePathSnapshot,
+	getPathSnapshot,
+	savePathSnapshot,
+	type CachedTranscript,
+} from "./lib/path-cache";
 import { snapshotCost } from "./lib/snapshot-cost";
+
+export { deletePathSnapshot, forgetBackgroundSampler, getPathSnapshot, savePathSnapshot, type CachedTranscript };
 
 import { useUiStore } from "../../app/settings-store";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
-import {
-	DEFAULT_CHARS_PER_TOKEN,
-	estimateTokens,
-	itemsFromMessages,
-	liveRate,
-	nextId,
-	nextRateSample,
-	toolsFromMessages,
-	type RateSample,
-} from "./model";
+import { itemsFromMessages, nextId, toolsFromMessages } from "./model";
 
 /** Bound by createChatActions; replay folds through the store's own handler. */
 let bound: StoreApi;
@@ -32,6 +37,9 @@ export function bindBuffers(api: StoreApi): void {
  */
 const VIEW_KEYS = [
 	"session",
+	"transcriptRead",
+	"transcriptOffset",
+	"transcriptTotal",
 	"items",
 	"tools",
 	"streaming",
@@ -102,12 +110,25 @@ function captureView(state: PiStore): SessionSnapshot {
 	};
 }
 
+function persistPathSnapshot(view: SessionSnapshot): void {
+	if (!view.sessionPath || view.transcriptRead !== undefined || view.streaming || view.items.length === 0) return;
+	savePathSnapshot({
+		path: view.sessionPath,
+		items: view.items,
+		tools: view.tools,
+		transcriptOffset: view.transcriptOffset,
+		transcriptTotal: view.transcriptTotal,
+	});
+}
+
 export function captureSession(key: string | undefined): void {
 	if (!key) return;
 	// Re-inserting moves the key to the end, so eviction follows how recently a
 	// session was on screen rather than when it was first captured.
+	const snapshot = captureView(bound.get());
 	sessionSnapshots.delete(key);
-	sessionSnapshots.set(key, captureView(bound.get()));
+	sessionSnapshots.set(key, snapshot);
+	persistPathSnapshot(snapshot);
 	if (!sessionBuffers.has(key)) sessionBuffers.set(key, []);
 	trimSnapshots(false);
 }
@@ -307,82 +328,40 @@ function snapshotFor(key: string | undefined): SessionSnapshot | undefined {
 export function forgetSessionPath(path: string): void {
 	const keys = [...sessionSnapshots].filter(([, snapshot]) => snapshot.sessionPath === path).map(([key]) => key);
 	for (const key of keys) forgetSessionKey(key);
-}
-
-/** Stops measuring a background run once its message or its run ends. */
-export function forgetBackgroundSampler(key: string | undefined): void {
-	if (key) backgroundSamplers.delete(key);
+	// Delete after retiring keys so `forgetSessionKey` does not re-persist the forgotten snapshot.
+	deletePathSnapshot(path);
 }
 
 export function forgetSessionKey(key: string): void {
 	if (replayKey === key) stopReplay();
+	const snap = sessionSnapshots.get(key);
+	if (snap?.sessionPath) {
+		const stale = Boolean(sessionBuffers.get(key)?.length) || overflowingSessions.has(key) || Boolean(snap.streaming);
+		if (stale) deletePathSnapshot(snap.sessionPath);
+		else persistPathSnapshot(snap);
+	}
 	// The process is gone, so its queue can never deliver the attachments we kept.
 	forgetQueueSession(key);
 	sessionSnapshots.delete(key);
 	sessionBuffers.delete(key);
 	overflowingSessions.delete(key);
-	backgroundSamplers.delete(key);
+	forgetBackgroundSampler(key);
 }
 
 /** Drops every buffered view; used when the workspace bootstrap changes wholesale. */
 export function forgetAllSessions(): void {
 	stopReplay();
-	const keys = new Set([...sessionSnapshots.keys(), ...sessionBuffers.keys(), ...backgroundSamplers.keys()]);
+	clearPathSnapshots();
+	const keys = new Set([...sessionSnapshots.keys(), ...sessionBuffers.keys()]);
 	for (const key of keys) forgetSessionKey(key);
 	sessionSnapshots.clear();
 	sessionBuffers.clear();
 	overflowingSessions.clear();
-	backgroundSamplers.clear();
+	clearBackgroundSamplers();
 }
 
-interface BackgroundRateSampler {
-	chars: number;
-	sample?: RateSample;
-	firstTokenAt?: number;
-	rate?: number;
-}
-const backgroundSamplers = new Map<string, BackgroundRateSampler>();
-
-/**
- * Measures a background session's speed from its own deltas.
- *
- * Only the session on screen gets the full sampler behind `liveRate`; background
- * events are buffered without being folded into a transcript. Its sidebar row
- * still pulses by speed, so its generated characters are measured here with the
- * same pure helpers. The result lands in `sessionRates`, keyed by session file.
- */
 export function measureBackgroundRate(event: AgentEvent, now: number): void {
-	const key = event.sessionKey;
-	const path = event.sessionPath;
-	if (!key || !path) return;
-	if (event.type === "message_start") {
-		if (event.message.role === "assistant") backgroundSamplers.set(key, { chars: 0 });
-		return;
-	}
-	if (event.type === "message_end") {
-		if (event.message.role === "assistant") backgroundSamplers.delete(key);
-		return;
-	}
-	if (event.type !== "message_update") return;
-	const sampler = backgroundSamplers.get(key);
-	if (!sampler) return;
-	const update = event.assistantMessageEvent;
-	let chars = 0;
-	if ("delta" in update) chars = update.delta.length;
-	else if (update.type === "toolcall_progress") chars = update.chars;
-	else if (update.type === "toolcall_start") chars = update.toolName?.length ?? 0;
-	if (chars <= 0) return;
-	sampler.chars += chars;
-	if (sampler.firstTokenAt === undefined) sampler.firstTokenAt = now;
-	const tokens = estimateTokens(sampler.chars, DEFAULT_CHARS_PER_TOKEN);
-	const previous = sampler.sample ?? { tokens: 0, timestamp: sampler.firstTokenAt };
-	const sample = nextRateSample(previous, tokens, now);
-	if (sample === undefined || sample === previous) return;
-	const rate = liveRate(previous, sample, sampler.rate);
-	sampler.sample = sample;
-	if (rate === undefined) return;
-	sampler.rate = rate;
-	bound.set((prev) => ({ sessionRates: { ...prev.sessionRates, [path]: rate } }));
+	sampleBackgroundRate(bound, event, now);
 }
 
 /**
@@ -402,15 +381,15 @@ export function discardSessionReplay(key: string | undefined): void {
 /**
  * Puts a session's snapshot and buffered events back on screen.
  *
- * Returns true when the caller must reset the transcript first (no snapshot, or
- * an overflowed buffer). The replay keeps arrival times so throughput is not
+ * Returns true when the caller must load history (missing or incomplete
+ * snapshot, or overflowed buffer). Replay keeps arrival times so throughput is not
  * compressed into the moment the user switched back.
  */
 export function restoreSession(api: StoreApi, key: string | undefined): boolean {
 	const { get, set } = api;
 	// Back on screen: its rate is measured by the full sampler behind `liveRate`
 	// again, so the background one must not carry stale counters into the replay.
-	if (key) backgroundSamplers.delete(key);
+	forgetBackgroundSampler(key);
 	// A replay still folding another session's events is not needed anymore:
 	// that view is the caller's snapshot, and the unfolded rest goes back to
 	// its buffer.
@@ -424,8 +403,15 @@ export function restoreSession(api: StoreApi, key: string | undefined): boolean 
 	}
 
 	if (snapshot && !overflowed) {
-		set(pickView(snapshot));
+		// A read interrupted by a switch must be issued again, even when the
+		// same session key is restored before the first reply arrives.
+		set({ ...pickView(snapshot), transcriptRead: undefined });
 		if (typeof document !== "undefined") document.title = snapshot.title ?? "";
+		if (snapshot.transcriptRead !== undefined) {
+			// Full history reload will supersede buffered events; avoid replaying them on top.
+			discardSessionReplay(key);
+			return true;
+		}
 		if (events.length > 0) {
 			// Fold the buffered events in slices (see `pumpReplay`); the first
 			// slice runs here so the view shows progress at once. Each event
@@ -451,8 +437,17 @@ export function restoreSession(api: StoreApi, key: string | undefined): boolean 
  * its marker must go with it.
  */
 export function markSessionUsed(path: string | undefined): void {
-	if (!path || bound.get().blankSessionPath !== path) return;
-	bound.set({ blankSessionPath: undefined });
+	if (!path) return;
+	const { activePath, blankSessionPath, activeWorkspaceKey, workspaces } = bound.get();
+	if (blankSessionPath === path) return bound.set({ blankSessionPath: undefined });
+	if (path === activePath) return;
+	// A background process can receive its first message or retire while another folder is active.
+	for (const key in workspaces) {
+		const view = workspaces[key];
+		if (key === activeWorkspaceKey || view?.blankSessionPath !== path) continue;
+		bound.set({ workspaces: { ...workspaces, [key]: { ...view, blankSessionPath: undefined } } });
+		break;
+	}
 }
 
 /**
@@ -461,11 +456,18 @@ export function markSessionUsed(path: string | undefined): void {
  * `needsLoad` is false when the restored snapshot view already holds the
  * conversation.
  */
-export function applyStoredTranscript(transcript: TranscriptMessage[] | undefined, needsLoad: boolean): void {
+export function applyStoredTranscript(
+	transcript: TranscriptMessage[] | undefined,
+	needsLoad: boolean,
+	meta?: { offset?: number; total?: number },
+): void {
 	if (!needsLoad || !transcript) return;
 	bound.set({
 		items: itemsFromMessages(transcript, useUiStore.getState().locale),
 		tools: toolsFromMessages(transcript),
+		transcriptOffset: meta?.offset ?? 0,
+		transcriptTotal: meta?.total ?? transcript.length,
+		loadingEarlier: false,
 	});
 }
 
