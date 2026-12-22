@@ -31,7 +31,7 @@
 <p align="center">
   <img src="docs/images/split-dark.png" alt="PiDesk 暗色四分屏：同时查看代码修改、接口测试、键盘操作和接口文档" width="100%" />
   <br />
-  <sub>三个项目，四个并排会话 · <a href="docs/images/split-light.png">查看浅色英文界面</a></sub>
+  <sub>三个项目，四个并排会话（Pi / Codex CLI / OpenCode） · <a href="docs/images/split-light.png">查看浅色英文界面</a></sub>
 </p>
 
 ## 为什么选择 PiDesk？

@@ -31,7 +31,7 @@
 <p align="center">
   <img src="docs/images/split-light.png" alt="PiDesk in light mode with four sessions showing a code diff, API tests, keyboard navigation and documentation" width="100%" />
   <br />
-  <sub>Four sessions across three projects · <a href="docs/images/split-dark.png">View in dark mode (简体中文)</a></sub>
+  <sub>Four parallel sessions across Pi, Codex CLI, and OpenCode · <a href="docs/images/split-dark.png">View in dark mode (简体中文)</a></sub>
 </p>
 
 ## Why PiDesk?
