@@ -11,11 +11,6 @@ pub(super) fn spawn(bridge_rx: mpsc::Receiver<BridgeItem>, out_tx: mpsc::SyncSen
                         return;
                     }
                 }
-                BridgeItem::Stderr(line) => {
-                    if out_tx.send(Incoming::Stderr(line)).is_err() {
-                        return;
-                    }
-                }
                 BridgeItem::Closed => {
                     let _ = out_tx.send(Incoming::Closed);
                     return;
@@ -58,11 +53,6 @@ pub(super) fn spawn(bridge_rx: mpsc::Receiver<BridgeItem>, out_tx: mpsc::SyncSen
                         match item {
                             BridgeItem::Dialog(req) => {
                                 if out_tx.send(Incoming::Dialog(req)).is_err() {
-                                    return;
-                                }
-                            }
-                            BridgeItem::Stderr(line) => {
-                                if out_tx.send(Incoming::Stderr(line)).is_err() {
                                     return;
                                 }
                             }

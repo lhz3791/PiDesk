@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { sameDefaultModel } from "@shared/domain/agent-settings";
-import { errorMessage } from "@shared/domain/errors";
+import { presentErrorText } from "../../../shared/lib/error-display";
 import { needsScopeEntry } from "@shared/domain/model-scope";
 import type { BuiltinProviderSummary, DefaultModel, ModelProviderConfig } from "@shared/protocol/types";
 
@@ -59,7 +59,7 @@ export function ProviderDefaultCard({
 		try {
 			await onApply(target);
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		} finally {
 			setApplying(false);
 		}

@@ -15,6 +15,7 @@ import type { StoreApi } from "./store-api";
 import type { PiStore } from "./store-types";
 import { emptyWorkspaceView, keyForCwd } from "../features/workspace/model";
 import { captureView, fieldsOf, viewsOf } from "../features/workspace/lib/views";
+import { presentError } from "../shared/lib/error-display";
 import { lastPathSegment } from "../shared/lib/path";
 import { runningSessionsFrom, withoutFinished } from "../features/sessions/state";
 import { splitOrderAfterOpen } from "../features/split/model";
@@ -105,20 +106,25 @@ export async function openWorkspaceSession({ get }: StoreApi, key: string, path:
 
 /** Handles a rejected `pi:start` call, routing missing-CLI errors to onboarding instead of raw toasts. */
 export function handleStartFailure(api: StoreApi, error: unknown): void {
-	const message = errorMessage(error);
-	if (isPiMissingError(message)) {
+	const raw = errorMessage(error);
+	if (isPiMissingError(raw)) {
 		api.set(missingRuntimePatch(api.get().checkingRuntime));
 		return;
 	}
+	const presented = presentError(raw);
+	if (!presented) {
+		api.set({ opening: null, openingPreview: null });
+		return;
+	}
 	api.set({
-		...statusFields({ status: "error", message }),
+		...statusFields({ status: "error", message: presented.message, stderr: presented.detail }),
 		runtimeMissing: false,
 		checkingRuntime: false,
 		runtimeCheckFailed: false,
 		opening: null,
 		openingPreview: null,
 	});
-	api.get().pushNotice("error", message);
+	api.get().pushNotice("error", presented.message, presented.detail);
 }
 
 /** Boots the pi process behind a dormant resume; a no-op once one is booting. */
@@ -288,15 +294,20 @@ export async function commitOpen(
 			set(missingRuntimePatch(store.checkingRuntime));
 			return;
 		}
+		const presented = presentError(answer.message, answer.stderr);
+		if (!presented) {
+			set({ opening: null, openingPreview: null });
+			return;
+		}
 		set({
-			...statusFields(answer),
+			...statusFields({ ...answer, message: presented.message, stderr: presented.detail }),
 			runtimeMissing: false,
 			checkingRuntime: false,
 			runtimeCheckFailed: false,
 			opening: null,
 			openingPreview: null,
 		});
-		if (answer.message) store.pushNotice("error", answer.message, answer.stderr);
+		store.pushNotice("error", presented.message, presented.detail);
 		return;
 	}
 	const promoted = store.extraPanes.find((pane) => pane.path === answer.sessionPath)?.view;
@@ -375,7 +386,8 @@ export async function commitOpen(
 
 /** A rejected open: nothing moved, so only the banner presents it. */
 export function reportOpenFailure(api: StoreApi, message: string, detail?: string): void {
-	api.get().pushNotice("error", message, detail);
+	const presented = presentError(message, detail);
+	if (presented) api.get().pushNotice("error", presented.message, presented.detail);
 	api.set({ opening: null, openingPreview: null });
 }
 
@@ -447,8 +459,16 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 		set({ ...missingRuntimePatch(get().checkingRuntime), autoContinue: null });
 		return;
 	}
+	const presentedError = payload.status === "error" ? presentError(payload.message, payload.stderr) : undefined;
+	if (payload.status === "error" && !presentedError) {
+		set({ opening: null, openingPreview: null });
+		return;
+	}
+	const statusPayload = presentedError
+		? { ...payload, message: presentedError.message, stderr: presentedError.detail }
+		: payload;
 	set({
-		...statusFields(payload),
+		...statusFields(statusPayload),
 		...(payload.status === "ready" || payload.status === "error"
 			? { runtimeMissing: false, checkingRuntime: false, runtimeCheckFailed: false }
 			: {}),
@@ -474,8 +494,8 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 	} else if (payload.status === "stopped" && recovering) {
 		get().pushNotice("warning", t("store.recoveryFailed"), payload.message);
 	}
-	if (payload.status === "error" && payload.message) {
-		get().pushNotice("error", payload.message, payload.stderr);
+	if (presentedError) {
+		get().pushNotice("error", presentedError.message, presentedError.detail);
 	}
 	if (startup && payload.sessionKey === startup.key && payload.status === "error") {
 		startupRef.resume = undefined;

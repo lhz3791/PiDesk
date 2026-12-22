@@ -56,6 +56,7 @@ impl AcpRpc {
         let mut cmd = crate::child(program);
         cmd.args(args)
             .current_dir(cwd)
+            .env("NO_COLOR", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -88,10 +89,13 @@ impl AcpRpc {
                 if buf.is_empty() {
                     continue;
                 }
-                let line: String = crate::shell_output::decode(&buf)
-                    .chars()
-                    .take(2000)
-                    .collect();
+                let decoded = crate::shell_output::decode(&buf);
+                let cleaned = crate::shell_output::strip_ansi(&decoded);
+                let trimmed = cleaned.trim_end_matches('\n');
+                if trimmed.trim().is_empty() {
+                    continue;
+                }
+                let line: String = trimmed.chars().take(2000).collect();
                 {
                     let mut tail = tail_sink.lock().unwrap();
                     if !tail.is_empty() {

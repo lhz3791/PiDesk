@@ -3,16 +3,32 @@ import type { CompactOutcome } from "@shared/domain/compaction";
 import type { StoreApi } from "../../app/store-api";
 import type { Notice, NoticeLevel, PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
+import { presentError } from "../../shared/lib/error-display";
 import { nextId } from "../chat/model";
 
 export function createNoticeActions({ set }: StoreApi): Pick<PiStore, "pushNotice" | "dismissNotice"> {
 	return {
 		pushNotice(level, message, detail) {
-			const notice: Notice = { id: nextId("notice"), level, message, detail, timestamp: Date.now() };
+			let nextMessage = message;
+			let nextDetail = detail;
+			if (level === "error") {
+				const presented = presentError(message, detail);
+				if (!presented) return;
+				nextMessage = presented.message;
+				nextDetail = presented.detail;
+			}
+			const notice: Notice = {
+				id: nextId("notice"),
+				level,
+				message: nextMessage,
+				detail: nextDetail,
+				timestamp: Date.now(),
+			};
 			// Collapse identical active notices so repeated clicks against a broken state never stack duplicates.
 			set((state) => {
 				const rest = state.notices.filter(
-					(existing) => !(existing.level === level && existing.message === message && existing.detail === detail),
+					(existing) =>
+						!(existing.level === level && existing.message === nextMessage && existing.detail === nextDetail),
 				);
 				return { notices: [...rest, notice].slice(-6) };
 			});

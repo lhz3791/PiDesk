@@ -106,7 +106,9 @@ pub(super) fn start(
                     let _ = ack.send(());
                 }
                 AcpIncoming::Stderr(line) => {
-                    if tx_reader.send(BridgeItem::Stderr(line)).is_err() {
+                    if !proj_reader.lock().unwrap().replaying
+                        && tx_reader.send(BridgeItem::Stderr(line)).is_err()
+                    {
                         return;
                     }
                 }

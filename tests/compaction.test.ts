@@ -168,7 +168,11 @@ describe("compaction outcomes", () => {
 		await store.getState().compact();
 
 		expect(store.getState().notices).toEqual([
-			expect.objectContaining({ level: "error", message: "Compaction failed", detail: "API error: 401 unauthorized" }),
+			expect.objectContaining({
+				level: "error",
+				message: "Compaction failed",
+				detail: "Authentication failed — Check your API key or sign-in credentials in settings.",
+			}),
 		]);
 	});
 
@@ -190,7 +194,11 @@ describe("compaction outcomes", () => {
 		await store.getState().compact();
 
 		expect(store.getState().notices).toEqual([
-			expect.objectContaining({ level: "error", message: "Compaction failed", detail: "pi is not running" }),
+			expect.objectContaining({
+				level: "error",
+				message: "Compaction failed",
+				detail: "The session process has stopped — Reopen this session or start a new one to continue.",
+			}),
 		]);
 	});
 

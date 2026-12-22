@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import type { HarnessId } from "@shared/domain/harness";
-import { errorMessage } from "@shared/domain/errors";
+import { presentErrorText } from "../../../shared/lib/error-display";
 import type { ModelApi, ModelProviderInput, ModelProviderSummary } from "@shared/protocol/types";
 
 import { usePiStore } from "../../../app/store";
@@ -114,7 +114,7 @@ export function ProviderForm({
 				catalog.skipped ? `${summary} ${t("provider.fetchedSkipped", { count: catalog.skipped })}` : summary,
 			);
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		} finally {
 			setFetching(false);
 		}
@@ -150,7 +150,7 @@ export function ProviderForm({
 		try {
 			onSaved(await window.pi.saveModelProvider(input, harness));
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		} finally {
 			setBusy(false);
 		}

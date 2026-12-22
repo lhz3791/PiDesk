@@ -13,6 +13,7 @@ import { useUiStore } from "../../app/settings-store";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
+import { presentError } from "../../shared/lib/error-display";
 import { keyForCwd } from "../workspace/model";
 import {
 	emptyPaneView,
@@ -100,11 +101,13 @@ export function createSplitActions(
 			);
 			if (!pane) return;
 			const ended = payload.status === "stopped" || payload.status === "error";
+			const paneMessage =
+				payload.status === "error" ? presentError(payload.message, payload.stderr)?.message : payload.message;
 			update(pane.path, (entry) => ({
 				...entry,
 				sessionKey: key ?? entry.sessionKey,
 				status: payload.status,
-				message: payload.message,
+				message: paneMessage,
 				view: {
 					...entry.view,
 					session: payload.state
@@ -188,6 +191,7 @@ export function createSplitActions(
 				const answer = current.view.items.length
 					? await window.pi.openBackground(path, target, true)
 					: await window.pi.openBackground(path, target);
+				const presentedErr = answer.status === "error" ? presentError(answer.message, answer.stderr) : undefined;
 				update(path, (entry) => {
 					// Events can already have folded into the pane while the open was
 					// answering; only an empty pane takes the answer's transcript.
@@ -202,7 +206,7 @@ export function createSplitActions(
 						...entry,
 						sessionKey: answer.sessionKey ?? entry.sessionKey,
 						status,
-						message: status === entry.status ? entry.message : answer.message,
+						message: status === entry.status ? entry.message : presentedErr ? presentedErr.message : answer.message,
 						view: transcript
 							? { ...transcript, streaming: entry.view.streaming }
 							: answer.state
@@ -211,7 +215,7 @@ export function createSplitActions(
 					};
 				});
 				if (answer.status === "error") {
-					if (answer.message) get().pushNotice("error", answer.message, answer.stderr);
+					if (presentedErr) get().pushNotice("error", presentedErr.message, presentedErr.detail);
 					return;
 				}
 				syncRetention(get().extraPanes);
@@ -223,8 +227,9 @@ export function createSplitActions(
 					if (live.some((session) => session.sessionFile === path)) await get().refreshSplitPane(path);
 				}
 			} catch (error) {
-				update(path, (entry) => ({ ...entry, status: "error", message: errorMessage(error) }));
-				get().pushNotice("error", t("split.openFailed"), errorMessage(error));
+				const presented = presentError(t("split.openFailed"), errorMessage(error));
+				update(path, (entry) => ({ ...entry, status: "error", message: presented?.message }));
+				if (presented) get().pushNotice("error", presented.message, presented.detail);
 			}
 		},
 

@@ -837,3 +837,64 @@ describe("superseded start failure", () => {
 		expect(store.getState().notices).toEqual([]);
 	});
 });
+
+describe("friendly status error formatting", () => {
+	it("formats Codex writer-lock and OpenCode missing-session errors without leaking raw internals", async () => {
+		const store = await freshStore();
+		bridge.switchSession.mockResolvedValueOnce({
+			status: "error",
+			message: "thread 01a29dde-9ed3-7150-829b-070b20a7444d already has an active writer",
+		} as PiStatusPayload);
+		await store.getState().switchSession("acp://codex/01a29dde-9ed3-7150-829b-070b20a7444d");
+		expect(store.getState().status).toBe("error");
+		expect(store.getState().statusMessage).toBe("This Codex session is in use by another process");
+		expect(store.getState().statusStderr).not.toContain("already has an active writer");
+		expect(store.getState().statusStderr).not.toContain("01a29dde");
+		expect(store.getState().notices.at(-1)?.message).toBe("This Codex session is in use by another process");
+
+		bridge.switchSession.mockResolvedValueOnce({
+			status: "error",
+			message: "Invalid params: session not found: ses_123",
+		} as PiStatusPayload);
+		await store.getState().switchSession("acp://opencode/ses_123");
+		expect(store.getState().status).toBe("error");
+		expect(store.getState().statusMessage).toBe("This session no longer exists");
+		expect(store.getState().statusStderr).not.toContain("Invalid params");
+		expect(store.getState().statusStderr).not.toContain("ses_123");
+
+		// applyStatusUpdate formats errors too and suppresses benign superseded cancellations.
+		store.getState().handleStatus({
+			status: "error",
+			sessionKey: "k-a",
+			message: "Invalid params: session not found: ses_456",
+		});
+		expect(store.getState().statusMessage).toBe("This session no longer exists");
+		expect(store.getState().statusStderr).not.toContain("ses_456");
+
+		store.getState().handleStatus({
+			status: "ready",
+			sessionKey: "k-a",
+			sessionPath: "/a.jsonl",
+			state: sessionState("/a.jsonl"),
+		});
+		const noticeCountBefore = store.getState().notices.length;
+		store.getState().handleStatus({
+			status: "error",
+			sessionKey: "k-a",
+			message: "Session switch superseded",
+		});
+		expect(store.getState().status).toBe("ready");
+		expect(store.getState().notices).toHaveLength(noticeCountBefore);
+	});
+
+	it("keeps ordinary error messages intact while stripping ANSI codes", async () => {
+		const store = await freshStore();
+		bridge.switchSession.mockResolvedValueOnce({
+			status: "error",
+			message: "\u001b[31mcannot open\u001b[0m",
+		} as PiStatusPayload);
+		await store.getState().switchSession("/b.jsonl");
+		expect(store.getState().status).toBe("error");
+		expect(store.getState().statusMessage).toBe("cannot open");
+	});
+});

@@ -9,7 +9,7 @@ import { create } from "zustand";
 
 import { DEFAULT_PI_CAPABILITIES, harnessOfSession } from "@shared/domain/harness";
 import { THINKING_LEVELS, type PiStatusPayload, type ProjectTrustState } from "@shared/protocol/types";
-import { errorMessage } from "@shared/domain/errors";
+import { errorMessage, stripAnsi } from "@shared/domain/errors";
 
 import { useUiStore } from "./settings-store";
 import { t } from "../i18n";
@@ -478,9 +478,30 @@ export const usePiStore = create<PiStore>((set, get) => {
 		},
 
 		handleStderr(line) {
-			// Raw upstream text as the detail, like errorMessage everywhere else:
-			// pi's own words, not ours to translate.
-			get().pushNotice("error", t("store.upstreamError"), line.line);
+			const clean = stripAnsi(line.line).trim();
+			if (!clean) return;
+			const label = t("store.upstreamError");
+			const now = Date.now();
+			const existing = [...get().notices]
+				.reverse()
+				.find((notice) => notice.level === "error" && notice.message === label && now - notice.timestamp < 5_000);
+			if (!existing) {
+				get().pushNotice("error", label, clean);
+				return;
+			}
+			// Coalesce bursty subprocess stderr lines into one expandable toast instead of stacking cards.
+			const lines = existing.detail ? existing.detail.split("\n") : [];
+			if (!lines.includes(clean)) {
+				lines.push(clean);
+			}
+			const cappedLines = lines.slice(-20);
+			let detail = cappedLines.join("\n");
+			if (detail.length > 2000) detail = detail.slice(-2000);
+			set((state) => ({
+				notices: state.notices.map((notice) =>
+					notice.id === existing.id ? { ...notice, detail, timestamp: now } : notice,
+				),
+			}));
 		},
 	};
 });

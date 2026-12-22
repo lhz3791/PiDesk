@@ -122,4 +122,34 @@ describe("stderr notices", () => {
 		const source = readFileSync("src/renderer/src/app/store-lifecycle.ts", "utf8");
 		expect(source).toContain("bridge.onStderr(");
 	});
+
+	it("strips ANSI codes, ignores blank lines, and coalesces stderr bursts into one notice", () => {
+		usePiStore
+			.getState()
+			.handleStderr({ sessionKey: "k-a", sessionPath: "/a.jsonl", line: "\u001b[2m   \u001b[0m\r\n" });
+		expect(usePiStore.getState().notices).toEqual([]);
+
+		usePiStore.getState().handleStderr({
+			sessionKey: "k-a",
+			sessionPath: "/a.jsonl",
+			line: "\u001b[2m14:41:24\u001b[0m \u001b[31mERROR\u001b[0m first issue",
+		});
+		usePiStore.getState().handleStderr({
+			sessionKey: "k-a",
+			sessionPath: "/a.jsonl",
+			line: "\u001b[2m14:41:24\u001b[0m \u001b[31mERROR\u001b[0m second issue",
+		});
+		// Duplicate line should not be appended twice.
+		usePiStore.getState().handleStderr({
+			sessionKey: "k-a",
+			sessionPath: "/a.jsonl",
+			line: "14:41:24 ERROR second issue",
+		});
+
+		const notices = usePiStore.getState().notices;
+		expect(notices).toHaveLength(1);
+		expect(notices[0]?.level).toBe("error");
+		expect(notices[0]?.message).toBe("上游报错");
+		expect(notices[0]?.detail).toBe("14:41:24 ERROR first issue\n14:41:24 ERROR second issue");
+	});
 });

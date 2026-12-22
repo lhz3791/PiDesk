@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
+import { presentError } from "../../../shared/lib/error-display";
 import type { AppUpdateCheckResult } from "@shared/protocol/types";
 
 import { useT, type MessageKey } from "../../../i18n";
@@ -85,7 +86,7 @@ export function useAppUpdate() {
 			else await check();
 		} catch (cause) {
 			setBusy(null);
-			setFeedback({ message: "update.failed", detail: errorMessage(cause) });
+			setFeedback({ message: "update.failed", detail: presentError(errorMessage(cause))?.message });
 		}
 	};
 

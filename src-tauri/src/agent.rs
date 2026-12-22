@@ -295,7 +295,17 @@ impl Agents {
         *lock.lock().unwrap() = true;
         cond.notify_all();
     }
-    pub(crate) fn wait_for_stopping(&self, target_ref: &str) {
+    pub(crate) fn has_idle_lock_holder(&self, target_ref: &str) -> bool {
+        self.all().iter().any(|a| {
+            a.holds_session_lock(target_ref)
+                && !self.is_active(a)
+                && !self.pinned(a)
+                && !a.busy()
+                && !a.switching.load(SeqCst)
+                && a.confirmed_idle()
+        })
+    }
+    pub(crate) fn wait_for_stopping(&self, target_ref: &str) -> bool {
         let gates: Vec<_> = self
             .stopping
             .lock()
@@ -306,6 +316,9 @@ impl Agents {
             })
             .map(|(_, gate)| gate.clone())
             .collect();
+        if gates.is_empty() {
+            return false;
+        }
         let deadline = Instant::now() + Duration::from_secs(3);
         for gate in gates {
             let (lock, cond) = gate.as_ref();
@@ -313,15 +326,16 @@ impl Agents {
             while !*done {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
-                    return;
+                    return true;
                 }
                 let (next, res) = cond.wait_timeout(done, remaining).unwrap();
                 done = next;
                 if res.timed_out() && !*done {
-                    return;
+                    return true;
                 }
             }
         }
+        true
     }
     pub fn remove(&self, a: &Agent) {
         let key = a.key();

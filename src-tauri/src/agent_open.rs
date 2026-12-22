@@ -141,6 +141,7 @@ impl Agents {
             Existing(Arc<Agent>, Option<Arc<Agent>>),
             Reuse(Arc<Agent>),
             StopThenSpawn(Arc<Agent>, Arc<(Mutex<bool>, Condvar)>, Option<Value>),
+            Blocked(String),
             Spawn(Option<Value>),
         }
         let plan = {
@@ -190,20 +191,41 @@ impl Agents {
                         && !holder.switching.load(SeqCst)
                         && holder.confirmed_idle()
                 };
-                if !background && options["restart"] != true && options["defer"] != true {
-                    let is_reusable = |a: &Arc<Agent>| {
-                        a.cwd == cwd
-                            && a.harness == requested_harness
-                            && a.ready.load(SeqCst)
-                            && !a.busy()
-                            && !a.switching.load(SeqCst)
-                            && !self.pinned(a)
-                    };
-                    let candidate = lock_holder
+                let is_reusable = |a: &Arc<Agent>| {
+                    a.cwd == cwd
+                        && a.harness == requested_harness
+                        && a.ready.load(SeqCst)
+                        && !a.busy()
+                        && !a.switching.load(SeqCst)
+                        && !self.pinned(a)
+                };
+                if let Some(holder) = lock_holder {
+                    if !background
+                        && options["restart"] != true
+                        && options["defer"] != true
+                        && is_reusable(&holder)
+                    {
+                        holder.switching.store(true, SeqCst);
+                        Plan::Reuse(holder)
+                    } else if can_stop_holder(&holder) {
+                        let gate = self.detach_for_stop_locked(&holder);
+                        Plan::StopThenSpawn(
+                            holder,
+                            gate,
+                            self.runtimes.lock().unwrap().get(cwd).cloned(),
+                        )
+                    } else {
+                        let native_id = file
+                            .and_then(|f| SessionRef::parse(f).ok())
+                            .map(|r| r.native_id)
+                            .unwrap_or_default();
+                        Plan::Blocked(format!("thread {native_id} already has an active writer"))
+                    }
+                } else if !background && options["restart"] != true && options["defer"] != true {
+                    let candidate = previous
                         .as_ref()
-                        .filter(|h| is_reusable(h))
+                        .filter(|p| is_reusable(p))
                         .cloned()
-                        .or_else(|| previous.as_ref().filter(|p| is_reusable(p)).cloned())
                         .or_else(|| {
                             let mut idle_matches: Vec<_> =
                                 self.all().into_iter().filter(|a| is_reusable(a)).collect();
@@ -213,29 +235,16 @@ impl Agents {
                     if let Some(cand) = candidate {
                         cand.switching.store(true, SeqCst);
                         Plan::Reuse(cand)
-                    } else if let Some(holder) = lock_holder.filter(can_stop_holder) {
-                        let gate = self.detach_for_stop_locked(&holder);
-                        Plan::StopThenSpawn(
-                            holder,
-                            gate,
-                            self.runtimes.lock().unwrap().get(cwd).cloned(),
-                        )
                     } else {
                         Plan::Spawn(self.runtimes.lock().unwrap().get(cwd).cloned())
                     }
-                } else if let Some(holder) = lock_holder.filter(can_stop_holder) {
-                    let gate = self.detach_for_stop_locked(&holder);
-                    Plan::StopThenSpawn(
-                        holder,
-                        gate,
-                        self.runtimes.lock().unwrap().get(cwd).cloned(),
-                    )
                 } else {
                     Plan::Spawn(self.runtimes.lock().unwrap().get(cwd).cloned())
                 }
             }
         };
 
+        let mut released_internal_lock = false;
         let cached_runtime = match plan {
             Plan::Existing(a, previous) => {
                 return self.open_existing(
@@ -250,6 +259,14 @@ impl Agents {
                     },
                 );
             }
+            Plan::Blocked(message) => {
+                return Ok(json!({
+                    "status": "error",
+                    "message": message,
+                    "connection": {"kind": "local"},
+                    "cwd": cwd,
+                }));
+            }
             Plan::Reuse(cand) => {
                 struct SwitchGuard<'a>(&'a AtomicBool);
                 impl Drop for SwitchGuard<'_> {
@@ -260,7 +277,7 @@ impl Agents {
                 let guard = SwitchGuard(&cand.switching);
                 if requested_harness == HarnessId::Codex {
                     if let Some(path) = file {
-                        self.wait_for_stopping(path);
+                        released_internal_lock |= self.wait_for_stopping(path);
                         ensure!(!is_stale(seq), "Session switch superseded");
                     }
                 }
@@ -291,6 +308,7 @@ impl Agents {
                     };
                     if let Some(gate) = detached {
                         self.finish_detached_stop(&cand, &gate);
+                        released_internal_lock = true;
                     }
                 }
                 ensure!(!is_stale(seq), "Session switch superseded");
@@ -298,6 +316,7 @@ impl Agents {
             }
             Plan::StopThenSpawn(holder, gate, rt) => {
                 self.finish_detached_stop(&holder, &gate);
+                released_internal_lock = true;
                 ensure!(!is_stale(seq), "Session switch superseded");
                 rt
             }
@@ -309,9 +328,17 @@ impl Agents {
         ensure!(!is_stale(seq), "Session switch superseded");
         if requested_harness == HarnessId::Codex {
             if let Some(path) = file {
-                self.wait_for_stopping(path);
+                released_internal_lock |= self.wait_for_stopping(path);
                 ensure!(!is_stale(seq), "Session switch superseded");
             }
+            #[cfg(windows)]
+            if released_internal_lock {
+                // Give Windows a brief moment to release the exited child's lock handle.
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                ensure!(!is_stale(seq), "Session switch superseded");
+            }
+            #[cfg(not(windows))]
+            let _ = released_internal_lock;
         }
         let key = next_key();
         let a = if requested_harness == HarnessId::Pi {

@@ -47,6 +47,45 @@ pub fn decode(bytes: &[u8]) -> Cow<'_, str> {
     String::from_utf8_lossy(bytes)
 }
 
+/// Strips ANSI CSI/OSC/escape sequences and carriage returns from diagnostic text.
+pub fn strip_ansi(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' {
+            continue;
+        }
+        if ch != '\x1b' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next() {
+            Some('[') => {
+                // CSI sequence: terminate at final byte in 0x40..=0x7e.
+                while let Some(c) = chars.next() {
+                    if matches!(c, '@'..'~' | '~') {
+                        break;
+                    }
+                }
+            }
+            Some(']') => {
+                // OSC sequence: terminate at BEL or ST (ESC \).
+                while let Some(c) = chars.next() {
+                    if c == '\x07' {
+                        break;
+                    }
+                    if c == '\x1b' && chars.peek() == Some(&'\\') {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            Some(_) | None => {}
+        }
+    }
+    out
+}
+
 #[cfg(windows)]
 fn decode_page(bytes: &[u8], page: u32) -> Option<String> {
     use windows_sys::Win32::Globalization::{MultiByteToWideChar, MB_ERR_INVALID_CHARS};
@@ -99,6 +138,18 @@ mod tests {
     fn unicode_output_is_unchanged() {
         let output = "中文 + café 🎉\r\n";
         assert_eq!(super::decode(output.as_bytes()), output);
+    }
+
+    #[test]
+    fn strips_ansi_escape_sequences_from_diagnostics() {
+        let colored = "\x1b[2m2026-12-22T14:42:59.875Z\x1b[0m \x1b[31mERROR\x1b[0m \x1b[2mcodex_core:\x1b[0m boom\r\n";
+        assert_eq!(
+            super::strip_ansi(colored),
+            "2026-12-22T14:42:59.875Z ERROR codex_core: boom\n"
+        );
+        let osc = "\x1b]0;title\x07中文 \x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\";
+        assert_eq!(super::strip_ansi(osc), "中文 link");
+        assert_eq!(super::strip_ansi("plain text 中文"), "plain text 中文");
     }
 
     #[test]

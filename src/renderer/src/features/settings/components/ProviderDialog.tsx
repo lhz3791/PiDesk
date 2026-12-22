@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { HarnessId } from "@shared/domain/harness";
-import { errorMessage } from "@shared/domain/errors";
+import { presentErrorText } from "../../../shared/lib/error-display";
 import type {
 	BuiltinProviderSummary,
 	DefaultModel,
@@ -113,7 +113,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 				setExpanded(ownerBuiltin?.id ?? ownerCustom?.id ?? next.providers[0]?.id ?? resolvedBuiltins[0]?.id ?? null);
 			},
 			(cause: unknown) => {
-				if (!cancelled) setError(errorMessage(cause));
+				if (!cancelled) setError(presentErrorText(cause));
 			},
 		);
 		return () => {
@@ -132,7 +132,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 		try {
 			await applyModelProviders();
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		}
 	};
 
@@ -154,7 +154,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 			setPendingDelete(null);
 			await apply();
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		} finally {
 			setBusy(false);
 		}
@@ -170,7 +170,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 			setConfig(await window.pi.setDefaultModel(model, activeHarness));
 			if (model) setExpanded(model.provider);
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		} finally {
 			setBusy(false);
 		}

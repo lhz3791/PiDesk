@@ -11,6 +11,12 @@ fn format_timestamp(raw: &Value) -> Option<String> {
     raw.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
+pub(crate) fn is_writer_lock_error(err: &anyhow::Error) -> bool {
+    err.to_string()
+        .to_ascii_lowercase()
+        .contains("already has an active writer")
+}
+
 pub(super) fn open(
     rpc: &AcpRpc,
     projector: &Mutex<CodexProjector>,
@@ -33,30 +39,11 @@ pub(super) fn open(
                 rpc.request("thread/start", json!({"cwd": cwd}), Some(SESSION_TIMEOUT))?;
             return Ok((started, None));
         };
-        let mut resumed = rpc.request(
+        let resumed = rpc.request(
             "thread/resume",
             json!({"threadId": tid, "cwd": cwd}),
             Some(SESSION_TIMEOUT),
-        );
-        for delay_ms in [150_u64, 300] {
-            let Err(err) = &resumed else {
-                break;
-            };
-            if !err
-                .to_string()
-                .to_ascii_lowercase()
-                .contains("already has an active writer")
-            {
-                break;
-            }
-            thread::sleep(Duration::from_millis(delay_ms));
-            resumed = rpc.request(
-                "thread/resume",
-                json!({"threadId": tid, "cwd": cwd}),
-                Some(SESSION_TIMEOUT),
-            );
-        }
-        let resumed = resumed?;
+        )?;
         let read = if turns(&resumed).is_empty() {
             rpc.request(
                 "thread/read",

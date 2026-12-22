@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { errorMessage } from "@shared/domain/errors";
+import { presentErrorText } from "../../../shared/lib/error-display";
 import type { HarnessId } from "@shared/domain/harness";
 import type { McpConfig, McpExposure, McpServerInput, McpServerSummary, McpTransport } from "@shared/protocol/types";
 
@@ -104,7 +104,7 @@ export function McpServerForm({
 		try {
 			onSaved(await window.pi.saveMcpServer(input, harness));
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		} finally {
 			setBusy(false);
 		}

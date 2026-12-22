@@ -445,3 +445,158 @@ require("node:readline").createInterface({{input: process.stdin}}).on("line", li
     agents.shutdown();
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn codex_external_and_pinned_writer_locks_fail_fast_without_retry_or_fallback_spawn() -> Result<()> {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let (dir, agents) = registry()?;
+    let cwd = dir.path().to_str().unwrap();
+    let lock_dir = dir.path().join("locks");
+    fs::create_dir_all(&lock_dir)?;
+    // Hold t_ext with our own live PID to simulate an external Codex CLI / Desktop process.
+    fs::write(lock_dir.join("t_ext.pid"), format!("{}", std::process::id()))?;
+    let resume_log = dir.path().join("resumes");
+    let spawn_log = dir.path().join("spawns");
+    let cli = dir.path().join("mock-codex-ext-lock");
+    fs::write(
+        &cli,
+        format!(
+            r#"#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const lockDir = {lock_dir};
+const resumeLog = {resume_log};
+const spawnLog = {spawn_log};
+fs.appendFileSync(spawnLog, String(process.pid) + "\n");
+function isAlive(pid) {{
+  try {{ process.kill(pid, 0); return true; }} catch (e) {{ return e && e.code !== "ESRCH"; }}
+}}
+function acquire(tid) {{
+  const file = path.join(lockDir, tid + ".pid");
+  if (fs.existsSync(file)) {{
+    const owner = Number(fs.readFileSync(file, "utf8").trim());
+    if (owner && owner !== process.pid && isAlive(owner)) return false;
+  }}
+  fs.writeFileSync(file, String(process.pid));
+  return true;
+}}
+require("node:readline").createInterface({{input: process.stdin}}).on("line", line => {{
+  const {{id, method, params}} = JSON.parse(line);
+  if (!id) return;
+  if (method === "initialize") {{
+    console.log(JSON.stringify({{jsonrpc: "2.0", id, result: {{agentCapabilities: {{}}}}}}));
+    return;
+  }}
+  if (method === "model/list") {{
+    console.log(JSON.stringify({{jsonrpc: "2.0", id, result: {{data: []}}}}));
+    return;
+  }}
+  if (method === "thread/resume") {{
+    const tid = params.threadId;
+    fs.appendFileSync(resumeLog, tid + "\n");
+    if (!acquire(tid)) {{
+      process.stderr.write("\x1b[2m2026-12-22T14:42:59.875Z\x1b[0m \x1b[31mERROR\x1b[0m codex_core: thread " + tid + " already has an active writer\n");
+      console.log(JSON.stringify({{jsonrpc: "2.0", id, error: {{code: -32600, message: "thread " + tid + " already has an active writer"}}}}));
+      return;
+    }}
+    console.log(JSON.stringify({{jsonrpc: "2.0", id, result: {{thread: {{id: tid, turns: []}}}}}}));
+    return;
+  }}
+  console.log(JSON.stringify({{jsonrpc: "2.0", id, result: {{}}}}));
+}});
+"#,
+            lock_dir = serde_json::to_string(lock_dir.to_str().unwrap())?,
+            resume_log = serde_json::to_string(resume_log.to_str().unwrap())?,
+            spawn_log = serde_json::to_string(spawn_log.to_str().unwrap())?,
+        ),
+    )?;
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
+    let count_lines = |p: &std::path::Path| -> usize {
+        fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let count_for = |p: &std::path::Path, target: &str| -> usize {
+        fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| *l == target)
+            .count()
+    };
+    let prepare_mock = |key: String, harness: HarnessId, cwd: &str, file: Option<&str>| -> Result<Arc<Agent>> {
+        Ok(Agent::for_test(
+            key,
+            harness,
+            cwd.into(),
+            json!({"executable": cli, "protocol": "codex-app-server"}),
+            file.map(str::to_owned),
+        ))
+    };
+    let boot = |key: &str, tid: &str| -> Result<Arc<Agent>> {
+        let agent = prepare_mock(key.into(), HarnessId::Codex, cwd, Some(&format!("acp://codex/{tid}")))?;
+        agents.book.lock().unwrap().list.insert(agent.key(), agent.clone());
+        agents.boot(&agent)?;
+        Ok(agent)
+    };
+
+    // 1. External lock conflict while reusing an active idle Codex child:
+    //    exactly 1 resume attempt, no fallback spawn, dirtied child retired cleanly.
+    let c_ext = boot("codex-ext", "t_ok")?;
+    agents.book.lock().unwrap().active = c_ext.key();
+    let spawns_before = count_lines(&spawn_log);
+    let err_res = agents.open_with(
+        cwd,
+        &json!({"sessionPath": "acp://codex/t_ext"}),
+        false,
+        prepare_mock,
+    )?;
+    assert_eq!(err_res["status"], "error");
+    assert!(err_res["message"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("already has an active writer"));
+    assert_eq!(count_for(&resume_log, "t_ext"), 1);
+    assert_eq!(count_lines(&spawn_log), spawns_before);
+    assert!(c_ext.closed.load(SeqCst));
+    assert!(agents.find(Some("acp://codex/t_ok")).is_none());
+
+    // 2. Pinned live Codex child holds t_pinned_old (while currently on t_pinned_cur):
+    //    fail immediately without disturbing an idle sibling or spawning a new process.
+    let pinned = boot("codex-pinned", "t_pinned_old")?;
+    agents.book.lock().unwrap().active = pinned.key();
+    let moved = agents.open_with(
+        cwd,
+        &json!({"sessionPath": "acp://codex/t_pinned_cur"}),
+        false,
+        prepare_mock,
+    )?;
+    assert_eq!(moved["status"], "ready");
+    assert!(pinned.holds_session_lock("acp://codex/t_pinned_old"));
+    let idle = boot("codex-idle", "t_idle")?;
+    {
+        let mut book = agents.book.lock().unwrap();
+        book.pinned.insert(pinned.key());
+        book.active = idle.key();
+    }
+    let spawns_before_pinned = count_lines(&spawn_log);
+    let blocked = agents.open_with(
+        cwd,
+        &json!({"sessionPath": "acp://codex/t_pinned_old"}),
+        false,
+        prepare_mock,
+    )?;
+    assert_eq!(blocked["status"], "error");
+    assert!(blocked["message"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("already has an active writer"));
+    assert_eq!(count_lines(&spawn_log), spawns_before_pinned);
+    assert!(!idle.closed.load(SeqCst));
+    assert!(!pinned.closed.load(SeqCst));
+
+    agents.shutdown();
+    Ok(())
+}

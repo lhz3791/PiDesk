@@ -28,6 +28,7 @@ mod branches;
 mod tests;
 mod threads;
 mod turn;
+pub(crate) use threads::is_writer_lock_error;
 pub use threads::{delete_remote_session, rename_remote_session, sync_remote_sessions};
 use turn::ActiveTurn;
 
@@ -39,7 +40,6 @@ const SYNC_TIMEOUT: Duration = Duration::from_secs(5);
 enum BridgeItem {
     Event(Value),
     Dialog(Value),
-    Stderr(String),
     Closed,
 }
 
@@ -216,10 +216,9 @@ impl CodexBackend {
                     AcpIncoming::Barrier(ack) => {
                         let _ = ack.send(());
                     }
-                    AcpIncoming::Stderr(line) => {
-                        if tx_reader.send(BridgeItem::Stderr(line)).is_err() {
-                            return;
-                        }
+                    AcpIncoming::Stderr(_) => {
+                        // `codex app-server` writes Rust tracing logs to stderr; keep them in
+                        // `stderr_tail()` for crash/error context instead of spamming live toasts.
                     }
                     AcpIncoming::Closed => {
                         approvals_reader.lock().unwrap().clear();

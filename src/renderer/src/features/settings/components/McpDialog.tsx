@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { errorMessage } from "@shared/domain/errors";
+import { presentErrorText } from "../../../shared/lib/error-display";
 import type { McpConfig, McpServerSummary } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
@@ -46,7 +46,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 				}
 			},
 			(cause: unknown) => {
-				if (!cancelled) setError(errorMessage(cause));
+				if (!cancelled) setError(presentErrorText(cause));
 			},
 		);
 		return () => {
@@ -65,7 +65,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 		try {
 			setConfig(await window.pi.setMcpServerEnabled(server.name, !server.enabled, activeHarness));
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		} finally {
 			setBusy(false);
 		}
@@ -79,7 +79,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 			setConfig(await window.pi.deleteMcpServer(name, activeHarness));
 			setPendingDelete(null);
 		} catch (cause) {
-			setError(errorMessage(cause));
+			setError(presentErrorText(cause));
 		} finally {
 			setBusy(false);
 		}
