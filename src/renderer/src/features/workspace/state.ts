@@ -370,24 +370,26 @@ export function createWorkspaceActions({
 		async rememberProjectTrust(trusted) {
 			const notice = get().trustNotice;
 			if (!notice) return;
-			// Applying the decision restarts the project's processes, which would cut
-			// off a reply and discard its queue. Keep the notice so the user can answer
-			// once the run is over.
-			if (get().session?.isStreaming || Object.values(get().runningSessions).some(Boolean)) {
+			// Denying reverses the running process's `--approve` flag, which restarts the
+			// project's processes and would cut off a reply and discard its queue.
+			if (!trusted && (get().session?.isStreaming || Object.values(get().runningSessions).some(Boolean))) {
 				get().pushNotice("warning", t("store.trustBusy"));
 				return;
 			}
 			set({ trustNotice: null });
 			await window.pi.setProjectTrust(notice.cwd, trusted);
-			// pi already started with the opposite decision, so restart to apply it.
+			if (trusted) {
+				get().pushNotice("info", t("store.trustAllowed"));
+				return;
+			}
+			// pi already started with project resources approved, so restart to drop them.
 			const sameWorkspace = notice.cwd === get().cwd;
 			await get().start({
 				cwd: notice.cwd,
 				sessionPath: sameWorkspace ? get().activePath : undefined,
 				restart: true,
 			});
-			if (trusted) get().pushNotice("info", t("store.trustAllowed"));
-			else get().pushNotice("info", t("store.trustDenied"));
+			get().pushNotice("info", t("store.trustDenied"));
 		},
 
 		dismissTrustNotice() {

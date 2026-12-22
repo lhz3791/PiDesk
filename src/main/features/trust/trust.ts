@@ -14,6 +14,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFil
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
+import type { ProjectTrustState } from "@shared/protocol/types";
+
 import { piAgentDir } from "../../platform/pi-dir";
 
 /** Same list pi gates on; a bare `.pi` directory does not require a decision. */
@@ -86,6 +88,14 @@ export function getProjectTrust(cwd: string): boolean | null {
 		if (parent === current) return null;
 		current = parent;
 	}
+}
+
+/** Combined trust status for `cwd`, including whether approval is session-only. */
+export function getProjectTrustState(cwd: string): ProjectTrustState {
+	const saved = getProjectTrust(cwd);
+	const needsDecision = hasTrustRequiringResources(cwd);
+	// Only an undecided project is trusted for this run alone; saved true/false must not re-prompt.
+	return { cwd, saved, needsDecision, sessionOnly: needsDecision && saved === null };
 }
 
 /** Records a decision in pi's trust store. `null` forgets it. */

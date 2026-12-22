@@ -114,4 +114,46 @@ describe("trust granted by opening a workspace", () => {
 		// This is what the main process consults to decide `--approve`.
 		expect(trust.getProjectTrust(project) === false).toBe(true);
 	});
+
+	it("marks only undecided projects with gated resources as session-only", () => {
+		const bare = makeProject();
+		expect(trust.getProjectTrustState(bare)).toEqual({
+			cwd: bare,
+			saved: null,
+			needsDecision: false,
+			sessionOnly: false,
+		});
+
+		const project = makeProject("settings.json");
+		expect(trust.getProjectTrustState(project)).toEqual({
+			cwd: project,
+			saved: null,
+			needsDecision: true,
+			sessionOnly: true,
+		});
+
+		trust.setProjectTrust(project, true);
+		expect(trust.getProjectTrustState(project)).toEqual({
+			cwd: project,
+			saved: true,
+			needsDecision: true,
+			sessionOnly: false,
+		});
+
+		trust.setProjectTrust(project, false);
+		expect(trust.getProjectTrustState(project)).toEqual({
+			cwd: project,
+			saved: false,
+			needsDecision: true,
+			sessionOnly: false,
+		});
+
+		trust.setProjectTrust(project, null);
+		expect(trust.getProjectTrustState(project)).toEqual({
+			cwd: project,
+			saved: null,
+			needsDecision: true,
+			sessionOnly: true,
+		});
+	});
 });

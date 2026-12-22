@@ -304,8 +304,8 @@ pub fn forget_recent_workspace(profile: &Path, target: &str) -> Value {
     list_recent_workspaces(profile)
 }
 
-fn read_trust_store() -> BTreeMap<String, Value> {
-    let path = pi_agent_dir().join("trust.json");
+fn read_trust_store_in(agent_dir: &Path) -> BTreeMap<String, Value> {
+    let path = agent_dir.join("trust.json");
     let Ok(raw) = fs::read_to_string(&path) else {
         return BTreeMap::new();
     };
@@ -342,8 +342,8 @@ fn has_trust_requiring_resources(cwd: &Path) -> bool {
     }
 }
 
-fn saved_project_trust(cwd: &Path) -> Option<bool> {
-    let store = read_trust_store();
+fn saved_project_trust_in(agent_dir: &Path, cwd: &Path) -> Option<bool> {
+    let store = read_trust_store_in(agent_dir);
     let mut current = canonical(cwd);
     loop {
         if let Some(key) = current.to_str() {
@@ -361,39 +361,42 @@ fn saved_project_trust(cwd: &Path) -> Option<bool> {
     }
 }
 
-pub fn get_project_trust(cwd: &str) -> Value {
+fn get_project_trust_in(agent_dir: &Path, cwd: &str) -> Value {
     let path = Path::new(cwd);
-    let saved = saved_project_trust(path);
+    let saved = saved_project_trust_in(agent_dir, path);
     let needs_decision = has_trust_requiring_resources(path);
+    // Only an undecided project is session-only; saved true/false must not re-prompt.
     json!({
-        "cwd": cwd,
-        "saved": saved,
-        "needsDecision": needs_decision,
-        "sessionOnly": needs_decision && saved != Some(false),
+        "cwd": cwd, "saved": saved, "needsDecision": needs_decision,
+        "sessionOnly": needs_decision && saved.is_none(),
     })
 }
 
-pub fn set_project_trust(cwd: &str, decision: &Value) -> Result<Value> {
+pub fn get_project_trust(cwd: &str) -> Value {
+    get_project_trust_in(&pi_agent_dir(), cwd)
+}
+
+fn set_project_trust_in(agent_dir: &Path, cwd: &str, decision: &Value) -> Result<Value> {
     let decision_opt = match decision {
         Value::Bool(b) => Some(*b),
         Value::Null => None,
         _ => bail!("Expected boolean or null trust decision"),
     };
-    let path = pi_agent_dir().join("trust.json");
-    let mut store = read_trust_store();
+    let path = agent_dir.join("trust.json");
+    let mut store = read_trust_store_in(agent_dir);
     let key = canonical(Path::new(cwd)).to_string_lossy().into_owned();
     match decision_opt {
-        Some(b) => {
-            store.insert(key, Value::Bool(b));
-        }
-        None => {
-            store.remove(&key);
-        }
+        Some(b) => { store.insert(key, Value::Bool(b)); }
+        None => { store.remove(&key); }
     }
     let mut serialized = serde_json::to_string_pretty(&store)?;
     serialized.push('\n');
     write_atomic(&path, serialized.as_bytes(), None)?;
-    Ok(json!(saved_project_trust(Path::new(cwd))))
+    Ok(json!(saved_project_trust_in(agent_dir, Path::new(cwd))))
+}
+
+pub fn set_project_trust(cwd: &str, decision: &Value) -> Result<Value> {
+    set_project_trust_in(&pi_agent_dir(), cwd, decision)
 }
 
 #[cfg(test)]
@@ -471,5 +474,27 @@ mod tests {
             forget_recent_workspace(dir.path(), &existing_str),
             json!([])
         );
+    }
+
+    #[test]
+    fn project_trust_session_only_clears_after_persisted_decision() {
+        let dir = tempdir().unwrap();
+        let (agent, proj, bare) = (dir.path().join("agent"), dir.path().join("proj"), dir.path().join("bare"));
+        fs::create_dir_all(proj.join(".pi")).unwrap();
+        fs::write(proj.join(".pi/settings.json"), "{}").unwrap();
+        fs::create_dir_all(&bare).unwrap();
+        let (p, b) = (proj.to_string_lossy(), bare.to_string_lossy());
+        assert_eq!(get_project_trust_in(&agent, &b)["sessionOnly"], false);
+        assert_eq!(get_project_trust_in(&agent, &b)["needsDecision"], false);
+        let undecided = get_project_trust_in(&agent, &p);
+        assert_eq!((&undecided["saved"], &undecided["needsDecision"], &undecided["sessionOnly"]), (&Value::Null, &json!(true), &json!(true)));
+        assert_eq!(set_project_trust_in(&agent, &p, &json!(true)).unwrap(), json!(true));
+        let allowed = get_project_trust_in(&agent, &p);
+        assert_eq!((&allowed["saved"], &allowed["needsDecision"], &allowed["sessionOnly"]), (&json!(true), &json!(true), &json!(false)));
+        assert_eq!(set_project_trust_in(&agent, &p, &json!(false)).unwrap(), json!(false));
+        let denied = get_project_trust_in(&agent, &p);
+        assert_eq!((&denied["saved"], &denied["needsDecision"], &denied["sessionOnly"]), (&json!(false), &json!(true), &json!(false)));
+        assert_eq!(set_project_trust_in(&agent, &p, &Value::Null).unwrap(), Value::Null);
+        assert_eq!(get_project_trust_in(&agent, &p)["sessionOnly"], true);
     }
 }

@@ -33,7 +33,7 @@ import {
 	restorePiSessions,
 	rewriteSessionAfterRevert,
 } from "./features/sessions";
-import { getProjectTrust, hasTrustRequiringResources, setProjectTrust } from "./features/trust";
+import { getProjectTrust, getProjectTrustState, setProjectTrust } from "./features/trust";
 import { checkAppUpdate, downloadAppUpdate } from "./features/updates";
 import {
 	browseWorkspace,
@@ -101,11 +101,7 @@ const commands: Commands = {
 		writeSettings({ recentCwds: forgetRecentWorkspace(readSettings().recentCwds ?? [], path) });
 		return recentWorkspaces();
 	},
-	"pi:get-project-trust": (cwd) => {
-		const saved = getProjectTrust(checked(cwd));
-		const needsDecision = hasTrustRequiringResources(cwd);
-		return { cwd, saved, needsDecision, sessionOnly: needsDecision && saved !== false };
-	},
+	"pi:get-project-trust": (cwd) => getProjectTrustState(checked(cwd)),
 	"pi:set-project-trust": (cwd, decision) => {
 		setProjectTrust(checked(cwd), decision);
 		return getProjectTrust(cwd);

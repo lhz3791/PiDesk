@@ -203,6 +203,7 @@ const bridge = {
 	getAvailableThinkingLevels: vi.fn(),
 	getSessionStats: vi.fn(),
 	getProjectTrust: vi.fn(),
+	setProjectTrust: vi.fn(),
 	addWorkspace: vi.fn(),
 	closeWorkspace: vi.fn(),
 	reorderWorkspaces: vi.fn(),
@@ -240,6 +241,7 @@ beforeEach(() => {
 	bridge.getSessionStats.mockResolvedValue(null);
 	bridge.getState.mockResolvedValue(sessionState("/w-a.jsonl"));
 	bridge.getProjectTrust.mockResolvedValue(null);
+	bridge.setProjectTrust.mockResolvedValue(true);
 	bridge.start.mockResolvedValue(ready("/w-b", "k-b", "/w-b.jsonl"));
 	bridge.openWorkspaces.mockResolvedValue([open("/w-a")]);
 	bridge.addWorkspace.mockImplementation(async (cwd: string) => [open("/w-a"), open(cwd)]);
@@ -477,5 +479,52 @@ describe("open workspaces", () => {
 
 		expect(store.getState().workspaceOrder).toEqual(["/w-a", "/w-b"]);
 		expect(store.getState().notices.at(-1)?.level).toBe("error");
+	});
+});
+
+describe("rememberProjectTrust", () => {
+	it("persists allow without restarting the active process", async () => {
+		const store = await freshStore();
+		store.setState({
+			trustNotice: { cwd: "/w-a", saved: null, needsDecision: true, sessionOnly: true },
+		});
+		await store.getState().rememberProjectTrust(true);
+		expect(bridge.setProjectTrust).toHaveBeenCalledWith("/w-a", true);
+		expect(bridge.start).not.toHaveBeenCalled();
+		expect(store.getState().trustNotice).toBeNull();
+		expect(store.getState().notices.at(-1)).toMatchObject({
+			level: "info",
+			message: "Project resources will load automatically in this app",
+		});
+	});
+
+	it("persists deny and restarts when idle, leaving trustNotice cleared", async () => {
+		const store = await freshStore();
+		bridge.start.mockResolvedValue(ready("/w-a", "k-a", "/w-a.jsonl"));
+		bridge.getProjectTrust.mockResolvedValue({ cwd: "/w-a", saved: false, needsDecision: true, sessionOnly: false });
+		store.setState({
+			cwd: "/w-a",
+			activePath: "/w-a.jsonl",
+			trustNotice: { cwd: "/w-a", saved: null, needsDecision: true, sessionOnly: true },
+		});
+		await store.getState().rememberProjectTrust(false);
+		expect(bridge.setProjectTrust).toHaveBeenCalledWith("/w-a", false);
+		expect(bridge.start).toHaveBeenCalledWith({ cwd: "/w-a", sessionPath: "/w-a.jsonl", restart: true });
+		expect(store.getState().trustNotice).toBeNull();
+		expect(store.getState().notices.at(-1)).toMatchObject({
+			level: "info",
+			message: "This project's pi resources stay unloaded",
+		});
+	});
+
+	it("keeps the notice when denying while a response is streaming", async () => {
+		const store = await freshStore();
+		const notice = { cwd: "/w-a", saved: null, needsDecision: true, sessionOnly: true };
+		store.setState({ trustNotice: notice, runningSessions: { "k-a": true } });
+		await store.getState().rememberProjectTrust(false);
+		expect(bridge.setProjectTrust).not.toHaveBeenCalled();
+		expect(bridge.start).not.toHaveBeenCalled();
+		expect(store.getState().trustNotice).toEqual(notice);
+		expect(store.getState().notices.at(-1)?.level).toBe("warning");
 	});
 });

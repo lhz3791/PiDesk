@@ -363,7 +363,7 @@ export interface PiStore {
 	refreshWorkspaceSessions(key: string): Promise<void>;
 	/** Re-reads the registry, which another window may have changed. */
 	refreshWorkspaceList(): Promise<void>;
-	/** Persist a decision in pi's trust store and restart so it takes effect. */
+	/** Persist a decision in pi's trust store, restarting when denying so it takes effect. */
 	rememberProjectTrust(trusted: boolean): Promise<void>;
 	dismissTrustNotice(): void;
 	/**
