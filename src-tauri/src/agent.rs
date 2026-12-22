@@ -14,9 +14,9 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub struct Agent {
@@ -168,6 +168,10 @@ impl Agent {
     pub fn touch(&self) {
         *self.touched.lock().unwrap() = Instant::now()
     }
+    pub fn holds_session_lock(&self, session_ref: &str) -> bool {
+        self.backend()
+            .is_ok_and(|b| b.holds_session_lock(session_ref))
+    }
     pub fn stop(&self) {
         self.closed.store(true, SeqCst);
         self.ready.store(false, SeqCst);
@@ -185,6 +189,7 @@ pub(crate) struct Book {
 }
 pub struct Agents {
     pub(crate) book: Mutex<Book>,
+    pub(crate) stopping: Mutex<Vec<(Arc<Agent>, Arc<(Mutex<bool>, Condvar)>)>>,
     pub switch: Mutex<()>,
     pub events: Events,
     pub tools: Arc<Tools>,
@@ -205,6 +210,7 @@ impl Agents {
         ));
         Arc::new(Self {
             book: Mutex::default(),
+            stopping: Mutex::default(),
             switch: Mutex::new(()),
             events,
             tools,
@@ -257,6 +263,65 @@ impl Agents {
             }
         }
         book.pinned = next;
+    }
+    pub(crate) fn detach_for_stop_locked(&self, a: &Arc<Agent>) -> Arc<(Mutex<bool>, Condvar)> {
+        let key = a.key();
+        {
+            let mut book = self.book.lock().unwrap();
+            book.list.remove(&key);
+            book.pinned.remove(&key);
+            if book.active == key {
+                book.active.clear();
+            }
+        }
+        a.closed.store(true, SeqCst);
+        a.ready.store(false, SeqCst);
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        self.stopping
+            .lock()
+            .unwrap()
+            .push((a.clone(), gate.clone()));
+        gate
+    }
+    pub(crate) fn finish_detached_stop(&self, a: &Arc<Agent>, gate: &Arc<(Mutex<bool>, Condvar)>) {
+        a.stop();
+        self.journal.forget(a);
+        self.events.emit("pi:status", a.status("stopped"));
+        self.stopping
+            .lock()
+            .unwrap()
+            .retain(|(entry, _)| !Arc::ptr_eq(entry, a));
+        let (lock, cond) = gate.as_ref();
+        *lock.lock().unwrap() = true;
+        cond.notify_all();
+    }
+    pub(crate) fn wait_for_stopping(&self, target_ref: &str) {
+        let gates: Vec<_> = self
+            .stopping
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(a, _)| {
+                a.file().as_deref() == Some(target_ref) || a.holds_session_lock(target_ref)
+            })
+            .map(|(_, gate)| gate.clone())
+            .collect();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        for gate in gates {
+            let (lock, cond) = gate.as_ref();
+            let mut done = lock.lock().unwrap();
+            while !*done {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return;
+                }
+                let (next, res) = cond.wait_timeout(done, remaining).unwrap();
+                done = next;
+                if res.timed_out() && !*done {
+                    return;
+                }
+            }
+        }
     }
     pub fn remove(&self, a: &Agent) {
         let key = a.key();

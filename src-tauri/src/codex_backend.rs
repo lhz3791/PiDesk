@@ -11,7 +11,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
@@ -67,6 +67,7 @@ pub struct CodexBackend {
     cwd: String,
     rpc: Arc<AcpRpc>,
     thread_slot: Arc<Mutex<String>>,
+    loaded_threads: Mutex<HashSet<String>>,
     session_ref: Mutex<String>,
     capabilities: Mutex<Value>,
     created_fresh: AtomicBool,
@@ -258,6 +259,7 @@ impl CodexBackend {
             cwd: cwd.to_owned(),
             rpc,
             thread_slot,
+            loaded_threads: Mutex::new(HashSet::from([session_ref.clone()])),
             session_ref: Mutex::new(session_ref),
             capabilities: Mutex::new(capabilities),
             created_fresh: AtomicBool::new(existing_thread_id.is_none()),
@@ -464,7 +466,12 @@ impl SessionBackend for CodexBackend {
                 json!({"threadId": tid}),
                 Some(SYNC_TIMEOUT),
             );
-            if res.is_err() {
+            if res.is_ok() {
+                self.loaded_threads
+                    .lock()
+                    .unwrap()
+                    .remove(&self.session_ref());
+            } else {
                 let _ = self.rpc.request(
                     "thread/archive",
                     json!({"threadId": tid}),
@@ -488,6 +495,10 @@ impl SessionBackend for CodexBackend {
 
     fn switch_session(&self, existing_id: Option<&str>) -> Result<Option<SwitchedSession>> {
         threads::switch_thread(self, existing_id).map(Some)
+    }
+
+    fn holds_session_lock(&self, session_ref: &str) -> bool {
+        self.loaded_threads.lock().unwrap().contains(session_ref)
     }
 
     fn stderr_tail(&self) -> String {

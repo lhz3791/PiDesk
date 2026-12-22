@@ -312,8 +312,10 @@ impl Agents {
                 if a.file()
                     .is_some_and(|p| files.iter().any(|v| v == &p))
                 {
+                    let dead = a.closed.load(SeqCst)
+                        || a.backend().is_ok_and(|b| b.ended());
                     ensure!(
-                        a.confirmed_idle() && !self.pinned(&a),
+                        dead || (a.confirmed_idle() && !self.pinned(&a)),
                         "Wait for the current response to finish"
                     );
                     targets.push(a);

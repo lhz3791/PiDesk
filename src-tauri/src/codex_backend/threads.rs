@@ -33,11 +33,30 @@ pub(super) fn open(
                 rpc.request("thread/start", json!({"cwd": cwd}), Some(SESSION_TIMEOUT))?;
             return Ok((started, None));
         };
-        let resumed = rpc.request(
+        let mut resumed = rpc.request(
             "thread/resume",
             json!({"threadId": tid, "cwd": cwd}),
             Some(SESSION_TIMEOUT),
-        )?;
+        );
+        for delay_ms in [150_u64, 300] {
+            let Err(err) = &resumed else {
+                break;
+            };
+            if !err
+                .to_string()
+                .to_ascii_lowercase()
+                .contains("already has an active writer")
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(delay_ms));
+            resumed = rpc.request(
+                "thread/resume",
+                json!({"threadId": tid, "cwd": cwd}),
+                Some(SESSION_TIMEOUT),
+            );
+        }
+        let resumed = resumed?;
         let read = if turns(&resumed).is_empty() {
             rpc.request(
                 "thread/read",
@@ -95,6 +114,7 @@ pub(super) fn switch_thread(
                 json!({"threadId": old_tid}),
                 Some(Duration::from_secs(2)),
             );
+            backend.loaded_threads.lock().unwrap().remove(&old_ref);
             backend.index.remove(&old_ref);
         } else {
             let _ = backend.rpc.request(
@@ -132,6 +152,11 @@ pub(super) fn switch_thread(
     let caps = branches::capabilities(&backend.executable, mode.as_deref());
     *backend.thread_slot.lock().unwrap() = next_tid;
     *backend.session_ref.lock().unwrap() = next_ref.clone();
+    backend
+        .loaded_threads
+        .lock()
+        .unwrap()
+        .insert(next_ref.clone());
     backend
         .created_fresh
         .store(existing_thread_id.is_none(), SeqCst);

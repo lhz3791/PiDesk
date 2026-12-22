@@ -257,6 +257,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 					...(options?.harnessId ? { harnessId: options.harnessId } : {}),
 				});
 			} catch (error) {
+				if (request !== activationSequence) return;
 				handleStartFailure(api, error);
 				return;
 			}

@@ -61,6 +61,8 @@ function assistantEnd(key: string, file: string, text: string): Extract<AgentEve
 }
 
 const bridge = {
+	start: vi.fn(),
+	getProjectTrust: vi.fn(),
 	switchSession: vi.fn(),
 	newSession: vi.fn(),
 	listSessions: vi.fn(),
@@ -81,6 +83,7 @@ beforeEach(() => {
 	bridge.getAvailableThinkingLevels.mockResolvedValue([]);
 	bridge.getSessionStats.mockResolvedValue(null);
 	bridge.getState.mockResolvedValue(sessionState("/a.jsonl"));
+	bridge.getProjectTrust.mockResolvedValue(null);
 	(globalThis as unknown as { window: unknown }).window = { pi: bridge };
 });
 
@@ -813,5 +816,24 @@ describe("snapshot budget", () => {
 		await store.getState().switchSession("/a.jsonl");
 		expect(bridge.getMessages).toHaveBeenCalledTimes(1);
 		expect(store.getState().items.map((item) => item.text)).toEqual(["read:k-a"]);
+	});
+});
+
+describe("superseded start failure", () => {
+	it("ignores a stale start rejection after a newer session switch", async () => {
+		const store = await freshStore();
+		let failStart!: (error: Error) => void;
+		bridge.start.mockImplementationOnce(() => new Promise<PiStatusPayload>((_, reject) => (failStart = reject)));
+		bridge.switchSession.mockResolvedValueOnce(ready("k-b", "/b.jsonl"));
+
+		const starting = store.getState().start({ cwd: "/w", sessionPath: "/old.jsonl" });
+		await store.getState().switchSession("/b.jsonl");
+		failStart(new Error("Session switch superseded"));
+		await starting;
+
+		expect(store.getState().activeSessionKey).toBe("k-b");
+		expect(store.getState().activePath).toBe("/b.jsonl");
+		expect(store.getState().status).toBe("ready");
+		expect(store.getState().notices).toEqual([]);
 	});
 });

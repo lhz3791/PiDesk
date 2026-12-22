@@ -269,28 +269,16 @@ impl Agents {
                 if a.confirmed_idle() && !self.pinned(&a) {
                     // Detach under lock, then stop the OS process after releasing `self.switch`
                     // so a 1.5s shutdown wait never blocks prompt submission or session opens.
-                    let key = a.key();
-                    {
-                        let mut book = self.book.lock().unwrap();
-                        book.list.remove(&key);
-                        book.pinned.remove(&key);
-                        if book.active == key {
-                            book.active.clear();
-                        }
-                    }
-                    a.closed.store(true, SeqCst);
-                    a.ready.store(false, SeqCst);
-                    to_stop.push(a);
+                    let gate = self.detach_for_stop_locked(&a);
+                    to_stop.push((a, gate));
                     live -= 1;
                 } else {
                     a.touch();
                 }
             }
         }
-        for a in to_stop {
-            a.stop();
-            self.journal.forget(&a);
-            self.events.emit("pi:status", a.status("stopped"));
+        for (a, gate) in to_stop {
+            self.finish_detached_stop(&a, &gate);
         }
     }
 

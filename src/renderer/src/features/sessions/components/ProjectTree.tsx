@@ -16,7 +16,7 @@ import { usePiStore } from "../../../app/store";
 import { FolderIcon } from "../../../shared/ui";
 import { useActiveSessionTitle } from "../lib/use-session-title";
 import { useProjectDrag } from "../lib/use-project-drag";
-import { projectListings } from "../lib/project-tree";
+import { canMutateSessions, projectListings } from "../lib/project-tree";
 import { ProjectGroup } from "./ProjectGroup";
 
 export function ProjectTree() {
@@ -83,8 +83,7 @@ export function ProjectTree() {
 	const ghostRef = useRef<HTMLDivElement | null>(null);
 	const drag = useProjectDrag(treeRef, ghostRef, workspaceOrder, reorderWorkspaces, selecting);
 	const ghostListing = drag.ghost ? listings.find((entry) => entry.key === drag.ghost?.key) : undefined;
-	// Archive, restore and delete touch local session files directly and remain usable offline.
-	const ready = (status === "ready" || runtimeMissing) && !deletingSessions && !archivingSessions;
+	const ready = canMutateSessions({ status, runtimeMissing, deletingSessions, archivingSessions });
 
 	// Keyboard: Esc leaves selection, Cmd/Ctrl+A selects all, Delete removes immediately.
 	useEffect(() => {

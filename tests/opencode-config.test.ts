@@ -83,6 +83,142 @@ describe("OpenCode MCP config adapter", () => {
 		const afterDelete = deleteOpenCodeMcp("fs-server", file);
 		expect(afterDelete.servers.map((s) => s.name)).toEqual(["unity"]);
 	});
+
+	it("supports OpenCode v2 mcp.servers with disabled and preserves mcp.timeout", () => {
+		const file = tempConfig({
+			$schema: "https://opencode.ai/config.json",
+			mcp: {
+				timeout: { startup: 5000, execution: 30000 },
+				servers: {
+					"agent-browser": {
+						type: "local",
+						command: ["npx", "-y", "@agent-browser/mcp"],
+						cwd: "apps/web",
+						codemode: false,
+					},
+				},
+			},
+		});
+
+		const initial = listOpenCodeMcp(file);
+		expect(initial.servers).toEqual([
+			{
+				name: "agent-browser",
+				enabled: true,
+				transport: "stdio",
+				exposure: "direct",
+				command: "npx",
+				args: ["-y", "@agent-browser/mcp"],
+				cwd: "apps/web",
+			},
+		]);
+
+		const disabled = setOpenCodeMcpEnabled("agent-browser", false, file);
+		expect(disabled.servers[0]?.enabled).toBe(false);
+		let raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+		let mcp = raw.mcp as Record<string, unknown>;
+		let servers = mcp.servers as Record<string, Record<string, unknown>>;
+		expect(servers["agent-browser"]?.disabled).toBe(true);
+		expect(servers["agent-browser"]?.enabled).toBeUndefined();
+		expect(servers["agent-browser"]?.codemode).toBe(false);
+		expect(mcp.timeout).toEqual({ startup: 5000, execution: 30000 });
+
+		const reenabled = setOpenCodeMcpEnabled("agent-browser", true, file);
+		expect(reenabled.servers[0]?.enabled).toBe(true);
+		raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+		mcp = raw.mcp as Record<string, unknown>;
+		servers = mcp.servers as Record<string, Record<string, unknown>>;
+		expect(servers["agent-browser"]?.disabled).toBeUndefined();
+		expect(servers["agent-browser"]?.enabled).toBeUndefined();
+
+		expect(() => setOpenCodeMcpEnabled("servers", false, file)).toThrow(/not found/);
+		expect(() => deleteOpenCodeMcp("servers", file)).toThrow(/not found/);
+		expect(() => deleteOpenCodeMcp("timeout", file)).toThrow(/not found/);
+		raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+		mcp = raw.mcp as Record<string, unknown>;
+		expect(mcp.timeout).toEqual({ startup: 5000, execution: 30000 });
+		expect((mcp.servers as Record<string, unknown>)["agent-browser"]).toBeDefined();
+
+		saveOpenCodeMcp(
+			{
+				previousName: "agent-browser",
+				name: "browser",
+				transport: "stdio",
+				command: "npx",
+				args: ["-y", "@agent-browser/mcp"],
+				cwd: "packages/ui",
+			},
+			file,
+		);
+		const afterRename = deleteOpenCodeMcp("browser", file);
+		expect(afterRename.servers).toEqual([]);
+		raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+		mcp = raw.mcp as Record<string, unknown>;
+		expect(mcp.servers).toEqual({});
+		expect(mcp.timeout).toEqual({ startup: 5000, execution: 30000 });
+	});
+
+	it("writes new servers under mcp.servers for fresh or empty configs", () => {
+		const file = tempConfig();
+		saveOpenCodeMcp(
+			{
+				name: "agent-browser",
+				transport: "stdio",
+				command: "npx",
+				args: ["-y", "@agent-browser/mcp"],
+				enabled: false,
+			},
+			file,
+		);
+		const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+		const mcp = raw.mcp as Record<string, unknown>;
+		const servers = mcp.servers as Record<string, Record<string, unknown>>;
+		expect(servers["agent-browser"]).toEqual({
+			type: "local",
+			command: ["npx", "-y", "@agent-browser/mcp"],
+			disabled: true,
+		});
+		expect(servers["agent-browser"]?.enabled).toBeUndefined();
+		expect(mcp["agent-browser"]).toBeUndefined();
+	});
+
+	it("merges v2 mcp.servers with legacy flat entries, preferring v2 on collision", () => {
+		const file = tempConfig({
+			mcp: {
+				legacyOnly: { type: "remote", url: "http://127.0.0.1:7000/mcp", enabled: true },
+				shared: { type: "remote", url: "http://127.0.0.1:7001/legacy" },
+				servers: {
+					shared: { type: "remote", url: "http://127.0.0.1:8001/v2" },
+				},
+			},
+		});
+
+		const listed = listOpenCodeMcp(file);
+		expect(listed.servers.map((s) => s.name)).toEqual(["legacyOnly", "shared"]);
+		expect(listed.servers.find((s) => s.name === "shared")?.url).toBe("http://127.0.0.1:8001/v2");
+
+		expect(() =>
+			saveOpenCodeMcp({ name: "legacyOnly", transport: "http", url: "http://127.0.0.1:9000/mcp" }, file),
+		).toThrow(/already exists/);
+		expect(() =>
+			saveOpenCodeMcp({ name: "shared", transport: "http", url: "http://127.0.0.1:9000/mcp" }, file),
+		).toThrow(/already exists/);
+
+		setOpenCodeMcpEnabled("legacyOnly", false, file);
+		setOpenCodeMcpEnabled("shared", false, file);
+		const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+		const mcp = raw.mcp as Record<string, Record<string, unknown>>;
+		expect(mcp.legacyOnly?.enabled).toBe(false);
+		expect(mcp.legacyOnly?.disabled).toBeUndefined();
+		const servers = mcp.servers as Record<string, Record<string, unknown>>;
+		expect(servers.shared?.disabled).toBe(true);
+		expect(servers.shared?.enabled).toBeUndefined();
+
+		const afterDeleteLegacy = deleteOpenCodeMcp("legacyOnly", file);
+		expect(afterDeleteLegacy.servers.map((s) => s.name)).toEqual(["shared"]);
+		const afterDeleteV2 = deleteOpenCodeMcp("shared", file);
+		expect(afterDeleteV2.servers).toEqual([]);
+	});
 });
 
 describe("OpenCode provider config adapter", () => {

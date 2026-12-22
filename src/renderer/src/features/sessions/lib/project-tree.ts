@@ -6,7 +6,7 @@
  * each one so a row is read from the same place whichever project it belongs
  * to, and keeps the picker's order: a project does not jump when it settles.
  */
-import type { SessionSummary } from "@shared/protocol/types";
+import type { PiStatus, SessionSummary } from "@shared/protocol/types";
 
 import type { WorkspaceView } from "../../workspace/model";
 import { sessionFamilyRows } from "./session-groups";
@@ -70,4 +70,21 @@ export function selectableSessionPaths(source: ProjectTreeSelection, pinned: rea
 	const listings = projectListings(source);
 	if (listings.length === 0) return rowsOf(source.archiveOpen ? source.archivedSessions : source.sessions);
 	return listings.flatMap((listing) => rowsOf(source.archiveOpen ? listing.archivedSessions : listing.sessions));
+}
+
+/**
+ * Archive, restore and delete touch local session files and indexes directly,
+ * so they stay usable offline and after a failed or stopped session open.
+ */
+export function canMutateSessions(state: {
+	status: PiStatus;
+	runtimeMissing: boolean;
+	deletingSessions: boolean;
+	archivingSessions: boolean;
+}): boolean {
+	return (
+		(state.status === "ready" || state.status === "error" || state.status === "stopped" || state.runtimeMissing) &&
+		!state.deletingSessions &&
+		!state.archivingSessions
+	);
 }

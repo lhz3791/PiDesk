@@ -7,7 +7,7 @@ use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
-    Arc,
+    Arc, Condvar, Mutex,
 };
 
 pub(crate) struct OpenTarget<'a> {
@@ -104,6 +104,18 @@ impl Agents {
     }
 
     pub fn open(self: &Arc<Self>, cwd: &str, options: &Value, background: bool) -> Result<Value> {
+        self.open_with(cwd, options, background, |key, harness, cwd, file| {
+            self.prepare_acp_agent(key, harness, cwd, file)
+        })
+    }
+
+    pub(crate) fn open_with(
+        self: &Arc<Self>,
+        cwd: &str,
+        options: &Value,
+        background: bool,
+        prepare_acp: impl FnOnce(String, HarnessId, &str, Option<&str>) -> Result<Arc<Agent>>,
+    ) -> Result<Value> {
         static IDS: AtomicU64 = AtomicU64::new(1);
         let next_key = || format!("session-{}", IDS.fetch_add(1, SeqCst));
         let seq = (!background).then(|| self.open_seq.fetch_add(1, SeqCst) + 1);
@@ -128,6 +140,7 @@ impl Agents {
         enum Plan {
             Existing(Arc<Agent>, Option<Arc<Agent>>),
             Reuse(Arc<Agent>),
+            StopThenSpawn(Arc<Agent>, Arc<(Mutex<bool>, Condvar)>, Option<Value>),
             Spawn(Option<Value>),
         }
         let plan = {
@@ -164,33 +177,62 @@ impl Agents {
             if let Some(agent) = existing {
                 ensure!(agent.cwd == cwd, "Session belongs to another workspace");
                 Plan::Existing(agent, previous)
-            } else if !background && options["restart"] != true && options["defer"] != true {
-                let is_reusable = |a: &Arc<Agent>| {
-                    a.cwd == cwd
-                        && a.harness == requested_harness
-                        && a.ready.load(SeqCst)
-                        && !a.busy()
-                        && !a.switching.load(SeqCst)
-                        && !self.pinned(a)
+            } else {
+                let lock_holder = file.and_then(|f| {
+                    self.all()
+                        .into_iter()
+                        .find(|a| a.holds_session_lock(f))
+                });
+                let can_stop_holder = |holder: &Arc<Agent>| {
+                    !self.is_active(holder)
+                        && !self.pinned(holder)
+                        && !holder.busy()
+                        && !holder.switching.load(SeqCst)
+                        && holder.confirmed_idle()
                 };
-                let candidate = previous
-                    .as_ref()
-                    .filter(|p| is_reusable(p))
-                    .cloned()
-                    .or_else(|| {
-                        let mut idle_matches: Vec<_> =
-                            self.all().into_iter().filter(|a| is_reusable(a)).collect();
-                        idle_matches.sort_by_cached_key(|a| *a.touched.lock().unwrap());
-                        idle_matches.pop()
-                    });
-                if let Some(cand) = candidate {
-                    cand.switching.store(true, SeqCst);
-                    Plan::Reuse(cand)
+                if !background && options["restart"] != true && options["defer"] != true {
+                    let is_reusable = |a: &Arc<Agent>| {
+                        a.cwd == cwd
+                            && a.harness == requested_harness
+                            && a.ready.load(SeqCst)
+                            && !a.busy()
+                            && !a.switching.load(SeqCst)
+                            && !self.pinned(a)
+                    };
+                    let candidate = lock_holder
+                        .as_ref()
+                        .filter(|h| is_reusable(h))
+                        .cloned()
+                        .or_else(|| previous.as_ref().filter(|p| is_reusable(p)).cloned())
+                        .or_else(|| {
+                            let mut idle_matches: Vec<_> =
+                                self.all().into_iter().filter(|a| is_reusable(a)).collect();
+                            idle_matches.sort_by_cached_key(|a| *a.touched.lock().unwrap());
+                            idle_matches.pop()
+                        });
+                    if let Some(cand) = candidate {
+                        cand.switching.store(true, SeqCst);
+                        Plan::Reuse(cand)
+                    } else if let Some(holder) = lock_holder.filter(can_stop_holder) {
+                        let gate = self.detach_for_stop_locked(&holder);
+                        Plan::StopThenSpawn(
+                            holder,
+                            gate,
+                            self.runtimes.lock().unwrap().get(cwd).cloned(),
+                        )
+                    } else {
+                        Plan::Spawn(self.runtimes.lock().unwrap().get(cwd).cloned())
+                    }
+                } else if let Some(holder) = lock_holder.filter(can_stop_holder) {
+                    let gate = self.detach_for_stop_locked(&holder);
+                    Plan::StopThenSpawn(
+                        holder,
+                        gate,
+                        self.runtimes.lock().unwrap().get(cwd).cloned(),
+                    )
                 } else {
                     Plan::Spawn(self.runtimes.lock().unwrap().get(cwd).cloned())
                 }
-            } else {
-                Plan::Spawn(self.runtimes.lock().unwrap().get(cwd).cloned())
             }
         };
 
@@ -216,13 +258,48 @@ impl Agents {
                     }
                 }
                 let guard = SwitchGuard(&cand.switching);
+                if requested_harness == HarnessId::Codex {
+                    if let Some(path) = file {
+                        self.wait_for_stopping(path);
+                        ensure!(!is_stale(seq), "Session switch superseded");
+                    }
+                }
                 let reused = self.try_reuse_idle_unlocked(&cand, cwd, file, next_key, seq);
                 drop(guard);
                 if let Some(reply) = reused {
                     return reply;
                 }
+                if file.is_some_and(|f| cand.holds_session_lock(f)) {
+                    let detached = {
+                        let _switch = self.switch.lock().unwrap();
+                        let still_live = self
+                            .book
+                            .lock()
+                            .unwrap()
+                            .list
+                            .contains_key(&cand.key());
+                        if still_live
+                            && !self.pinned(&cand)
+                            && !cand.busy()
+                            && !cand.switching.load(SeqCst)
+                            && (cand.closed.load(SeqCst) || cand.confirmed_idle())
+                        {
+                            Some(self.detach_for_stop_locked(&cand))
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(gate) = detached {
+                        self.finish_detached_stop(&cand, &gate);
+                    }
+                }
                 ensure!(!is_stale(seq), "Session switch superseded");
                 self.runtimes.lock().unwrap().get(cwd).cloned()
+            }
+            Plan::StopThenSpawn(holder, gate, rt) => {
+                self.finish_detached_stop(&holder, &gate);
+                ensure!(!is_stale(seq), "Session switch superseded");
+                rt
             }
             Plan::Spawn(rt) => rt,
         };
@@ -230,11 +307,17 @@ impl Agents {
         // Phase 2: prepare and boot the new agent without holding `self.switch`.
         ensure!(!self.draining.load(SeqCst), "pi is stopping");
         ensure!(!is_stale(seq), "Session switch superseded");
+        if requested_harness == HarnessId::Codex {
+            if let Some(path) = file {
+                self.wait_for_stopping(path);
+                ensure!(!is_stale(seq), "Session switch superseded");
+            }
+        }
         let key = next_key();
         let a = if requested_harness == HarnessId::Pi {
             self.prepare_agent(key, cwd, file, options["approveProject"] != false, cached_runtime)?
         } else {
-            self.prepare_acp_agent(key, requested_harness, cwd, file)?
+            prepare_acp(key, requested_harness, cwd, file)?
         };
         let result = (|| -> Result<Value> {
             if a.harness == HarnessId::Pi

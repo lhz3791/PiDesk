@@ -55,6 +55,13 @@ pub trait SessionBackend: Send + Sync {
         Ok(None)
     }
 
+    /// Returns true if this backend process still retains an exclusive lock on
+    /// `session_ref` (e.g., Codex `app-server` keeps thread writer locks across
+    /// `thread/unsubscribe` until the process exits).
+    fn holds_session_lock(&self, _session_ref: &str) -> bool {
+        false
+    }
+
     /// Escape hatch for Pi-specific RPC features (queue, fork, revert, compact,
     /// idle reuse, report cache). Returns `None` for non-Pi backends.
     fn pi_rpc(&self) -> Option<&Arc<Rpc>> {

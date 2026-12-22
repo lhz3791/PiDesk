@@ -254,3 +254,194 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     agents.shutdown();
     Ok(())
 }
+
+#[test]
+fn delete_sessions_removes_closed_acp_agent_and_hides_index_entry() -> Result<()> {
+    let (dir, agents) = registry()?;
+    let cwd = dir.path().to_str().unwrap();
+    let session_ref = "acp://opencode/ses_dead";
+    agents.acp_sessions.upsert(
+        crate::session_index::IndexUpdate::Activity,
+        crate::session_index::AcpSessionRecord {
+            path: session_ref.into(),
+            id: "ses_dead".into(),
+            harness_id: "opencode".into(),
+            cwd: cwd.into(),
+            name: Some("Stale".into()),
+            created: "2026-01-01T00:00:00Z".into(),
+            modified: "2026-01-01T00:00:00Z".into(),
+            message_count: 1,
+            first_message: "hi".into(),
+        },
+    );
+    let dead = Agent::for_test(
+        "dead-oc".into(),
+        HarnessId::OpenCode,
+        cwd.into(),
+        Value::Null,
+        Some(session_ref.into()),
+    );
+    dead.closed.store(true, SeqCst);
+    {
+        let mut book = agents.book.lock().unwrap();
+        book.list.insert(dead.key(), dead.clone());
+        book.pinned.insert(dead.key());
+    }
+
+    let result = agents.action("pi:delete-sessions", &json!([[session_ref]]))?;
+    assert_eq!(result["deleted"], json!([session_ref]));
+    assert!(agents.acp_sessions.list(cwd).is_empty());
+    assert!(agents.find(Some(session_ref)).is_none());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn codex_writer_locks_prefer_holder_stop_idle_holder_and_wait_for_stopping() -> Result<()> {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let (dir, agents) = registry()?;
+    let cwd = dir.path().to_str().unwrap();
+    let lock_dir = dir.path().join("locks");
+    fs::create_dir_all(&lock_dir)?;
+    let cli = dir.path().join("mock-codex-locks");
+    fs::write(
+        &cli,
+        format!(
+            r#"#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const lockDir = {lock_dir};
+const spawnLog = {spawn_log};
+fs.appendFileSync(spawnLog, String(process.pid) + "\n");
+function isAlive(pid) {{
+  try {{ process.kill(pid, 0); return true; }} catch (e) {{ return e && e.code !== "ESRCH"; }}
+}}
+function acquire(tid) {{
+  const file = path.join(lockDir, tid + ".pid");
+  if (fs.existsSync(file)) {{
+    const owner = Number(fs.readFileSync(file, "utf8").trim());
+    if (owner && owner !== process.pid && isAlive(owner)) {{
+      return false;
+    }}
+  }}
+  fs.writeFileSync(file, String(process.pid));
+  return true;
+}}
+require("node:readline").createInterface({{input: process.stdin}}).on("line", line => {{
+  const {{id, method, params}} = JSON.parse(line);
+  if (!id) return;
+  if (method === "initialize") {{
+    console.log(JSON.stringify({{jsonrpc: "2.0", id, result: {{agentCapabilities: {{}}}}}}));
+    return;
+  }}
+  if (method === "model/list") {{
+    console.log(JSON.stringify({{jsonrpc: "2.0", id, result: {{data: []}}}}));
+    return;
+  }}
+  if (method === "thread/resume") {{
+    const tid = params.threadId;
+    if (!acquire(tid)) {{
+      console.log(JSON.stringify({{jsonrpc: "2.0", id, error: {{code: -32600, message: "thread " + tid + " already has an active writer"}}}}));
+      return;
+    }}
+    console.log(JSON.stringify({{jsonrpc: "2.0", id, result: {{thread: {{id: tid, turns: [{{items: [{{type: "agentMessage", text: "from-" + tid}}]}}]}}}}}}));
+    return;
+  }}
+  // Intentionally keep the lock file on thread/unsubscribe until process exit.
+  console.log(JSON.stringify({{jsonrpc: "2.0", id, result: {{}}}}));
+}});
+"#,
+            lock_dir = serde_json::to_string(lock_dir.to_str().unwrap())?,
+            spawn_log = serde_json::to_string(dir.path().join("spawns").to_str().unwrap())?,
+        ),
+    )?;
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
+    let spawns = || -> usize {
+        fs::read_to_string(dir.path().join("spawns"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let boot = |key: &str, tid: &str| -> Result<Arc<Agent>> {
+        let agent = Agent::for_test(
+            key.into(),
+            HarnessId::Codex,
+            cwd.into(),
+            json!({"executable": cli, "protocol": "codex-app-server"}),
+            Some(format!("acp://codex/{tid}")),
+        );
+        agents
+            .book
+            .lock()
+            .unwrap()
+            .list
+            .insert(agent.key(), agent.clone());
+        agents.boot(&agent)?;
+        Ok(agent)
+    };
+
+    // 1. Prefer the lock-holding Codex process over a newer active sibling.
+    let c1 = boot("codex-1", "t1")?;
+    agents.book.lock().unwrap().active = c1.key();
+    let to_t2 = agents.open(cwd, &json!({"sessionPath": "acp://codex/t2"}), false)?;
+    assert_eq!(to_t2["status"], "ready");
+    assert_eq!(to_t2["sessionPath"], "acp://codex/t2");
+    assert!(c1.holds_session_lock("acp://codex/t1"));
+
+    let c2 = boot("codex-2", "t3")?;
+    c2.touch();
+    agents.book.lock().unwrap().active = c2.key();
+    let before_reuse = spawns();
+    let back_to_t1 = agents.open(cwd, &json!({"sessionPath": "acp://codex/t1"}), false)?;
+    assert_eq!(back_to_t1["status"], "ready");
+    assert_eq!(back_to_t1["sessionPath"], "acp://codex/t1");
+    assert_eq!(spawns(), before_reuse);
+
+    let prepare_mock = |key: String, harness: HarnessId, cwd: &str, file: Option<&str>| -> Result<Arc<Agent>> {
+        Ok(Agent::for_test(
+            key,
+            harness,
+            cwd.into(),
+            json!({"executable": cli, "protocol": "codex-app-server"}),
+            file.map(str::to_owned),
+        ))
+    };
+
+    // 2. Background/split open stops an idle unpinned holder to release the lock.
+    let to_t4 = agents.open(cwd, &json!({"sessionPath": "acp://codex/t4"}), false)?;
+    assert_eq!(to_t4["status"], "ready");
+    assert!(c1.holds_session_lock("acp://codex/t1"));
+    agents.book.lock().unwrap().active = c2.key();
+    let bg_open = agents.open_with(
+        cwd,
+        &json!({"sessionPath": "acp://codex/t1"}),
+        true,
+        prepare_mock,
+    )?;
+    assert_eq!(bg_open["status"], "ready");
+    assert_eq!(bg_open["sessionPath"], "acp://codex/t1");
+    assert!(c1.closed.load(SeqCst));
+    assert!(spawns() > before_reuse);
+
+    // 3. Foreground open waits for an in-flight stopping holder before spawning.
+    let holder = agents.find(Some("acp://codex/t1")).unwrap();
+    let gate = agents.detach_for_stop_locked(&holder);
+    let agents_bg = agents.clone();
+    let stopper = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(150));
+        agents_bg.finish_detached_stop(&holder, &gate);
+    });
+    let reopened = agents.open_with(
+        cwd,
+        &json!({"sessionPath": "acp://codex/t1"}),
+        false,
+        prepare_mock,
+    )?;
+    stopper.join().unwrap();
+    assert_eq!(reopened["status"], "ready");
+    assert_eq!(reopened["sessionPath"], "acp://codex/t1");
+
+    agents.shutdown();
+    Ok(())
+}

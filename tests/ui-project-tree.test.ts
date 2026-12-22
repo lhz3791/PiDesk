@@ -13,6 +13,7 @@ import {
 	type ProjectDrag,
 } from "../src/renderer/src/features/sessions/lib/use-project-drag";
 import { ProjectGroup } from "../src/renderer/src/features/sessions/components/ProjectGroup";
+import { canMutateSessions } from "../src/renderer/src/features/sessions/lib/project-tree";
 import { Sidebar } from "../src/renderer/src/features/sessions/components/Sidebar";
 import { DEFAULT_UI_SETTINGS, type UiSettings } from "../src/shared/domain/settings";
 import { css, mediaBlock, rule } from "./helpers/layout";
@@ -353,5 +354,27 @@ describe("project rows and session title search", () => {
 		expect(selectingHtml).not.toContain('data-reorderable="true"');
 		const singleHtml = render({ drag: makeDrag({ enabled: false }) });
 		expect(singleHtml).not.toContain('data-reorderable="true"');
+	});
+
+	it("keeps session delete enabled in error and stopped states", () => {
+		const treeSource = readFileSync(
+			fileURLToPath(new URL("../src/renderer/src/features/sessions/components/ProjectTree.tsx", import.meta.url)),
+			"utf8",
+		);
+		expect(treeSource).toContain("canMutateSessions(");
+
+		const baseState = { runtimeMissing: false, deletingSessions: false, archivingSessions: false };
+		expect(canMutateSessions({ ...baseState, status: "ready" })).toBe(true);
+		expect(canMutateSessions({ ...baseState, status: "error" })).toBe(true);
+		expect(canMutateSessions({ ...baseState, status: "stopped" })).toBe(true);
+		expect(canMutateSessions({ ...baseState, status: "starting", runtimeMissing: true })).toBe(true);
+
+		expect(canMutateSessions({ ...baseState, status: "starting" })).toBe(false);
+		expect(canMutateSessions({ ...baseState, status: "stopping" })).toBe(false);
+		expect(canMutateSessions({ ...baseState, status: "reconnecting" })).toBe(false);
+		expect(canMutateSessions({ ...baseState, status: "ready", deletingSessions: true })).toBe(false);
+		expect(canMutateSessions({ ...baseState, status: "error", deletingSessions: true })).toBe(false);
+		expect(canMutateSessions({ ...baseState, status: "ready", archivingSessions: true })).toBe(false);
+		expect(canMutateSessions({ ...baseState, status: "error", archivingSessions: true })).toBe(false);
 	});
 });
