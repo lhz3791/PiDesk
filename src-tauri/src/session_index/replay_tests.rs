@@ -69,8 +69,14 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
             (Box::new(backend), rx)
         }
         _ => {
-            let (backend, rx) =
-                acp_backend::AcpBackend::spawn(harness, &cli, cwd, Some("old"), index.clone())?;
+            let (backend, rx) = acp_backend::AcpBackend::spawn(
+                harness,
+                &cli,
+                cwd,
+                Some("old"),
+                index.clone(),
+                None,
+            )?;
             (Box::new(backend), rx)
         }
     };
@@ -83,7 +89,7 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     // A subsequent list without updatedAt must not substitute the refresh time.
     let changed = match harness {
         HarnessId::Codex => codex_backend::sync_remote_sessions(&cli, cwd, &index)?,
-        _ => acp_backend::sync_remote_sessions(harness, &cli, cwd, &index)?,
+        _ => acp_backend::sync_remote_sessions(harness, &cli, cwd, &index, None)?,
     };
     assert!(!changed);
     assert_eq!(index.list(cwd), rows);

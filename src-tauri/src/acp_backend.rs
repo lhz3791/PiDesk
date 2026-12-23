@@ -3,6 +3,7 @@
 mod bridge;
 mod list;
 mod opencode;
+mod standby;
 mod switch;
 #[cfg(test)]
 mod tests;
@@ -10,6 +11,7 @@ mod tests;
 use bridge::BridgeItem;
 pub use list::sync_remote_sessions;
 pub use opencode::delete_remote_session;
+pub(crate) use standby::{Reservation, Standby};
 
 use crate::{
     acp_project::{
@@ -61,6 +63,18 @@ pub struct AcpBackend {
     created_at: Mutex<String>,
 }
 
+fn initialize(rpc: &AcpRpc, timeout: Duration) -> Result<Value> {
+    rpc.request(
+        "initialize",
+        json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {},
+            "clientInfo": {"name": "pidesk", "version": env!("CARGO_PKG_VERSION")},
+        }),
+        Some(timeout),
+    )
+}
+
 fn load_session(
     rpc: &AcpRpc,
     projector: &Mutex<AcpProjector>,
@@ -86,9 +100,18 @@ impl AcpBackend {
         cwd: &str,
         existing_session_id: Option<&str>,
         index: Arc<SessionIndex>,
+        standby: Option<&Standby>,
     ) -> Result<(Self, mpsc::Receiver<Incoming>)> {
-        let (program, args) = spawn_spec(harness, executable)?;
-        let (rpc, acp_rx) = AcpRpc::spawn(&program, &args, Path::new(cwd))?;
+        let initialized = standby
+            .filter(|_| harness == HarnessId::OpenCode)
+            .and_then(|slot| slot.claim(cwd, executable));
+        let (rpc, acp_rx, init) = if let Some(process) = initialized {
+            (process.rpc, process.rx, Some(process.init))
+        } else {
+            let (program, args) = spawn_spec(harness, executable)?;
+            let (rpc, rx) = AcpRpc::spawn(&program, &args, Path::new(cwd))?;
+            (rpc, rx, None)
+        };
         let rpc = Arc::new(rpc);
         let projector = Arc::new(Mutex::new(AcpProjector::new(harness)));
         let streaming = Arc::new(AtomicBool::new(false));
@@ -107,46 +130,36 @@ impl AcpBackend {
             &session_slot,
         );
 
-        let init = rpc.request(
-            "initialize",
-            json!({
-                "protocolVersion": 1,
-                "clientCapabilities": {},
-                "clientInfo": {"name": "pidesk", "version": env!("CARGO_PKG_VERSION")},
-            }),
-            Some(INIT_TIMEOUT),
-        )?;
+        let init = match init {
+            Some(init) => init,
+            None => {
+                // A cold open may race a Windows sidebar sync or miss standby.
+                #[cfg(windows)]
+                if harness == HarnessId::OpenCode {
+                    opencode::SchemaProbe::start(executable, cwd, existing_session_id);
+                }
+                initialize(&rpc, INIT_TIMEOUT)?
+            }
+        };
         let agent_caps = &init["agentCapabilities"];
         let mut capabilities = capabilities_from_init(agent_caps);
         let can_load = agent_caps["loadSession"] == true;
         let native_delete = agent_caps["sessionCapabilities"]["delete"].is_object();
 
-        let (session_id, init_result) = if let Some(sid) = existing_session_id {
-            ensure!(
-                can_load,
-                "{} does not support loading saved sessions",
-                harness.display_name()
-            );
-            (sid.to_owned(), load_session(&rpc, &projector, sid, cwd)?)
-        } else {
-            let created = rpc.request(
-                "session/new",
-                json!({"cwd": cwd, "mcpServers": []}),
-                Some(SESSION_TIMEOUT),
-            )?;
-            let sid = created["sessionId"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .context("ACP harness did not return a sessionId")?
-                .to_owned();
-            (sid, created)
-        };
-
-        let opencode = if harness == HarnessId::OpenCode {
-            opencode::OpenCode::detect(executable, cwd, &session_id, &mut capabilities)
-        } else {
-            None
-        };
+        ensure!(
+            existing_session_id.is_none() || can_load,
+            "{} does not support loading saved sessions",
+            harness.display_name()
+        );
+        let (session_id, init_result, opencode) = switch::open_session(
+            &rpc,
+            &projector,
+            harness,
+            executable,
+            cwd,
+            existing_session_id,
+            &mut capabilities,
+        )?;
         let config_options = extract_config_options(&init_result);
         if config_options.as_array().is_some_and(|a| !a.is_empty()) {
             projector.lock().unwrap().config_options = config_options;

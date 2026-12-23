@@ -328,7 +328,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 			}
 			const request = ++activationSequence;
 			// A fresh session has no path to light up, but its boot is a wait too.
-			set({ opening: {} });
+			set({ opening: { harnessId: requestedHarness }, openingPreview: null });
 			let answer: PiStatusPayload;
 			try {
 				answer =

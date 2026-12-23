@@ -1,6 +1,42 @@
 //! In-place session switching for live ACP backends (`opencode acp`, `claude-agent-acp`, etc.).
 use super::*;
 
+pub(super) fn open_session(
+    rpc: &AcpRpc,
+    projector: &Mutex<AcpProjector>,
+    harness: HarnessId,
+    executable: &Path,
+    cwd: &str,
+    existing_session_id: Option<&str>,
+    caps: &mut Value,
+) -> Result<(String, Value, Option<opencode::OpenCode>)> {
+    let probe = if harness == HarnessId::OpenCode && caps["loadSession"] == true {
+        caps["fork"] = json!(false);
+        caps["revert"] = json!(false);
+        opencode::SchemaProbe::start(executable, cwd, existing_session_id)
+    } else {
+        None
+    };
+    let (sid, init_result) = if let Some(sid) = existing_session_id {
+        (sid.to_owned(), load_session(rpc, projector, sid, cwd)?)
+    } else {
+        let created = rpc.request(
+            "session/new",
+            json!({"cwd": cwd, "mcpServers": []}),
+            Some(SESSION_TIMEOUT),
+        )?;
+        let sid = created["sessionId"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .context("ACP harness did not return a sessionId")?
+            .to_owned();
+        (sid, created)
+    };
+
+    let api = probe.and_then(|p| p.bind(cwd, &sid, caps));
+    Ok((sid, init_result, api))
+}
+
 pub(super) fn switch_session(
     backend: &AcpBackend,
     existing_session_id: Option<&str>,
@@ -36,30 +72,15 @@ pub(super) fn switch_session(
     };
     *backend.session_slot.lock().unwrap() = existing_session_id.unwrap_or_default().to_owned();
 
-    let (next_sid, init_result) = if let Some(sid) = existing_session_id {
-        (
-            sid.to_owned(),
-            load_session(&backend.rpc, &backend.projector, sid, &backend.cwd)?,
-        )
-    } else {
-        let created = backend.rpc.request(
-            "session/new",
-            json!({"cwd": backend.cwd, "mcpServers": []}),
-            Some(SESSION_TIMEOUT),
-        )?;
-        let sid = created["sessionId"]
-            .as_str()
-            .filter(|s| !s.is_empty())
-            .context("ACP harness did not return a sessionId")?
-            .to_owned();
-        (sid, created)
-    };
-
-    let next_opencode = if backend.harness == HarnessId::OpenCode {
-        opencode::OpenCode::detect(&backend.executable, &backend.cwd, &next_sid, &mut caps)
-    } else {
-        None
-    };
+    let (next_sid, init_result, next_opencode) = open_session(
+        &backend.rpc,
+        &backend.projector,
+        backend.harness,
+        &backend.executable,
+        &backend.cwd,
+        existing_session_id,
+        &mut caps,
+    )?;
     let extracted = extract_config_options(&init_result);
     {
         let mut p = backend.projector.lock().unwrap();

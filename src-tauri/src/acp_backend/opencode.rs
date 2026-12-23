@@ -11,7 +11,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::Stdio,
-    sync::Mutex,
+    sync::{Arc, Mutex, OnceLock},
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -24,17 +24,23 @@ pub(super) struct OpenCode {
     session_get: bool,
 }
 
-// The schema belongs to the CLI binary. Reuse the last successful probe
-// across session switches until the executable changes.
-struct Probe {
-    executable: PathBuf,
-    stamp: (u64, u64, SystemTime),
+struct Support {
     fork: bool,
     edit: bool,
     session_get: bool,
 }
 
-static PROBE: Mutex<Option<Probe>> = Mutex::new(None);
+// The sidebar and foreground can discover the same binary concurrently.
+// Share the in-flight read as well as its result, never a session ID.
+#[derive(Clone)]
+pub(super) struct SchemaProbe {
+    executable: PathBuf,
+    stamp: (u64, u64, SystemTime),
+    started: Instant,
+    support: Arc<OnceLock<Option<Support>>>,
+}
+
+static PROBE: Mutex<Option<SchemaProbe>> = Mutex::new(None);
 
 fn valid_id(id: &str, prefix: &str) -> bool {
     id.starts_with(prefix)
@@ -43,54 +49,87 @@ fn valid_id(id: &str, prefix: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-impl OpenCode {
-    pub fn detect(executable: &Path, cwd: &str, session: &str, caps: &mut Value) -> Option<Self> {
-        if !valid_id(session, "ses") || caps["loadSession"] != true {
+impl SchemaProbe {
+    pub(super) fn start(executable: &Path, cwd: &str, existing_id: Option<&str>) -> Option<Self> {
+        if existing_id.is_some_and(|id| !valid_id(id, "ses")) {
             return None;
         }
-        let mut api = Self {
-            executable: executable.into(),
-            cwd: cwd.into(),
-            session: session.into(),
-            session_get: false,
-        };
         let meta = executable.metadata().ok()?;
         let stamp = (
             crate::sessions::file_identity(&meta),
             meta.len(),
             meta.modified().ok()?,
         );
-        let cached = {
-            let cache = PROBE.lock().unwrap();
-            cache
-                .as_ref()
-                .filter(|probe| probe.executable == executable && probe.stamp == stamp)
-                .map(|probe| (probe.fork, probe.edit, probe.session_get))
-        };
-        let (fork, edit, session_get) = if let Some(hit) = cached {
-            hit
-        } else {
-            let schema = api.run(&["GET", "/openapi.json"]).ok()?;
-            let (fork, edit) = Self::supported_actions(&schema)?;
-            let session_get = schema["paths"]["/api/session/{sessionID}"]["get"]["operationId"]
-                == "session.get";
-            *PROBE.lock().unwrap() = Some(Probe {
-                executable: executable.into(),
-                stamp,
-                fork,
-                edit,
-                session_get,
-            });
-            (fork, edit, session_get)
-        };
-        api.session_get = session_get;
-        caps["fork"] = json!(fork);
-        if edit {
-            caps["revert"] = json!("chat-only");
+        let mut cached = PROBE.lock().unwrap();
+        if let Some(hit) = cached.as_ref().filter(|p| {
+            p.executable == executable
+                && p.stamp == stamp
+                && (!matches!(p.support.get(), Some(None))
+                    || p.started.elapsed() < Duration::from_secs(30))
+        }) {
+            return Some(hit.clone());
         }
-        Some(api)
+        let probe = Self {
+            executable: executable.into(),
+            stamp,
+            started: Instant::now(),
+            support: Arc::default(),
+        };
+        let worker = probe.clone();
+        let cwd = PathBuf::from(cwd);
+        thread::Builder::new()
+            .spawn(move || {
+                worker.read(&cwd);
+            })
+            .ok()?;
+        *cached = Some(probe.clone());
+        Some(probe)
     }
 
+    fn read(&self, cwd: &Path) -> Option<&Support> {
+        self.support
+            .get_or_init(|| {
+                // On Windows even a local standalone API can take several seconds
+                // to start. Overlap it with ACP startup instead of dropping features.
+                let timeout = if cfg!(windows) { 10 } else { 2 };
+                let schema = OpenCode::run_cli(
+                    &self.executable,
+                    cwd,
+                    &["GET", "/openapi.json"],
+                    Duration::from_secs(timeout),
+                )
+                .ok()?;
+                let (fork, edit) = OpenCode::supported_actions(&schema)?;
+                let session_get = schema["paths"]["/api/session/{sessionID}"]["get"]["operationId"]
+                    == "session.get";
+                Some(Support {
+                    fork,
+                    edit,
+                    session_get,
+                })
+            })
+            .as_ref()
+    }
+
+    pub(super) fn bind(self, cwd: &str, session: &str, caps: &mut Value) -> Option<OpenCode> {
+        if !valid_id(session, "ses") {
+            return None;
+        }
+        let probe = self.read(Path::new(cwd))?;
+        caps["fork"] = json!(probe.fork);
+        if probe.edit {
+            caps["revert"] = json!("chat-only");
+        }
+        Some(OpenCode {
+            executable: self.executable.clone(),
+            cwd: cwd.into(),
+            session: session.into(),
+            session_get: probe.session_get,
+        })
+    }
+}
+
+impl OpenCode {
     fn supported_actions(schema: &Value) -> Option<(bool, bool)> {
         let paths = &schema["paths"];
         let operation = |suffix: &str, method: &str| {
@@ -121,8 +160,12 @@ impl OpenCode {
     }
 
     fn run_with_timeout(&self, args: &[&str], timeout: Duration) -> Result<Value> {
-        let mut cmd = crate::child(&self.executable);
-        cmd.current_dir(&self.cwd)
+        Self::run_cli(&self.executable, &self.cwd, args, timeout)
+    }
+
+    fn run_cli(executable: &Path, cwd: &Path, args: &[&str], timeout: Duration) -> Result<Value> {
+        let mut cmd = crate::child(executable);
+        cmd.current_dir(cwd)
             .args(["api", "--standalone"])
             .args(args)
             .stdin(Stdio::null())
@@ -378,5 +421,32 @@ pub fn delete_remote_session(executable: &Path, cwd: &str, session_id: &str) -> 
         &["session.delete", "--param", &sid],
         Duration::from_secs(5),
     )?;
+    Ok(())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn prestarted_schema_read_serves_multiple_sessions_once() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cwd = dir.path().to_str().unwrap();
+    let cli = dir.path().join("opencode");
+    std::os::unix::fs::symlink("/bin/sh", &cli)?;
+    std::fs::write(
+        dir.path().join("api"),
+        r#"echo x >> probes
+echo '{"paths":{"/api/session/{sessionID}/message":{"get":{"operationId":"session.message.list"}},"/api/session/{sessionID}/message/{messageID}":{"get":{"operationId":"session.message.get"}}}}'
+"#,
+    )?;
+    let probe = SchemaProbe::start(&cli, cwd, None).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while probe.support.get().is_none() {
+        ensure!(Instant::now() < deadline, "probe did not start before binding");
+        thread::sleep(Duration::from_millis(10));
+    }
+    for id in ["ses_first", "ses_second"] {
+        let api = probe.clone().bind(cwd, id, &mut json!({})).unwrap();
+        assert_eq!(api.session, id);
+    }
+    assert_eq!(std::fs::read_to_string(dir.path().join("probes"))?, "x\n");
     Ok(())
 }

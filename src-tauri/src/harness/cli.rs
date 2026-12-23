@@ -1,6 +1,6 @@
-//! Resolve CLI candidates on every lookup, but share version probes for unchanged binaries.
+//! Discover CLI candidates lazily and share version probes for unchanged binaries.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env,
     io::Read,
     path::{Path, PathBuf},
@@ -81,7 +81,9 @@ fn common_bin_dirs() -> Vec<PathBuf> {
 fn bin_extensions() -> &'static [&'static str] {
     #[cfg(windows)]
     {
-        &["", ".cmd", ".exe", ".bat"]
+        // npm also installs an extensionless POSIX shell shim on Windows.
+        // Prefer the native binary in the same directory, then Windows shims.
+        &[".exe", ".cmd", ".bat"]
     }
     #[cfg(not(windows))]
     {
@@ -181,25 +183,7 @@ fn read_version(bin: &Path) -> Option<(String, bool)> {
     Some((String::from_utf8_lossy(&buf).into_owned(), success))
 }
 
-pub(super) fn collect_opencode_candidates() -> Vec<PathBuf> {
-    let home = crate::settings::home_dir();
-    let mut candidates = Vec::new();
-    let mut push_if_exec = |p: PathBuf| {
-        if is_executable(&p) && !candidates.contains(&p) {
-            candidates.push(p);
-        }
-    };
-
-    // Prefer the CLI bundled inside OpenCode Desktop packages over `/usr/bin/opencode`
-    // (which is the `opencode-rune` GUI binary on Linux).
-    for bundled in [
-        PathBuf::from("/usr/share/opencode/opencode-cli"),
-        PathBuf::from("/Applications/OpenCode.app/Contents/MacOS/opencode-cli"),
-        PathBuf::from("/Applications/OpenCode.app/Contents/Resources/opencode-cli"),
-    ] {
-        push_if_exec(bundled);
-    }
-
+fn staged_opencode_dirs(home: &Path) -> Vec<PathBuf> {
     // Staged CLI copies unpacked by OpenCode Rune desktop (newest version first).
     let staged_root = home
         .join(".local")
@@ -220,9 +204,18 @@ pub(super) fn collect_opencode_candidates() -> Vec<PathBuf> {
                         let clean = s.strip_prefix('v').unwrap_or(s);
                         let mut parts = clean.split(['.', '-', '+']);
                         (
-                            parts.next().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0),
-                            parts.next().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0),
-                            parts.next().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0),
+                            parts
+                                .next()
+                                .and_then(|x| x.parse::<u64>().ok())
+                                .unwrap_or(0),
+                            parts
+                                .next()
+                                .and_then(|x| x.parse::<u64>().ok())
+                                .unwrap_or(0),
+                            parts
+                                .next()
+                                .and_then(|x| x.parse::<u64>().ok())
+                                .unwrap_or(0),
                         )
                     })
                     .unwrap_or((0, 0, 0))
@@ -231,31 +224,125 @@ pub(super) fn collect_opencode_candidates() -> Vec<PathBuf> {
                 .cmp(&parse(a))
                 .then_with(|| b.file_name().cmp(&a.file_name()))
         });
-        for dir in dirs {
-            for ext in bin_extensions() {
-                push_if_exec(dir.join(format!("opencode-cli{ext}")));
-            }
-        }
+        return dirs;
     }
+    Vec::new()
+}
 
-    for base in [
-        home.join(".opencode").join("bin"),
-        home.join(".local").join("bin"),
-        home.join(".cargo").join("bin"),
-        home.join(".bun").join("bin"),
-    ] {
-        for ext in bin_extensions() {
-            push_if_exec(base.join(format!("opencode{ext}")));
-        }
+// Cache a successful Windows lookup briefly, so a foreground open after
+// sidebar discovery need not stat every directory on a long or remote PATH.
+#[cfg(any(windows, test))]
+struct Preferred {
+    path: Option<std::ffi::OsString>,
+    home: PathBuf,
+    executable: PathBuf,
+    found: Instant,
+}
+
+#[cfg(any(windows, test))]
+impl Preferred {
+    fn current(&self, path: Option<&std::ffi::OsStr>, home: &Path) -> Option<PathBuf> {
+        (self.path.as_deref() == path
+            && self.home == home
+            && self.found.elapsed() < Duration::from_secs(60))
+        .then(|| self.executable.clone())
     }
-    for name in ["opencode-cli", "opencode"] {
-        for dir in common_bin_dirs() {
-            for ext in bin_extensions() {
-                push_if_exec(dir.join(format!("{name}{ext}")));
-            }
-        }
+}
+
+#[cfg(windows)]
+static PREFERRED: Mutex<Option<Preferred>> = Mutex::new(None);
+
+#[cfg(windows)]
+pub(super) fn remember_opencode(executable: &Path) {
+    let mut cached = PREFERRED.lock().unwrap();
+    let path = env::var_os("PATH");
+    let home = crate::settings::home_dir();
+    if cached
+        .as_ref()
+        .and_then(|c| c.current(path.as_deref(), &home))
+        .as_deref()
+        != Some(executable)
+    {
+        *cached = Some(Preferred {
+            path,
+            home,
+            executable: executable.into(),
+            found: Instant::now(),
+        });
     }
-    candidates
+}
+
+fn in_dir(dir: PathBuf, name: &'static str) -> impl Iterator<Item = PathBuf> {
+    bin_extensions()
+        .iter()
+        .map(move |ext| dir.join(format!("{name}{ext}")))
+}
+
+fn opencode_search(home: PathBuf) -> impl Iterator<Item = PathBuf> {
+    let bundled = [
+        #[cfg(not(windows))]
+        PathBuf::from("/usr/share/opencode/opencode-cli"),
+        #[cfg(not(windows))]
+        PathBuf::from("/Applications/OpenCode.app/Contents/MacOS/opencode-cli"),
+        #[cfg(not(windows))]
+        PathBuf::from("/Applications/OpenCode.app/Contents/Resources/opencode-cli"),
+    ];
+    let user_dirs =
+        [".opencode", ".local", ".cargo", ".bun"].map(|name| home.join(name).join("bin"));
+    let staged = std::iter::once_with(move || staged_opencode_dirs(&home)).flatten();
+    let dirs = common_bin_dirs();
+    bundled
+        .into_iter()
+        .chain(staged.flat_map(|dir| in_dir(dir, "opencode-cli")))
+        .chain(
+            user_dirs
+                .into_iter()
+                .flat_map(|dir| in_dir(dir, "opencode")),
+        )
+        .chain(
+            ["opencode-cli", "opencode"]
+                .into_iter()
+                .flat_map(move |name| {
+                    dirs.clone()
+                        .into_iter()
+                        .flat_map(move |dir| in_dir(dir, name))
+                }),
+        )
+}
+
+pub(super) fn opencode_candidates() -> impl Iterator<Item = PathBuf> {
+    let home = crate::settings::home_dir();
+    #[cfg(windows)]
+    let preferred = PREFERRED
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|c| c.current(env::var_os("PATH").as_deref(), &home));
+    #[cfg(not(windows))]
+    let preferred: Option<PathBuf> = None;
+    let mut seen = HashSet::new();
+    preferred
+        .into_iter()
+        .chain(std::iter::once_with(move || opencode_search(home)).flatten())
+        .filter(move |path| seen.insert(path.clone()) && is_executable(path))
+}
+
+#[test]
+fn preferred_cli_expires_and_tracks_search_environment() {
+    use std::ffi::OsStr;
+    let home = Path::new("home");
+    let path = Some(OsStr::new("bin"));
+    let mut cli = Preferred {
+        path: path.map(Into::into),
+        home: home.into(),
+        executable: "bin/opencode.exe".into(),
+        found: Instant::now(),
+    };
+    assert_eq!(cli.current(path, home), Some(cli.executable.clone()));
+    assert!(cli.current(None, home).is_none());
+    assert!(cli.current(path, Path::new("other")).is_none());
+    cli.found -= Duration::from_secs(61);
+    assert!(cli.current(path, home).is_none());
 }
 
 #[cfg(all(test, unix))]

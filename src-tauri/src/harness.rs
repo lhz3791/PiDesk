@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 mod cli;
 use cli::{
-    classify_opencode_version_output, collect_opencode_candidates, find_on_path, run_version_probe,
+    classify_opencode_version_output, find_on_path, opencode_candidates, run_version_probe,
 };
 
 const ACP_PREFIX: &str = "acp://";
@@ -242,7 +242,7 @@ impl ProbedHarness {
 }
 
 fn probe_opencode() -> ProbedHarness {
-    let candidates = collect_opencode_candidates();
+    let candidates = opencode_candidates();
 
     let mut saw_desktop_only = false;
     for candidate in candidates {
@@ -251,6 +251,8 @@ fn probe_opencode() -> ProbedHarness {
         };
         match classify_opencode_version_output(&output) {
             Ok(version) => {
+                #[cfg(windows)]
+                cli::remember_opencode(&candidate);
                 return ProbedHarness {
                     id: HarnessId::OpenCode,
                     protocol: HarnessProtocol::Acp,

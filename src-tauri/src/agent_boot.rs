@@ -19,6 +19,28 @@ use std::{
 };
 
 impl Agents {
+    pub(crate) fn reserve_opencode(
+        &self,
+        harness: HarnessId,
+        cwd: &str,
+    ) -> Option<crate::acp_backend::Reservation> {
+        if !cfg!(windows) || harness != HarnessId::OpenCode {
+            return None;
+        }
+        let ticket = self.standby.reserve();
+        let book = self.book.lock().unwrap();
+        if self.draining.load(SeqCst)
+            || book.list.len() >= 6
+            || book
+                .list
+                .values()
+                .any(|a| a.cwd == cwd && a.harness == harness)
+        {
+            return None;
+        }
+        Some(ticket)
+    }
+
     pub fn boot(self: &Arc<Self>, a: &Arc<Agent>) -> Result<Value> {
         ensure!(
             !a.closed.load(SeqCst) && !self.draining.load(SeqCst),
@@ -59,6 +81,7 @@ impl Agents {
                     &a.cwd,
                     existing.as_deref(),
                     self.acp_sessions.clone(),
+                    Some(&self.standby),
                 )?;
                 *a.path.lock().unwrap() = Some(backend.session_ref());
                 *a.capabilities.lock().unwrap() = backend.capabilities();

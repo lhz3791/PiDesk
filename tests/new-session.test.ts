@@ -101,7 +101,10 @@ describe("new session limit", () => {
 		const { useUiStore } = await import("../src/renderer/src/app/settings-store");
 		const path = "acp://opencode/first";
 		bridge.newSession.mockResolvedValueOnce({ ...ready("oc", path), harnessId: "opencode" });
-		await store.getState().newSession({ harnessId: "opencode" });
+		const switching = store.getState().newSession({ harnessId: "opencode" });
+		expect(store.getState()).toMatchObject({ opening: { harnessId: "opencode" }, activeHarness: "pi" });
+		await switching;
+		expect(store.getState().opening).toBeNull();
 		store.getState().handleEvent(userMessage("oc", path));
 
 		bridge.newSession.mockResolvedValueOnce({ ...ready("oc2", "acp://opencode/next"), harnessId: "opencode" });

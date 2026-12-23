@@ -144,6 +144,7 @@ impl Service {
             if !self.agents.acp_sessions.mark_synced(id, cwd) {
                 continue;
             }
+            let standby = self.agents.reserve_opencode(id, cwd);
             let index = self.agents.acp_sessions.clone();
             let events = self.events.clone();
             let target_cwd = cwd.to_owned();
@@ -156,7 +157,7 @@ impl Service {
                 let synced = if protocol == crate::harness::HarnessProtocol::CodexAppServer {
                     crate::codex_backend::sync_remote_sessions(&exe, &target_cwd, &index)
                 } else {
-                    crate::acp_backend::sync_remote_sessions(id, &exe, &target_cwd, &index)
+                    crate::acp_backend::sync_remote_sessions(id, &exe, &target_cwd, &index, standby)
                 };
                 if let Ok(true) = synced {
                     events.emit("pi:sessions-changed", json!({"cwd": target_cwd}));
@@ -235,6 +236,7 @@ impl Service {
         let rows = self.tools.run(channel, args.clone())?;
         self.set_roots(&rows)?;
         if channel == "pi:workspace-close" {
+            self.agents.standby.invalidate();
             let roots = self.roots.lock().unwrap().clone();
             for a in self.agents.all() {
                 if !roots.contains(&a.cwd) && !self.agents.pinned(&a) && a.confirmed_idle() {

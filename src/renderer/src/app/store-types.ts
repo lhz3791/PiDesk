@@ -135,7 +135,7 @@ export interface PiStore {
 	 * as ignored. The answer settles it; a session that is still loading settles
 	 * it with its `ready` status instead.
 	 */
-	opening: { path?: string } | null;
+	opening: { path?: string; harnessId?: HarnessId } | null;
 	/** Cached transcript rendered while a session switch is still in flight. */
 	openingPreview: CachedTranscript | null;
 	/**

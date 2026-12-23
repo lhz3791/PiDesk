@@ -103,14 +103,20 @@ impl Agents {
         };
 
         let new_key = next_id();
-        let is_stale = seq.is_some_and(|n| self.open_seq.load(SeqCst) != n);
+        let is_stale;
         {
             let _switch = self.switch.lock().unwrap();
+            is_stale = seq.is_some_and(|n| self.open_seq.load(SeqCst) != n);
             let mut book = self.book.lock().unwrap();
             book.list.remove(&old_key);
             prev.set_key(new_key.clone());
             book.list.insert(new_key.clone(), prev.clone());
             if !is_stale && !self.draining.load(SeqCst) {
+                // Start the outgoing harness's idle grace when the user leaves
+                // it, even when switching into a reused background child.
+                if let Some(outgoing) = book.list.get(&book.active) {
+                    outgoing.touch();
+                }
                 book.active = new_key;
             }
         }
@@ -187,6 +193,7 @@ impl Agents {
             prepare_acp(old.harness, &old.cwd, file.as_deref())?
         };
         ensure!(old.confirmed_idle(), "Session is busy");
+        self.standby.invalidate();
         old.stop();
         self.book
             .lock()
@@ -225,6 +232,8 @@ impl Agents {
     }
 
     pub fn reap(&self) {
+        let pressured = self.book.lock().unwrap().list.len() >= 6;
+        self.standby.reap(pressured);
         let mut to_stop = Vec::new();
         {
             let Ok(_guard) = self.switch.try_lock() else {
@@ -314,6 +323,7 @@ impl Agents {
 
     pub fn shutdown(&self) {
         self.draining.store(true, SeqCst);
+        self.standby.reap(true);
         // Bound the wait so `RunEvent::Exit` on the GTK main thread cannot
         // deadlock if a lifecycle call is stuck waiting on an RPC reply;
         // stopping the child processes below unblocks those requests promptly.

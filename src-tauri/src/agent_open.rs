@@ -160,6 +160,7 @@ impl Agents {
                     self.remove(&a)
                 }
                 existing = None;
+                self.standby.invalidate();
                 self.runtimes.lock().unwrap().remove(cwd);
             } else if file.is_none() {
                 // Short-circuit populated sessions before issuing synchronous RPC probes.

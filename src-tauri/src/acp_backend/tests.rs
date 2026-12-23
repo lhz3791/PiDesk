@@ -60,6 +60,7 @@ if (pendingPromptId) send({ jsonrpc: "2.0", id: pendingPromptId, result: { stopR
         dir.path().to_str().unwrap(),
         None,
         index.clone(),
+        None,
     )?;
     assert_eq!(backend.session_ref(), "acp://claude/ses_mock");
 
@@ -155,7 +156,8 @@ send({{ jsonrpc: "2.0", id: msg.id, result: {{}} }});
     }
     let index = Arc::new(SessionIndex::load(dir.path().join("acp-sessions.json")));
     let cwd = dir.path().to_str().unwrap();
-    let (backend, _rx) = AcpBackend::spawn(HarnessId::Claude, &wrapper, cwd, None, index.clone())?;
+    let (backend, _rx) =
+        AcpBackend::spawn(HarnessId::Claude, &wrapper, cwd, None, index.clone(), None)?;
     assert!(index.list(cwd).is_empty());
     backend.stop();
     assert_eq!(fs::read_to_string(&log_file)?, "ses_blank");
@@ -335,6 +337,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
         dir.path().to_str().unwrap(),
         Some("ses_test"),
         index,
+        None,
     )?;
     let initial = loop {
         if let Ok(Incoming::Batch(batch)) = rx.recv_timeout(Duration::from_secs(4)) {
@@ -390,5 +393,71 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
     assert_eq!(stats["contextUsage"]["tokens"], 1080);
     assert_eq!(stats["cost"], 0.33);
     backend.stop();
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn opencode_probes_during_session_open_and_degrades_on_failure() -> Result<()> {
+    use std::os::unix::fs::symlink;
+
+    for existing in [None, Some("ses_saved")] {
+        let dir = tempfile::tempdir()?;
+        let cwd = dir.path().to_str().unwrap();
+        let cli = dir.path().join("opencode");
+        // Use an existing executable. A concurrent fork can briefly inherit
+        // the writer of a freshly created script and make exec fail with ETXTBSY.
+        symlink("/bin/sh", &cli)?;
+        fs::write(dir.path().join("acp"), "exec node mock.cjs acp")?;
+        fs::write(dir.path().join("api"), "exec node mock.cjs api")?;
+        fs::write(
+            dir.path().join("mock.cjs"),
+            r#"
+const fs = require("node:fs");
+const send = msg => console.log(JSON.stringify(msg));
+// Both requests must be in flight before either can complete.
+function meet(mine, other, done) {
+  fs.writeFileSync(mine, "");
+  const end = Date.now() + 3000;
+  const timer = setInterval(() => {
+    if (Date.now() > end) process.exit(1);
+    if (!fs.existsSync(other)) return;
+    clearInterval(timer);
+    done();
+  }, 5);
+}
+if (process.argv.includes("api")) {
+  const root = "/api/session/{sessionID}/";
+  return meet("probe", "opening", () => send({paths:{
+    [root+"message"]:{get:{operationId:"session.message.list"}},
+    [root+"message/{messageID}"]:{get:{operationId:"session.message.get"}},
+    [root+"fork"]:{post:{operationId:"session.fork",requestBody:{
+      content:{"application/json":{schema:{properties:{before:{}}}}}}}}
+  }}));
+}
+require("node:readline").createInterface({input: process.stdin}).on("line", line => {
+  const {method, id} = JSON.parse(line);
+  if (method === "initialize") return send({id,result:{agentCapabilities:{loadSession:true}}});
+  if (method === "session/new" || method === "session/load") {
+    meet("opening", "probe", () => send({id,result:{sessionId:"ses_new"}}));
+  }
+});
+"#,
+        )?;
+        let index = Arc::new(SessionIndex::load(dir.path().join("index.json")));
+        let (backend, _rx) =
+            AcpBackend::spawn(HarnessId::OpenCode, &cli, cwd, existing, index, None)?;
+        assert_eq!(backend.session_id(), existing.unwrap_or("ses_new"));
+        assert_eq!(backend.capabilities()["fork"], true);
+
+        // A replacement binary invalidates cached capabilities. A failed
+        // optional probe must leave the new session usable without stale actions.
+        fs::remove_file(&cli)?;
+        symlink("/usr/bin/false", &cli)?;
+        let next = backend.switch_session(Some("ses_next"))?.unwrap();
+        assert_eq!(next.capabilities["fork"], false);
+        assert_eq!(backend.state()?["sessionId"], "ses_next");
+        backend.stop();
+    }
     Ok(())
 }

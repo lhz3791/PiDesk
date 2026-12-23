@@ -16,6 +16,7 @@ import type { ExtensionUiRequest, HarnessCapabilities } from "../src/shared/prot
 
 const mockPiState = vi.hoisted(() => ({
 	pendingUi: [] as ExtensionUiRequest[],
+	opening: null as { harnessId?: string; path?: string } | null,
 	harnesses: [] as unknown[],
 	activeHarness: "pi" as "pi" | "opencode" | "codex",
 	activeCapabilities: null as HarnessCapabilities | null,
@@ -66,6 +67,7 @@ import { HarnessLogo } from "../src/renderer/src/shared/ui";
 
 afterEach(() => {
 	mockPiState.pendingUi = [];
+	mockPiState.opening = null;
 	mockPiState.session = null;
 	mockPiState.harnesses = [];
 	mockPiState.activeHarness = "pi";
@@ -282,6 +284,21 @@ describe("multi-harness UI affordances", () => {
 		expect(html).toContain("pixel-model");
 		expect(html.indexOf("Codex CLI")).toBeLessThan(html.indexOf("pixel-model"));
 	});
+
+	it.each([{ harnessId: "opencode" }, { path: "acp://opencode/ses_saved" }])(
+		"shows the pending kernel immediately for %o",
+		(opening) => {
+			mockPiState.activeHarness = "codex";
+			mockPiState.harnesses = [
+				{ id: "codex", name: "Codex CLI" },
+				{ id: "opencode", name: "OpenCode" },
+			];
+			mockPiState.opening = opening;
+			const html = renderToStaticMarkup(createElement(ProjectStrip));
+			expect(html).toMatch(/<button[^>]*aria-busy="true"[^>]*disabled[^>]*title="Starting OpenCode…"/);
+			expect(html).toContain('class="strip-name">Starting OpenCode…');
+		},
+	);
 
 	it.each([{ isStreaming: true }, { isCompacting: true }])("disables the session switcher while busy %o", (session) => {
 		mockUiState.locale = "zh";

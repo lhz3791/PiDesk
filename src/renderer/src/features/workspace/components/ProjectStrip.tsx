@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
-import { harnessDisplayName } from "@shared/domain/harness";
+import { harnessDisplayName, harnessOfSession } from "@shared/domain/harness";
 
 import { usePiStore } from "../../../app/store";
 import { useT } from "../../../i18n";
@@ -18,13 +18,20 @@ function HarnessChip() {
 
 	const harnesses = usePiStore((state) => state.harnesses);
 	const activeHarness = usePiStore((state) => state.activeHarness);
+	const target = usePiStore(({ opening }) =>
+		opening?.path ? harnessOfSession({ path: opening.path }) : opening?.harnessId,
+	);
+	const switching = target !== undefined && target !== activeHarness;
 	const busy = usePiStore((state) => Boolean(state.session?.isStreaming || state.session?.isCompacting));
 	const hasMessages = usePiStore((state) => Boolean(state.session?.messageCount || state.items.length));
 	const newSession = usePiStore((state) => state.newSession);
 
 	if (harnesses.length <= 1) return null;
-	const label = harnessDisplayName(activeHarness, harnesses);
-	const title = t(busy ? "harness.switchBusy" : hasMessages ? "harness.switchWithHistory" : "harness.switch");
+	const name = harnessDisplayName(target ?? activeHarness, harnesses);
+	const label = switching ? t("empty.starting", { name }) : name;
+	const title = switching
+		? label
+		: t(busy ? "harness.switchBusy" : hasMessages ? "harness.switchWithHistory" : "harness.switch");
 
 	return (
 		<div className="strip-wrap" ref={wrapRef}>
@@ -34,12 +41,13 @@ function HarnessChip() {
 				data-open={open}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				disabled={busy}
+				aria-busy={switching}
+				disabled={busy || switching}
 				title={title}
 				aria-label={title}
 				onClick={() => setOpen((value) => !value)}
 			>
-				<HarnessLogo harness={activeHarness} size={13} />
+				<HarnessLogo harness={target ?? activeHarness} size={13} />
 				<span className="strip-name">{label}</span>
 				<ChevronDownIcon size={11} />
 			</button>
