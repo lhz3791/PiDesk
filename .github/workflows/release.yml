@@ -10,6 +10,11 @@ on:
         description: Optional release notes
         required: false
         default: ""
+      skip_macos:
+        description: Skip macOS build and publish Linux + Windows only
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -105,6 +110,7 @@ jobs:
 
   build-macos:
     needs: prepare
+    if: ${{ inputs.skip_macos != true && github.event.inputs.skip_macos != 'true' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
@@ -151,6 +157,12 @@ jobs:
 
   publish:
     needs: [prepare, build-linux, build-windows, build-macos]
+    if: >-
+      !cancelled() &&
+      needs.prepare.result == 'success' &&
+      needs.build-linux.result == 'success' &&
+      needs.build-windows.result == 'success' &&
+      (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -188,12 +200,16 @@ jobs:
             --skip-build
             --rpm "release/ci-artifacts/linux-packages/pidesk-desktop-${version}-1.x86_64.rpm"
             --win-installer "${win_exe}"
-            --mac-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz"
-            --mac-x64-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-x86_64.app.tar.gz"
             --extra-asset "${win_msi}"
-            --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_aarch64.dmg"
-            --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_x64.dmg"
           )
+          if [[ "${{ needs.build-macos.result }}" == "success" ]]; then
+            args+=(
+              --mac-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz"
+              --mac-x64-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-x86_64.app.tar.gz"
+              --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_aarch64.dmg"
+              --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_x64.dmg"
+            )
+          fi
           if [[ -n "${RELEASE_NOTES}" ]]; then
             args+=(--notes "${RELEASE_NOTES}")
           fi
