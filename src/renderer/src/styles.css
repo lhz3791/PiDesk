@@ -2832,6 +2832,50 @@ button.split-pane-title:hover .split-pane-name {
 	gap: 0;
 }
 
+.transcript-opening {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 32px 0;
+	font-size: var(--font-ui);
+	color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.topbar-title,
+	.transcript[data-entering="true"] {
+		animation: session-enter 160ms ease-out;
+	}
+
+	/* Keep a fast switch from flashing loading text. */
+	.transcript-opening {
+		animation: session-enter 120ms 120ms ease-out backwards;
+	}
+
+	.transcript-opening::before {
+		content: "";
+		width: 12px;
+		height: 12px;
+		border: 2px solid var(--border);
+		border-top-color: var(--accent);
+		border-radius: 50%;
+		animation: session-spin 800ms linear infinite;
+	}
+}
+
+@keyframes session-enter {
+	from {
+		opacity: 0;
+		transform: translateX(8px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
 .transcript-inner > * + * {
 	margin-top: 18px;
 }

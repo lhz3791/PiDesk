@@ -96,8 +96,8 @@ impl Agents {
             self.remember_workspace_async(cwd);
         }
         if !ready && !background && file.is_some() && a.ready.load(SeqCst) {
-            if let Ok(messages) = self.live_messages(&a) {
-                crate::transcript::attach_transcript_tail(&mut reply, messages);
+            if let Ok(messages) = self.live_tail(&a) {
+                crate::transcript::attach_page(&mut reply, messages);
             }
         }
         Ok(reply)
@@ -121,6 +121,7 @@ impl Agents {
         let seq = (!background).then(|| self.open_seq.fetch_add(1, SeqCst) + 1);
         let is_stale = |s: Option<u64>| s.is_some_and(|n| self.open_seq.load(SeqCst) != n);
         let file = options["sessionPath"].as_str();
+        let has_transcript = options["hasTranscript"] == true;
         let requested_harness = if let Some(path) = file {
             SessionRef::parse(path)?.harness
         } else if let Some(raw) = options["harnessId"].as_str() {
@@ -282,7 +283,8 @@ impl Agents {
                         ensure!(!is_stale(seq), "Session switch superseded");
                     }
                 }
-                let reused = self.try_reuse_idle_unlocked(&cand, cwd, file, next_key, seq);
+                let reused =
+                    self.try_reuse_idle_unlocked(&cand, cwd, file, has_transcript, next_key, seq);
                 drop(guard);
                 if let Some(reply) = reused {
                     return reply;
@@ -414,15 +416,15 @@ impl Agents {
             self.remember_workspace_async(cwd);
         }
         let needs_transcript = if background {
-            options["hasTranscript"] != true
+            !has_transcript
         } else {
-            file.is_some()
+            file.is_some() && !(requested_harness == HarnessId::Pi && has_transcript)
         };
         if needs_transcript && committed.ready.load(SeqCst) {
             let expected_key = committed.key();
-            if let Ok(messages) = self.live_messages(&committed) {
+            if let Ok(messages) = self.live_tail(&committed) {
                 if committed.harness != HarnessId::Pi || committed.key() == expected_key {
-                    crate::transcript::attach_transcript_tail(&mut reply, messages);
+                    crate::transcript::attach_page(&mut reply, messages);
                 }
             }
         }

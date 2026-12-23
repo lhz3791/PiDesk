@@ -17,6 +17,16 @@ import { SCROLLBAR_HIT_PX } from "../src/renderer/src/shared/lib/stick-to-bottom
 import { css, mediaBlock, rule } from "./helpers/layout";
 
 describe("app layout", () => {
+	it("animates the incoming viewport independently of history and respects reduced motion", () => {
+		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
+		expect(motion).toMatch(
+			/\.topbar-title,\s*\.transcript\[data-entering="true"\]\s*\{\s*animation: session-enter 160ms ease-out/,
+		);
+		expect(motion).toContain("animation: session-enter 120ms 120ms ease-out backwards");
+		expect(rule(".transcript-opening")).toContain("color: var(--text-muted)");
+		expect(css).toMatch(/@keyframes session-enter\s*\{\s*from\s*\{\s*opacity: 0;\s*transform: translateX\(8px\)/);
+	});
+
 	it("truncates a command used as the tool name before it pushes the status out of the chip", () => {
 		const name = rule(".tool-name");
 		expect(name).toContain("flex: 0 1 auto");

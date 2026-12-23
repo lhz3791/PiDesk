@@ -118,7 +118,7 @@ export interface PiInvokeMap {
 	"pi:set-config-option": { args: [optionId: string, value: string]; result: HarnessConfigOption[] };
 
 	"pi:new-session": { args: [cwd?: string, harnessId?: HarnessId]; result: PiStatusPayload };
-	"pi:switch-session": { args: [path: string, cwd?: string]; result: PiStatusPayload };
+	"pi:switch-session": { args: [path: string, cwd?: string, hasTranscript?: boolean]; result: PiStatusPayload };
 	"pi:open-background": { args: [path: string, cwd?: string, hasTranscript?: boolean]; result: PiStatusPayload };
 	"pi:retain-sessions": { args: [keys: string[]]; result: void };
 	"pi:list-sessions": { args: [cwd: string]; result: SessionSummary[] };

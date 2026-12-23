@@ -69,6 +69,8 @@ fn warm_session_yields_to_process_pressure_without_retiring_busy_or_pinned_agent
     Ok(())
 }
 
+mod pi_switch;
+
 #[cfg(unix)]
 mod switching;
 

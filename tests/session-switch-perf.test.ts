@@ -148,6 +148,86 @@ describe("session switch performance optimizations", () => {
 		await pendingAfterForget;
 	});
 
+	it("keeps the preview through key retirement and activates before Pi returns the live page", async () => {
+		const store = await freshStore();
+		bridge.switchSession.mockResolvedValueOnce(ready("k-b", sessionB.path, { transcript: history("B") }));
+		await store.getState().switchSession(sessionB.path);
+		expect(bridge.switchSession).toHaveBeenCalledWith(sessionB.path, "/w");
+
+		let finish!: (page: TranscriptPage) => void;
+		bridge.getMessagesPage.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+		bridge.switchSession.mockResolvedValueOnce(ready("k-a2", sessionA.path));
+		const pending = store.getState().switchSession(sessionA.path);
+		expect(bridge.switchSession).toHaveBeenCalledWith(sessionA.path, "/w", true);
+		store.getState().handleStatus({ status: "stopped", retired: true, sessionKey: "k-b", sessionPath: sessionB.path });
+		expect(store.getState().openingPreview?.path).toBe(sessionA.path);
+		expect(store.getState().opening?.path).toBe(sessionA.path);
+		await pending;
+		expect(store.getState().activeSessionKey).toBe("k-a2");
+		expect(store.getState().opening).toBeNull();
+		expect(store.getState().items[0]?.text).toBe("cached A");
+		expect(bridge.getMessagesPage).toHaveBeenCalledWith("k-a2", Number.MAX_SAFE_INTEGER);
+		expect(bridge.getMessages).not.toHaveBeenCalled();
+		finish({ messages: history("live A"), offset: 9, total: 10, hasMore: true });
+		await vi.waitFor(() => expect(store.getState().items[0]?.text).toBe("live A"));
+		expect(store.getState().transcriptOffset).toBe(9);
+		expect(store.getState().transcriptTotal).toBe(10);
+	});
+
+	it("does not overwrite a new prompt with a late cached-session refresh", async () => {
+		const store = await freshStore();
+		const { pushOptimisticUser } = await import("../src/renderer/src/features/chat/buffers");
+		bridge.switchSession.mockResolvedValueOnce(ready("k-b", sessionB.path, { transcript: history("B") }));
+		await store.getState().switchSession(sessionB.path);
+		let finish!: (page: TranscriptPage) => void;
+		bridge.getMessagesPage.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+		bridge.switchSession.mockResolvedValueOnce(ready("k-a2", sessionA.path));
+		await store.getState().switchSession(sessionA.path);
+		pushOptimisticUser("new prompt", undefined);
+		finish({ messages: history("old A"), offset: 0, total: 1, hasMore: false });
+		await vi.waitFor(() => expect(store.getState().transcriptRead).toBeUndefined());
+		expect(store.getState().items.map((row) => row.text)).toEqual(["cached A", "new prompt"]);
+	});
+
+	it("starts the native request immediately and gives the target a paint before mounting a fast reply", async () => {
+		const store = await freshStore();
+		let paint!: FrameRequestCallback;
+		vi.stubGlobal("document", { hidden: false, title: "" });
+		vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+			paint = callback;
+			return 1;
+		});
+		bridge.switchSession.mockResolvedValueOnce(ready("k-b", sessionB.path, { transcript: history("B") }));
+		const switching = store.getState().switchSession(sessionB.path);
+		expect(bridge.switchSession).toHaveBeenCalledWith(sessionB.path, "/w");
+		await Promise.resolve();
+		store.getState().handleStatus(ready("k-a1", sessionA.path));
+		expect(store.getState().opening?.path).toBe(sessionB.path);
+		expect(store.getState().items[0]?.text).toBe("cached A");
+		paint(0);
+		await switching;
+		expect(store.getState().items[0]?.text).toBe("B");
+		expect(store.getState().opening).toBeNull();
+	});
+
+	it("can reselect the outgoing view before its native key has moved", async () => {
+		const store = await freshStore();
+		let finish!: (reply: PiStatusPayload) => void;
+		bridge.switchSession.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+		bridge.switchSession.mockResolvedValueOnce(ready("k-a2", sessionA.path, { transcript: history("current A") }));
+		const away = store.getState().switchSession(sessionB.path);
+		await store.getState().switchSession(sessionB.path);
+		expect(bridge.switchSession).toHaveBeenCalledTimes(1);
+		const back = store.getState().switchSession(sessionA.path);
+		expect(store.getState().opening?.path).toBe(sessionA.path);
+		expect(bridge.switchSession).toHaveBeenCalledTimes(1);
+		finish(ready("k-b", sessionB.path, { transcript: history("late B") }));
+		await Promise.all([away, back]);
+		expect(bridge.switchSession).toHaveBeenCalledTimes(2);
+		expect(store.getState().activeSessionKey).toBe("k-a2");
+		expect(store.getState().items[0]?.text).toBe("current A");
+	});
+
 	it("skips refreshSessions on same-workspace switches between listed sessions", async () => {
 		const store = await freshStore();
 		bridge.switchSession.mockResolvedValueOnce(ready("k-b", "/w/b.jsonl", { transcript: history("B") }));

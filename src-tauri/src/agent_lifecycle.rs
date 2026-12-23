@@ -30,6 +30,7 @@ impl Agents {
         prev: &Arc<Agent>,
         cwd: &str,
         file: Option<&str>,
+        has_transcript: bool,
         next_id: impl FnOnce() -> String,
         seq: Option<u64>,
     ) -> Option<Result<Value>> {
@@ -55,7 +56,9 @@ impl Agents {
             *prev.path.lock().unwrap() = file.map(str::to_owned);
             *prev.run.lock().unwrap() = Run::default();
             let (state_res, msgs_res) = thread::scope(|scope| {
-                let msgs_handle = file.is_some().then(|| scope.spawn(|| self.live_messages(prev)));
+                // A cached Pi view refreshes its live page by the new key after activation.
+                let msgs_handle = (file.is_some() && !has_transcript)
+                    .then(|| scope.spawn(|| self.live_tail(prev)));
                 let state_res = prev.state();
                 let msgs_res = msgs_handle.and_then(|h| h.join().ok()).and_then(Result::ok);
                 (state_res, msgs_res)
@@ -98,7 +101,7 @@ impl Agents {
             let Ok(state) = prev.state() else {
                 return None;
             };
-            let msgs = file.is_some().then(|| self.live_messages(prev).ok()).flatten();
+            let msgs = file.is_some().then(|| self.live_tail(prev).ok()).flatten();
             (state, msgs)
         };
 
@@ -123,7 +126,7 @@ impl Agents {
         prev.touch();
         // Tell the renderer the old session key is retired; its path-keyed cache
         // preserves rendered messages without keeping the old live buffer.
-        let mut stopped = json!({"status":"stopped","connection":{"kind":"local"},"cwd":prev.cwd,"runtime":prev.runtime});
+        let mut stopped = json!({"status":"stopped","retired":true,"connection":{"kind":"local"},"cwd":prev.cwd,"runtime":prev.runtime});
         Agent::tag_with(&mut stopped, &old_key, old_path.as_deref());
         self.events.emit("pi:status", stopped);
 
@@ -137,7 +140,7 @@ impl Agents {
         }
         reply["state"] = state;
         if let Some(messages) = transcript {
-            crate::transcript::attach_transcript_tail(&mut reply, messages);
+            crate::transcript::attach_page(&mut reply, messages);
         }
         Some(Ok(reply))
     }

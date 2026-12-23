@@ -71,7 +71,7 @@ describe("session row indicator", () => {
 		);
 		// The click lights the row before the answer names the session, and the
 		// open's own `activePath` holds it afterwards. No pulse, no faded text.
-		expect(sidebar).toContain("const isActive = activePath === entry.path || openingPath === entry.path;");
+		expect(sidebar).toContain("const isActive = (openingPath ?? activePath) === entry.path;");
 		const tree = readFileSync(
 			fileURLToPath(new URL("../src/renderer/src/features/sessions/components/ProjectTree.tsx", import.meta.url)),
 			"utf8",
@@ -141,7 +141,7 @@ describe("session row indicator", () => {
 		// A double click reports twice before the first answer lands; the store drops
 		// the second so one row cannot start two switches.
 		const store = readFileSync(fileURLToPath(new URL("../src/renderer/src/app/store.ts", import.meta.url)), "utf8");
-		expect(store).toContain("path === get().opening?.path");
+		expect(store).toContain("path === (get().opening?.path ?? get().activePath)");
 	});
 
 	it("keeps the archive one click away in the project heading", () => {

@@ -290,14 +290,13 @@ describe("background sessions", () => {
 });
 
 describe("optimistic session switching", () => {
-	it("keeps the conversation on screen while the switch is in flight", async () => {
+	it("keeps the outgoing conversation in memory while the switch is in flight", async () => {
 		const store = await freshStore();
 		let answer!: (payload: PiStatusPayload) => void;
 		bridge.switchSession.mockImplementationOnce(() => new Promise<PiStatusPayload>((resolve) => (answer = resolve)));
 
 		const switching = store.getState().switchSession("/b.jsonl");
-		// The click answers in the row (`opening`) and blocks the composer, but the
-		// screen holds the old chat until the answer can swap it in one paint.
+		// The renderer follows the pending path. Incoming events still belong to the old key.
 		expect(store.getState().opening).toEqual({ path: "/b.jsonl" });
 		expect(store.getState().status).toBe("ready");
 		expect(store.getState().items.map((item) => item.text)).toEqual(["hello"]);

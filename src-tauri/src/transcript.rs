@@ -29,6 +29,9 @@ pub fn slice_page(messages: Value, before: Option<usize>, limit: usize) -> (Valu
         start -= 1;
         steps += 1;
     }
+    if start == 0 && end == total {
+        return (Value::Array(rows), 0, total);
+    }
     let page = rows.drain(start..end).collect();
     (Value::Array(page), start, total)
 }
@@ -39,7 +42,10 @@ pub fn slice_tail(messages: Value, limit: usize) -> (Value, usize, usize) {
 }
 
 pub fn attach_transcript_tail(reply: &mut Value, messages: Value) {
-    let (tail, offset, total) = slice_page(messages, None, INITIAL_TRANSCRIPT_TAIL);
+    attach_page(reply, slice_page(messages, None, INITIAL_TRANSCRIPT_TAIL));
+}
+
+pub fn attach_page(reply: &mut Value, (tail, offset, total): (Value, usize, usize)) {
     reply["transcript"] = tail;
     if offset > 0 {
         reply["transcriptOffset"] = json!(offset);
@@ -49,20 +55,20 @@ pub fn attach_transcript_tail(reply: &mut Value, messages: Value) {
 
 impl Agents {
     pub fn messages_page(&self, agent: &Agent, before: usize, limit: usize) -> Result<Value> {
-        let messages = if agent.has_backend() {
-            self.live_messages(agent)?
+        let (page, offset, total) = if agent.has_backend() {
+            self.live_page(agent, Some(before), limit)?
         } else {
             let path = agent.file();
             ensure!(
                 agent.harness == crate::harness::HarnessId::Pi,
                 "agent is not running"
             );
-            match path {
+            let messages = match path {
                 Some(file) => self.stored_messages(&file)?,
                 None => Value::Array(Vec::new()),
-            }
+            };
+            slice_page(messages, Some(before), limit)
         };
-        let (page, offset, total) = slice_page(messages, Some(before), limit);
         Ok(json!({
             "messages": page,
             "offset": offset,
@@ -76,29 +82,48 @@ impl Agents {
         transcript(BufReader::new(file), &self.events.history)
     }
     pub fn live_messages(&self, agent: &Agent) -> Result<Value> {
+        Ok(self.live_page(agent, None, usize::MAX)?.0)
+    }
+
+    pub fn live_tail(&self, agent: &Agent) -> Result<(Value, usize, usize)> {
+        self.live_page(agent, None, INITIAL_TRANSCRIPT_TAIL)
+    }
+
+    fn live_page(
+        &self,
+        agent: &Agent,
+        before: Option<usize>,
+        limit: usize,
+    ) -> Result<(Value, usize, usize)> {
+        // Pi returns the entire branch. Only hash and cache large tool results
+        // for the page that will actually be sent to the renderer.
+        let project = |mut data: Value| {
+            let (rows, offset, total) = slice_page(data["messages"].take(), before, limit);
+            (self.events.history.rows(rows), offset, total)
+        };
         if agent.harness != crate::harness::HarnessId::Pi {
-            let mut data = agent.backend()?.get_messages()?;
-            return Ok(self.events.history.rows(data["messages"].take()));
+            return Ok(project(agent.backend()?.get_messages()?));
         }
+        let stored = |path: &str| Ok(slice_page(self.stored_messages(path)?, before, limit));
         let path = agent.file();
         // Large sessions exceed the single-line RPC frame budget; read the saved
         // transcript directly instead of waiting on an overflowed `get_messages` reply.
         if let Some(file) = path.as_deref() {
             if let Ok(len) = self.sessions.open(file).and_then(|f| Ok(f.metadata()?.len())) {
                 if len >= crate::rpc::MAX_STDOUT_LINE as u64 {
-                    return self.stored_messages(file);
+                    return stored(file);
                 }
             }
         }
         match agent.ask(json!({"type":"get_messages"})) {
-            Ok(mut data) => Ok(self.events.history.rows(data["messages"].take())),
+            Ok(data) => Ok(project(data)),
             Err(err) => {
                 if err
                     .to_string()
                     .contains(crate::rpc::RPC_FRAME_OVERFLOW_ERROR)
                 {
                     if let Some(file) = path.as_deref() {
-                        return self.stored_messages(file);
+                        return stored(file);
                     }
                 }
                 Err(err)

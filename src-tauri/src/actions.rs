@@ -87,7 +87,10 @@ impl Agents {
                 );
                 let page = self.messages_page(&a, before, limit)?;
                 let _guard = self.switch.lock().unwrap();
-                ensure!(a.key() == key && self.is_active(&a), "Session changed");
+                ensure!(
+                    !a.switching.load(SeqCst) && a.key() == key && self.is_active(&a),
+                    "Session changed"
+                );
                 return Ok(page);
             }
             "pi:session-usage" | "pi:session-tree" => return self.history(channel, first.as_str()),

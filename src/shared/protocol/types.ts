@@ -595,6 +595,8 @@ export type PiStatus = "starting" | "ready" | "reconnecting" | "error" | "stoppe
 
 export interface PiStatusPayload {
 	status: PiStatus;
+	/** The old key was retired by an in-process switch. */
+	retired?: boolean;
 	message?: string;
 	stderr?: string;
 	runtime?: PiRuntimeInfo;
@@ -1304,7 +1306,7 @@ export interface PiBridge {
 
 	/** Opens a new session in `cwd` (the open workspace when omitted). */
 	newSession(cwd?: string, harnessId?: HarnessId): Promise<PiStatusPayload>;
-	switchSession(sessionPath: string, cwd?: string): Promise<PiStatusPayload>;
+	switchSession(sessionPath: string, cwd?: string, hasTranscript?: boolean): Promise<PiStatusPayload>;
 	/**
 	 * Boots a process for one session without moving the shared agent's active
 	 * session. A split pane watches that process while the main column keeps the

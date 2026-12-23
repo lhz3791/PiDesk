@@ -67,7 +67,9 @@ export default function App() {
 	});
 	const initializeUi = useUiStore((state) => state.initialize);
 	const initialize = usePiStore((state) => state.initialize);
-	const title = useActiveSessionTitle();
+	const openingPath = usePiStore((state) => state.opening?.path);
+	const titlePath = usePiStore((state) => state.opening?.path ?? state.activePath);
+	const title = useActiveSessionTitle(openingPath);
 	const status = usePiStore((state) => state.status);
 	const statusMessage = usePiStore((state) => state.statusMessage);
 	const statusStderr = usePiStore((state) => state.statusStderr);
@@ -76,14 +78,14 @@ export default function App() {
 	// A boolean, not the fields: the transcript must yield its place to the
 	// inline viewer without App re-rendering on unrelated store writes.
 	const viewerOpen = usePiStore(
-		(state) => state.previewPath !== null || state.diffChange !== null || state.commitFile !== null,
+		(state) => !openingPath && (state.previewPath !== null || state.diffChange !== null || state.commitFile !== null),
 	);
 	// A primitive, so a pane folding an event does not re-render the whole shell.
 	const splitCount = usePiStore((state) => state.extraPanes.length);
 	const splitDrop = useSplitDropTarget();
 	// The archived preview takes the column the same way a viewer does. Its object
 	// changes only when a preview is opened, loaded or closed.
-	const sessionPreview = usePiStore((state) => state.sessionPreview);
+	const sessionPreview = usePiStore((state) => (openingPath ? null : state.sessionPreview));
 	const hasExtensionDialog = usePiStore((state) => state.pendingUi.length > 0);
 
 	useEffect(() => {
@@ -214,11 +216,11 @@ export default function App() {
 					<SessionPreviewHeader preview={sessionPreview} />
 				) : splitCount > 0 ? null : (
 					<div className="topbar">
-						<div className="topbar-title">
+						<div className="topbar-title" key={titlePath}>
 							<h1 title={title}>{title}</h1>
-							<span className="topbar-subtitle">{sessionId?.slice(0, 8)}</span>
+							<span className="topbar-subtitle">{openingPath ? null : sessionId?.slice(0, 8)}</span>
 						</div>
-						<SessionHeaderActions />
+						{openingPath ? null : <SessionHeaderActions />}
 					</div>
 				)}
 

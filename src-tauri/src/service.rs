@@ -220,7 +220,7 @@ impl Service {
             }
             _ => (
                 &args[1],
-                json!({"sessionPath":string(&args[0])?,"hasTranscript":background && args[2] == true}),
+                json!({"sessionPath":string(&args[0])?,"hasTranscript":args[2] == true}),
             ),
         };
         let cwd = self.root(dir)?;

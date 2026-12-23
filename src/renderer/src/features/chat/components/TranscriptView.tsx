@@ -1,15 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { harnessDisplayName } from "@shared/domain/harness";
 
 import { useT } from "../../../i18n";
 import { Icon } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
-import { activeBlock } from "../lib/transcript";
+import { activeBlock, type TranscriptItem } from "../lib/transcript";
 import { useStickToBottom } from "../lib/use-stick-to-bottom";
 import { PiSetupGuide } from "./PiSetupGuide";
 import { SearchBar } from "./SearchBar";
-import { StreamingItem, TranscriptList, TranscriptToolsContext } from "./Transcript";
+import { StreamingItem, TranscriptList, TranscriptReadOnlyContext, TranscriptToolsContext } from "./Transcript";
 import { TranscriptScrollbar } from "./TranscriptScrollbar";
 
 function JumpToBottomIcon() {
@@ -20,29 +20,38 @@ function JumpToBottomIcon() {
 	);
 }
 
+const NO_ITEMS: TranscriptItem[] = [];
+
 export function TranscriptView() {
+	const target = usePiStore((state) => state.opening?.path ?? state.activePath);
+	const pending = usePiStore((state) => !!state.opening?.path && state.opening.path !== state.activePath);
+	// One scroller per target. Activation keeps the same animation and scroll observers.
+	return <TranscriptSurface key={target} pending={pending} />;
+}
+
+function TranscriptSurface({ pending }: { pending: boolean }) {
 	const t = useT();
-	const items = usePiStore((state) => state.items);
-	const openingPreview = usePiStore((state) => state.openingPreview);
-	const activePath = usePiStore((state) => state.activePath);
+	const opening = usePiStore((state) => state.opening);
+	const [entering] = useState(!!opening?.path);
+	const items = usePiStore((state) => (pending ? NO_ITEMS : state.items));
+	const openingPreview = usePiStore((state) => (pending ? state.openingPreview : null));
 	const transcriptOffset = usePiStore((state) => state.transcriptOffset);
 	const loadingEarlier = usePiStore((state) => state.loadingEarlier);
 	const loadEarlierMessages = usePiStore((state) => state.loadEarlierMessages);
 	// Only StreamingItem needs the deltas. ResizeObserver follows the rendered
 	// content, so the scroller need not measure layout for every incoming token.
-	const streaming = usePiStore((state) => state.streaming !== null);
+	const streaming = usePiStore((state) => !pending && state.streaming !== null);
 	const widgets = usePiStore((state) => state.widgets);
 	const status = usePiStore((state) => state.status);
-	// Keying the list on the session path keeps the reveal window stable across
-	// `openingPreview` -> `commitOpen` without remounting cached items.
-	const sessionKey = usePiStore((state) => state.activeSessionKey);
 	// A jump from the history outline: the list reveals the item, scrolls to it and
 	// marks it for a moment.
 	const focus = usePiStore((state) => state.transcriptFocus);
-	const displayItems = openingPreview ? openingPreview.items : items;
-	const displayStreaming = openingPreview ? false : streaming;
-	const displayOffset = openingPreview ? openingPreview.transcriptOffset : transcriptOffset;
-	const listKey = openingPreview?.path ?? activePath ?? sessionKey ?? "session";
+	// Mount the first page at lower priority. Subsequent live events stay synchronous.
+	const ready = useDeferredValue(!pending || !!openingPreview, !entering);
+	const waiting = !ready || (pending && !openingPreview);
+	const displayItems = waiting ? NO_ITEMS : (openingPreview?.items ?? items);
+	const displayStreaming = !waiting && streaming;
+	const displayOffset = pending || waiting ? 0 : transcriptOffset;
 
 	const { ref, atBottom, scrollToBottom, scrollToElement, setScrollTop, beginScrollbarDrag } =
 		useStickToBottom<HTMLDivElement>([displayItems, displayStreaming]);
@@ -94,10 +103,6 @@ export function TranscriptView() {
 	}, [ref, displayOffset, openingPreview, transcriptOffset, loadEarlierMessages]);
 
 	const widgetLines = useMemo(() => Object.values(widgets).flat(), [widgets]);
-	// While an open is pending the previous conversation stays on screen until the
-	// answer swaps it, so the placeholder only covers the one case with nothing to
-	// hold: the view the user left had no messages yet.
-	const opening = usePiStore((state) => state.opening);
 	const dormant = usePiStore((state) => state.dormant);
 	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const activeHarness = usePiStore((state) => state.activeHarness);
@@ -116,11 +121,10 @@ export function TranscriptView() {
 
 	const listElement = (
 		<TranscriptList
-			key={listKey}
 			items={displayItems}
 			active={active}
 			containerRef={ref}
-			focus={focus}
+			focus={pending ? undefined : focus}
 			scrollTo={scrollToElement}
 		/>
 	);
@@ -131,8 +135,8 @@ export function TranscriptView() {
 			    find bar; it must sit outside the scroller so scrolling does not
 			    move it, and the scroller's ref is how the highlight pass reaches
 			    the text without any transcript component knowing about search. */}
-			<SearchBar container={ref} />
-			<div className="transcript" ref={ref}>
+			{pending ? null : <SearchBar container={ref} />}
+			<div className="transcript" ref={ref} data-entering={entering || undefined} aria-busy={!!opening || waiting}>
 				<div className="transcript-inner">
 					{displayOffset > 0 && !openingPreview ? (
 						<div className="transcript-load-earlier" ref={topSentinelRef}>
@@ -148,7 +152,11 @@ export function TranscriptView() {
 							</button>
 						</div>
 					) : null}
-					{displayItems.length === 0 && !displayStreaming ? (
+					{waiting ? (
+						<div className="transcript-opening" role="status">
+							{t("transcript.opening")}
+						</div>
+					) : displayItems.length === 0 && !displayStreaming ? (
 						runtimeMissing ? (
 							<PiSetupGuide />
 						) : opening && !dormant ? (
@@ -169,15 +177,15 @@ export function TranscriptView() {
 								<p>{t("empty.body", { name: harnessName })}</p>
 							</div>
 						)
-					) : openingPreview ? (
-						<TranscriptToolsContext.Provider value={openingPreview.tools}>
-							{listElement}
-						</TranscriptToolsContext.Provider>
 					) : (
-						listElement
+						<TranscriptReadOnlyContext.Provider value={!!opening}>
+							<TranscriptToolsContext.Provider value={openingPreview?.tools ?? null}>
+								{listElement}
+							</TranscriptToolsContext.Provider>
+						</TranscriptReadOnlyContext.Provider>
 					)}
-					{openingPreview ? null : <StreamingItem following={atBottom} />}
-					{!openingPreview && widgetLines.length > 0 ? (
+					{pending || waiting ? null : <StreamingItem following={atBottom} />}
+					{!pending && !waiting && widgetLines.length > 0 ? (
 						<div className="tool-chip">
 							<div className="tool-chip-body">
 								<pre className="tool-pre">{widgetLines.join("\n")}</pre>

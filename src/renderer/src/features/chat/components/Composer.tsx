@@ -87,10 +87,8 @@ export function Composer() {
 	const harnessName = harnessDisplayName(activeHarness, harnesses);
 	const canSteer = usePiStore((state) => supportsSteering(state.activeCapabilities));
 	const configOptions = usePiStore((state) => state.configOptions);
-	// An open blocks its send, not its draft: the conversation can be replaced
-	// under the composer (the previous one stays until the answer lands) and a
-	// session that is still loading takes no input, so `opening` is the window the
-	// send has to wait out. The text itself stays editable throughout.
+	// The visible target can change before its process is ready. Hold send
+	// until activation, while leaving the draft editable.
 	const opening = usePiStore((state) => state.opening);
 	const sendPrompt = usePiStore((state) => state.sendPrompt);
 	const abort = usePiStore((state) => state.abort);

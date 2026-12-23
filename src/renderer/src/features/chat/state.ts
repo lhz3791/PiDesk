@@ -334,19 +334,29 @@ export function createChatActions(
 			set({ searchOpen: false });
 		},
 
-		async loadTranscript() {
+		async loadTranscript(range = "all") {
 			const key = get().activeSessionKey;
 			if (!key) return;
 			const read = Symbol();
 			set({ transcriptRead: read });
 			try {
-				const messages = await window.pi.getMessages(key);
+				const { items, tools } = get();
+				const page =
+					range === "tail" && window.pi.getMessagesPage
+						? await window.pi.getMessagesPage(key, Number.MAX_SAFE_INTEGER)
+						: undefined;
+				const messages = page?.messages ?? (await window.pi.getMessages(key));
 				if (get().activeSessionKey !== key || get().transcriptRead !== read) return;
+				// A prompt, live event or earlier page may already have updated the cached view.
+				if (range === "tail" && (get().items !== items || get().tools !== tools)) {
+					set({ transcriptRead: undefined });
+					return;
+				}
 				discardSessionReplay(key);
 				set({
 					transcriptRead: undefined,
-					transcriptOffset: 0,
-					transcriptTotal: messages.length,
+					transcriptOffset: page?.offset ?? 0,
+					transcriptTotal: page?.total ?? messages.length,
 					loadingEarlier: false,
 					items: itemsFromMessages(messages, useUiStore.getState().locale),
 					tools: toolsFromMessages(messages),

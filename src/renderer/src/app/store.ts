@@ -21,11 +21,12 @@ import { createSessionActions, runningSessionsFrom } from "../features/sessions/
 import { createSplitActions } from "../features/split/state";
 import { tauriCore } from "./bridge-tauri";
 import type { StoreApi } from "./store-api";
+import { openWorkspaceSession, switchSavedSession } from "./session-switch";
 import { restartAgent } from "./restart-agent";
 import { DEFAULT_CHARS_PER_TOKEN } from "../features/chat/model";
 import { createChatActions } from "../features/chat/state";
 import { createExtensionActions } from "../features/dialogs/state";
-import { forgetSessionPath, getPathSnapshot, markSessionUsed } from "../features/chat/buffers";
+import { forgetSessionPath, markSessionUsed } from "../features/chat/buffers";
 import { invalidateDetailsCache, refreshSessionDetails, setCachedDetails } from "./details-cache";
 import {
 	adoptBootstrap,
@@ -37,7 +38,6 @@ import {
 	handleStartFailure,
 	isCodexBlank,
 	missingRuntimePatch,
-	openWorkspaceSession,
 	reportOpenFailure,
 	retryPiRuntime,
 	statusFields,
@@ -234,15 +234,13 @@ export const usePiStore = create<PiStore>((set, get) => {
 			// The answer only feeds a notice, so it is fetched while pi boots instead of
 			// delaying every start by another filesystem round trip.
 			const trust = window.pi.getProjectTrust(cwd).catch(() => null) as Promise<ProjectTrustState | null>;
-			// A (re)start replaces the process: the old conversation stays on screen
-			// until the answer names the next session, and `opening` holds the send. The
-			// MCP report belongs to the process that probed the servers, so the new one
-			// starts without a stale grey row and fills its own in when it settles.
+			// Show the destination while switching workspaces. A restart stays on
+			// the same view, with a fresh MCP report from the replacement process.
 			if (options?.restart) invalidateDetailsCache(options.harnessId ?? get().activeHarness, cwd);
 			set({
 				...statusFields({ status: "starting" }),
 				dormant: false,
-				opening: {},
+				opening: options?.sessionPath && !options.restart ? { path: options.sessionPath } : {},
 				openingPreview: null,
 				trustNotice: null,
 				mcpProblems: {},
@@ -358,34 +356,12 @@ export const usePiStore = create<PiStore>((set, get) => {
 			}
 			startupRef.resume = undefined;
 			// Ignore a double click or a request to reopen the session already on screen.
-			if (path === get().activePath || path === get().opening?.path) return;
+			if (path === (get().opening?.path ?? get().activePath)) return;
 			if (!options?.fromSplit && isCodexBlank(get(), cwd, path)) {
 				return get().newSession({ cwd, harnessId: "codex" });
 			}
 			const request = ++activationSequence;
-			// The row lights up with the click; show any cached transcript immediately
-			// while the backend completes activation.
-			set({ opening: { path }, openingPreview: getPathSnapshot(path) ?? null });
-			let answer: PiStatusPayload;
-			try {
-				answer = await window.pi.switchSession(path, cwd);
-			} catch (error) {
-				if (request !== activationSequence) return;
-				// A click that fails silently looks like a dead UI, so always surface it.
-				reportOpenFailure(api, t("store.openFailed"), errorMessage(error));
-				return;
-			}
-			if (request !== activationSequence) return;
-			// `focus` answers with the folder its process really runs in, which is the
-			// one the view has to adopt when a pane of another project is promoted.
-			const target = answer.cwd ?? cwd;
-			await commitOpen(api, answer, {
-				cwd: target,
-				workspaceChanged: target !== get().cwd,
-				requestedPath: path,
-				fromSplit: options?.fromSplit,
-				closeActive: options?.closeActive,
-			});
+			await switchSavedSession(api, path, cwd, options, () => request === activationSequence);
 		},
 
 		async refreshState() {

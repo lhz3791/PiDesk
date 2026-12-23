@@ -523,7 +523,7 @@ export interface PiStore {
 	refreshDetails(): Promise<void>;
 	/** Re-reads only the statistics (context, tokens, cost) the header and status bar show. */
 	refreshStats(): Promise<void>;
-	loadTranscript(): Promise<void>;
+	loadTranscript(range?: "all" | "tail"): Promise<void>;
 	loadEarlierMessages(limit?: number): Promise<boolean>;
 	/** Scroll the transcript to one of its items and mark it for a moment. */
 	focusTranscriptItem(id: string): void;

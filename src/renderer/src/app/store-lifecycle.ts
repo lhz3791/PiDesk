@@ -85,25 +85,6 @@ export async function focusSetupGuide(api: StoreApi, cwd?: string): Promise<void
 	set(CLOSED_PREVIEW);
 }
 
-export async function openWorkspaceSession({ get }: StoreApi, key: string, path: string): Promise<void> {
-	const state = get();
-	const view = state.workspaces[key];
-	if (!view) return;
-	const sameProject = key === state.activeWorkspaceKey;
-	if (state.runtimeMissing && harnessOfSession({ path }) === "pi") {
-		if (!sameProject) await state.focusWorkspace(key);
-		const latest = get();
-		const list = key === latest.activeWorkspaceKey ? latest.sessions : (latest.workspaces[key]?.sessions ?? []);
-		const entry = list.find((item) => item.path === path);
-		if (entry) await latest.previewSession(entry, undefined, { readOnly: true });
-		return;
-	}
-	if (sameProject) return state.switchSession(path);
-	await state.switchSession(path, { cwd: view.cwd });
-	// Show the live row even when the other project was left on its archive.
-	if (get().activeWorkspaceKey === key && get().archiveOpen) get().closeArchive();
-}
-
 /** Handles a rejected `pi:start` call, routing missing-CLI errors to onboarding instead of raw toasts. */
 export function handleStartFailure(api: StoreApi, error: unknown): void {
 	const raw = errorMessage(error);
@@ -362,7 +343,8 @@ export async function commitOpen(
 			total: answer.transcriptTotal,
 		});
 	} else if (needsLoad && answer.status === "ready") {
-		const cached = getPathSnapshot(answer.sessionPath);
+		const cached =
+			store.openingPreview?.path === answer.sessionPath ? store.openingPreview : getPathSnapshot(answer.sessionPath);
 		if (cached) {
 			set({
 				items: cached.items,
@@ -372,7 +354,7 @@ export async function commitOpen(
 				loadingEarlier: false,
 			});
 		}
-		void get().loadTranscript();
+		void get().loadTranscript(cached && nextHarness === "pi" ? "tail" : "all");
 	}
 	if (answer.status === "ready") {
 		const needsSessions =
@@ -446,6 +428,10 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 			pendingUi: state.pendingUi.filter((req) => req.sessionKey !== payload.sessionKey),
 		}));
 	}
+	// A status from the outgoing key cannot settle the target's open.
+	const target = get().opening?.path;
+	if (active && payload.sessionKey && get().opening && (payload.retired || (target && target !== get().activePath)))
+		return;
 	if (payload.status === "stopped" && payload.sessionKey && !active) forgetSessionKey(payload.sessionKey);
 	if (!active) {
 		get().handleSplitStatus(payload);

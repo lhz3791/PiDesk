@@ -162,7 +162,8 @@ const ActivePane = memo(function ActivePane({
 	const hasExtras = usePiStore((state) => state.extraPanes.length > 0);
 	const closeActivePane = usePiStore((state) => state.closeActivePane);
 	const status = usePiStore((state) => state.status);
-	const title = useActiveSessionTitle();
+	const openingPath = usePiStore((state) => state.opening?.path);
+	const title = useActiveSessionTitle(openingPath);
 	const onClose = useCallback(() => void closeActivePane(), [closeActivePane]);
 	const actions = useMemo(() => <SessionHeaderActions showStatus={false} />, []);
 	const statusLabel = t(paneStatusLabel(status, { isStreaming, isCompacting }));
@@ -175,10 +176,10 @@ const ActivePane = memo(function ActivePane({
 				active
 				// The head names the process state for every cell, the selected one
 				// included: the topbar's pill left with the topbar.
-				status={statusLabel}
+				status={openingPath ? t("transcript.opening") : statusLabel}
 				onClose={hasExtras ? onClose : undefined}
 				closeLabel={t("split.closeMain")}
-				actions={actions}
+				actions={openingPath ? null : actions}
 			/>
 			<div className="split-pane-body">
 				<TranscriptView />
