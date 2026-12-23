@@ -167,7 +167,7 @@ function TranscriptSurface({ pending }: { pending: boolean }) {
 							<div className="empty-state">
 								<h2>
 									{dormant
-										? t("empty.standby")
+										? t("empty.standby", { name: harnessName })
 										: status === "ready"
 											? t("empty.ready")
 											: status === "error"

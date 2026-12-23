@@ -137,6 +137,57 @@ describe("missing pi CLI onboarding and offline degradation", () => {
 		expect(store.getState().notices.at(-1)?.level).toBe("success");
 	});
 
+	it("adds a CLI once and waits for explicit model setup before starting", async () => {
+		const store = await freshStore();
+		await store.getState().initialize();
+		const harness = { id: "pi", available: true, version: "1.2.3" };
+		const addKernel = vi
+			.fn()
+			.mockResolvedValueOnce({ status: "failed", reason: "network" })
+			.mockResolvedValueOnce({ status: "added", harness, kernel: { id: "pi", current: "1.2.3" } });
+		Object.assign(bridge, { addKernel });
+		const actions = store.getState();
+		await actions.addKernel("pi");
+		expect(store.getState().kernelAddError).toEqual({ id: "pi", reason: "network" });
+		const adding = actions.addKernel("pi");
+		expect(store.getState().addingKernel).toBe("pi");
+		await actions.addKernel("codex");
+		await adding;
+		expect(addKernel).toHaveBeenCalledTimes(2);
+		expect(store.getState()).toMatchObject({
+			runtimeMissing: true,
+			harnesses: [harness],
+			kernelAddError: undefined,
+			addingKernel: undefined,
+		});
+		expect(bridge.start).not.toHaveBeenCalled();
+		bridge.start.mockResolvedValueOnce({ status: "ready", cwd: "/w-a", sessionKey: "added", harnessId: "pi" });
+		expect(await actions.startKernel("pi")).toBe(true);
+		expect(bridge.start).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "pi", cwd: "/w-a" }));
+		expect(store.getState().runtimeMissing).toBe(false);
+	});
+	it("keeps setup available on start failure even for a missing non-Pi default", async () => {
+		const bootstrap = await bridge.getBootstrap();
+		bridge.getBootstrap.mockResolvedValueOnce({
+			...bootstrap,
+			...{ runtimeMissing: false, defaultHarness: "codex", harnesses: [{ id: "codex", available: false }] },
+		});
+		const store = await freshStore();
+		await store.getState().initialize();
+		expect(bridge.start).not.toHaveBeenCalled();
+		expect(store.getState().runtimeMissing).toBe(true);
+		bridge.start.mockRejectedValueOnce(new Error("Codex boot failed"));
+		expect(await store.getState().startKernel("codex")).toBe(false);
+		expect(store.getState().runtimeMissing).toBe(true);
+	});
+	it("refreshes non-Pi availability without starting a missing Pi", async () => {
+		const store = await freshStore();
+		await store.getState().initialize();
+		Object.assign(bridge, { listHarnesses: vi.fn(async () => [{ id: "codex", available: true }]) });
+		expect(await store.getState().retryRuntime()).toBe(true);
+		expect(store.getState().harnesses[0]?.id).toBe("codex");
+		expect(bridge.start).not.toHaveBeenCalled();
+	});
 	it("switches and closes workspaces and previews saved sessions offline without pi", async () => {
 		const store = await freshStore();
 		await store.getState().initialize();

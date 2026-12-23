@@ -17,6 +17,18 @@ import { SCROLLBAR_HIT_PX } from "../src/renderer/src/shared/lib/stick-to-bottom
 import { css, mediaBlock, rule } from "./helpers/layout";
 
 describe("app layout", () => {
+	it("keeps long CLI paths readable and kernel update controls reachable", () => {
+		expect(rule(".kernel-path")).toContain("overflow-wrap: anywhere");
+		expect(rule(".kernel-path")).toContain("user-select: text");
+		expect(rule(".kernel-title .kernel-icon")).toContain("color: var(--accent)");
+		expect(rule(".kernel-name")).toContain("flex-wrap: wrap");
+		expect(rule(".kernel-action")).toContain("margin-left: auto");
+		expect(rule(".kernel-config:focus-visible")).toContain("background: var(--accent-soft)");
+		expect(rule(".kernel-dialog .dialog-body")).toContain("overflow-y: auto");
+		expect(rule(".kernel-dialog .dialog-footer")).toContain("flex-wrap: wrap");
+		expect(rule(".kernel-heading")).toContain("flex-wrap: wrap");
+		expect(rule(".kernel-dialog .dialog-footer > :first-child")).toContain("display: inline-flex");
+	});
 	it("animates the incoming viewport independently of history and respects reduced motion", () => {
 		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
 		expect(motion).toMatch(
@@ -305,11 +317,13 @@ describe("provider form layout", () => {
 		expect(css).not.toContain("switch-row");
 	});
 
-	it("lets the keep-key placeholder carry the saved-key note alone", () => {
-		// The placeholder already says a saved key is kept; the hint under the field
-		// repeated it word for word and is only worth a line for the env-var syntax.
-		expect(form).not.toContain("provider.apiKeyStored");
-		expect(form).toContain('{provider?.hasKey ? null : <span className="mcp-hint">{t("provider.apiKeyEnv")}</span>}');
+	it("keeps help on fields and reserves inline hints for fetch results", () => {
+		expect(form).toContain('title={harness === "pi" && !provider?.hasKey ? t("provider.apiKeyEnv") : undefined}');
+		expect(form).toContain('title={t("provider.catalogUrlHint")}');
+		expect(form).toContain('className="mcp-hint" role="status"');
+		expect(form).not.toContain('className="mcp-note"');
+		expect(css).not.toContain(".mcp-field > .mcp-hint");
+		expect(rule(".mcp-hint")).toContain("color: var(--text-faint)");
 	});
 });
 
@@ -434,16 +448,16 @@ describe("model provider tabs", () => {
 	);
 
 	it("separates custom and built-in provider configurations by tab", () => {
-		// Custom endpoints live in models.json and built-ins are pi's own providers
-		// with credentials from `pi auth`; one merged list would blur which file owns
-		// an entry, so each configuration keeps its own tab.
 		expect(dialog).toContain('className="panel-tabs provider-tabs"');
 		expect(dialog).toContain('role="tablist"');
 		expect(dialog).toContain("listBuiltinProviders");
 		expect(dialog).toContain('t("provider.tabCustom")');
 		expect(dialog).toContain('t("provider.tabBuiltin")');
 		expect(dialog).toContain('t("provider.builtinEmpty")');
-		// Built-ins are read-only here: their credentials are managed by pi's CLI.
+		expect(dialog).not.toContain("provider.builtinNote");
+		expect(dialog).not.toContain("config.path");
+		expect(dialog).not.toContain('auth: "api_key"');
+		expect(dialog).toContain('t("provider.deleteHint")');
 		expect(dialog).toContain('tab === "custom" ? () => setEditing');
 		expect(rule(".provider-tabs")).toContain("margin: 0 16px 8px");
 		expect(rule(".provider-tabs .panel-tab")).toContain("flex: 1");
@@ -855,7 +869,8 @@ describe("settings app update", () => {
 
 	it("keeps the update check mounted and the availability dot on the gear when settings close", () => {
 		expect(settings).toMatch(/const update = useAppUpdate\(\);[\s\S]*settings-menu[\s\S]*\{open \?/);
-		expect(settings).toMatch(/<GearIcon \/>\s*\{update.available \? <span className="settings-update-dot"/);
+		expect(settings).toContain("const indicator = update.available ?? (kernelCount");
+		expect(settings).toMatch(/<GearIcon \/>\s*\{indicator \? <span className="settings-update-dot"/);
 		expect(rule(".settings-gear")).toContain("position: relative");
 		expect(rule(".settings-update-dot")).toContain("position: absolute");
 		expect(rule(".settings-update-dot")).toContain("var(--success)");
@@ -1504,8 +1519,10 @@ describe("soft surface transitions", () => {
 		const guide = rule(".setup-guide");
 		expect(guide).toContain("max-width: 520px");
 		expect(guide).toContain("background: var(--bg-elevated)");
-		expect(rule(".setup-command code")).toContain("font-family: var(--mono)");
-		expect(rule(".setup-command code")).toContain("user-select: text");
+		expect(rule(".setup-fields")).toContain("grid-template-columns: repeat(auto-fit");
+		expect(rule(".setup-line")).toContain("flex-wrap: wrap");
+		expect(rule(".setup-fields :is(input, select)")).toContain("min-width: 0");
+		expect(rule(".setup-feedback")).toContain("overflow-wrap: anywhere");
 		expect(rule(".setup-retry")).toContain("background: var(--accent)");
 		expect(rule(".setup-retry")).toContain("color: var(--on-accent)");
 		expect(rule('.pill[data-tone="warning"]')).toContain("color: var(--warning)");
@@ -1602,7 +1619,6 @@ describe("multi-harness layout contracts", () => {
 		expect(badge).toContain("color: var(--text-faint)");
 		expect(badge).not.toContain("border:");
 		expect(rule(".harness-logo")).toContain("flex: none");
-		expect(rule(".settings-harness-label")).toContain("display: inline-flex");
 	});
 
 	it("keeps tool permissions compact with wrapping actions and scrollable command previews", () => {
@@ -1618,12 +1634,15 @@ describe("multi-harness layout contracts", () => {
 		expect(rule('.permission-choice[data-kind="allow_once"]')).toContain("background: var(--accent)");
 	});
 
-	it("keeps the settings harness dropdown compact, scrollable, and permission previews bounded", () => {
-		expect(rule(".settings-harness-control")).toContain("position: relative");
-		expect(rule(".settings-harness-trigger")).toContain("display: inline-flex");
-		expect(rule(".settings-harness-popover")).toContain("max-height: 220px");
-		expect(rule(".settings-harness-popover")).toContain("overflow-y: auto");
-		expect(rule(".settings-harness-item")).toContain("justify-content: space-between");
+	it("keeps the default choice in the kernel dialog and permission previews bounded", () => {
+		expect(css).not.toContain(".settings-harness-popover");
+		expect(rule('.kernel-name input[type="radio"]')).toContain("accent-color: var(--accent)");
+		expect(rule('.kernel-name input[type="radio"]:focus-visible')).toContain("outline: 2px solid var(--accent)");
+		expect(rule('.kernel-name[data-missing="true"]')).toContain("cursor: not-allowed");
+		expect(rule(".kernel-default")).toContain("color: var(--accent)");
+		expect(rule(".kernel-row .kernel-heading")).toContain("justify-content: flex-start");
+		expect(mediaBlock("(max-width: 440px)")).toMatch(/\.kernel-action \.text-button\s*\{\s*padding-inline: 7px/);
+		expect(rule(".kernel-config:disabled")).toContain("cursor: progress");
 		expect(rule(".dialog-preview")).toContain("max-height: 220px");
 		expect(rule(".dialog-preview")).toContain("overflow: auto");
 	});

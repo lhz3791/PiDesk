@@ -121,6 +121,9 @@ fn normalize_settings(value: Value) -> Map<String, Value> {
             out.insert(key.into(), Value::String(s.to_owned()));
         }
     }
+    if let Some(enabled) = raw.get("autoUpdateKernels").and_then(Value::as_bool) {
+        out.insert("autoUpdateKernels".into(), json!(enabled));
+    }
     if let Some(arr) = raw.get("openWorkspaces").and_then(Value::as_array) {
         let filtered: Vec<Value> = arr
             .iter()
@@ -239,6 +242,7 @@ fn ui_from_map(map: &Map<String, Value>) -> Value {
         "pinnedSessions": pinned,
         "foldedProjects": folded,
         "defaultHarness": default_harness,
+        "autoUpdateKernels": map.get("autoUpdateKernels").and_then(Value::as_bool).unwrap_or(false),
     })
 }
 
@@ -287,6 +291,9 @@ pub fn patch_ui_settings(profile: &Path, patch: &Value) -> Value {
     )
     .to_owned();
 
+    if let Some(enabled) = patch["autoUpdateKernels"].as_bool() {
+        stored.insert("autoUpdateKernels".into(), json!(enabled));
+    }
     stored.insert("locale".into(), Value::String(locale));
     stored.insert("theme".into(), Value::String(theme));
     stored.insert("diffMode".into(), Value::String(diff_mode));

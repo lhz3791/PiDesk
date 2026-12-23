@@ -45,6 +45,7 @@ function detectCliName(text: string): string {
 }
 
 function classifyKnownError(text: string): PresentedError | null {
+	if (/kernel update in progress/i.test(text)) return { message: t("kernel.busy") };
 	if (/already has an active writer|thread-store conflict/i.test(text)) {
 		return { message: t("error.codexThreadLocked"), detail: t("error.codexThreadLockedHint") };
 	}

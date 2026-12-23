@@ -37,7 +37,7 @@ Installed-Size: $(du -sk "$root" | cut -f1)
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, xdg-utils, libnotify-bin, xclip
 Recommends: nodejs (>= 22.12), xdg-desktop-portal, xdg-desktop-portal-backend
 Description: PiDesk - Tauri desktop client for the pi coding agent
- Requires Node.js 22.12 or newer on PATH or in nvm, and a local pi installation.
+ Requires Node.js 22.12 or newer on PATH or in nvm. Install a CLI in PiDesk with npm or use an existing one.
 EOF
 cat > "$root/DEBIAN/postinst" <<'EOF'
 #!/bin/sh

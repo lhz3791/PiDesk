@@ -54,7 +54,15 @@ Grab the latest prebuilt installer for your platform from **[GitHub Releases](ht
 | **Windows 10 / 11 (x64)** | `pidesk-desktop_*_x86_64-setup.exe` / `.msi` | Per-user installer, supports silent in-app updates |
 | **macOS 12+ (Apple Silicon / Intel)** | `PiDesk_*_aarch64.dmg` / `PiDesk_*_x64.dmg` | Drag `PiDesk.app` into Applications |
 
-> **Prerequisites:** [Node.js 22.12+](https://nodejs.org/) and at least one local coding agent CLI: **`pi`** (recommended default, `npm i -g @earendil-works/pi-coding-agent` + `pi auth`), **`codex`** (`codex app-server`), or **`opencode`** (`opencode acp`). PiDesk automatically detects installed CLIs at runtime.
+> **Prerequisites** — [Node.js 22.12+](https://nodejs.org/) and npm for in-app CLI installation. PiDesk detects existing CLI installations.
+
+### Installing and updating agent CLIs
+
+If the default CLI is missing, choose Pi, OpenCode or Codex CLI on the welcome screen. Click **Install** or **Continue**, then use your existing configuration or enter an API endpoint, key and model ID. Starting the session sets the selected CLI as the default. No terminal or restart is needed.
+
+Open **Settings → Kernel manager** to choose your default CLI, install additional CLIs, or update them individually or together. Select a CLI name to make it the default for new chats. Hover over the folder icon to see the CLI’s configuration directory, or click it to open that directory in your file manager. New installations use npm in your user directory with launchers in `~/.local/bin`. PiDesk discovers them even when this directory is outside your shell’s PATH. Only standalone CLIs are supported.
+
+Automatic updates are off by default and never install missing CLIs. When enabled, PiDesk randomly checks for updates as sessions go idle or the window loses focus. Background checks are at least 12 hours apart and require all sessions to be idle. You can check manually at any time. If Codex has a managed background server, start its update manually because the command can restart that server. Use the original package manager for installations marked as externally managed.
 
 ## Highlights
 
@@ -70,7 +78,7 @@ Review an inline diff alongside the Git file tree and commit history. Drag anoth
 
 ### What You Can Do
 
-- **Multi-Harness & Multi-Project Split View** — Switch between Pi, Codex CLI, and OpenCode per session from the composer or choose your default harness in Settings. Keep multiple repositories open in one sidebar with harness badges, remote session sync, pinned sessions, and live background activity indicators. Open up to 4 sessions side by side, even across different projects and harnesses.
+- **Multi-Harness & Multi-Project Split View** — Switch between Pi, Codex CLI, and OpenCode per session from the composer or choose your default CLI in Settings → Kernel manager. Keep multiple repositories open in one sidebar with harness badges, remote session sync, pinned sessions, and live background activity indicators. Open up to 4 sessions side by side, even across different projects and harnesses.
 - **Instant Switching & Readable Transcripts** — Path-indexed transcript previews appear immediately while idle live processes reuse in place across Pi, Codex, and OpenCode. Long conversations load their latest tail first and page earlier messages smoothly as you scroll up. Includes streaming Markdown, syntax highlighting, auto-folded reasoning, and inline red/green unified diffs.
 - **Built-in Files & Git Panel** — Browse and edit workspace files with syntax highlighting, switch Git branches, inspect unified or split diffs, search commit history, and trigger one-click AI commits.
 - **Unified Controls, Models, Cost & MCP Settings** — Adjust model, thinking/effort level, mode, approval, and sandbox options right from the composer, inspect per-model token & cost breakdowns, respond to native permission dialogs, and visually manage providers and MCP servers for Pi (`models.json` / `mcp.json`), Codex (`config.toml`), and OpenCode.

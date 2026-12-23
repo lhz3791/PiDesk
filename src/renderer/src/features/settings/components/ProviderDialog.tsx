@@ -13,34 +13,23 @@ import { useT } from "../../../i18n";
 import { useEscapeToClose } from "../../../shared/lib/use-dismiss";
 import { DialogBackdrop, PlusIcon } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
-import { providerOfDefault } from "../lib/default-model";
+import { providerOfDefault, type ListedBuiltinProvider } from "../lib/default-model";
 import { ProviderDefaultCard } from "./ProviderDefaultCard";
 import { ProviderForm } from "./ProviderForm";
 import { ProviderRow } from "./ProviderRow";
 
 type ProviderTab = "custom" | "builtin";
 
-/**
- * The model-provider settings screen.
- *
- * Providers are split into two tabs because they come from two different files:
- * the custom endpoints of the active agent's `models.json` and the built-in
- * providers pi already knows whose credentials `pi auth` stores in `auth.json`
- * (an OAuth login is one). Mixing them into one list would suggest the form can
- * edit a built-in endpoint; the tabs keep each configuration's origin explicit.
- * The default model stays above both, since `settings.json` owns it once.
- * A saved endpoint restarts the open pi process because that is the only way pi
- * picks the file up; a default does not, since pi reads it on the next start.
- */
+/** Pi reports built-ins directly. Other CLIs expose them through session models. */
 function buildEffectiveBuiltins(
 	harness: HarnessId,
 	builtinList: BuiltinProviderSummary[],
 	customProviders: ModelProviderSummary[],
 	models: ReturnType<typeof usePiStore.getState>["models"],
-): BuiltinProviderSummary[] {
+): ListedBuiltinProvider[] {
 	if (harness === "pi") return builtinList;
 	const customIds = new Set(customProviders.map((entry) => entry.id));
-	const grouped = new Map<string, BuiltinProviderSummary>();
+	const grouped = new Map<string, ListedBuiltinProvider>();
 	for (const model of models) {
 		if (customIds.has(model.provider)) continue;
 		const existing = grouped.get(model.provider);
@@ -59,7 +48,6 @@ function buildEffectiveBuiltins(
 				name: model.provider,
 				baseUrl: "",
 				api: model.api,
-				auth: "api_key",
 				models: [item],
 			});
 		}
@@ -125,9 +113,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 	// while a save is in flight.
 	useEscapeToClose(() => (editing ? setEditing(null) : onClose()), { enabled: !busy });
 
-	// A save or delete changes what pi can talk to, so the open process is
-	// replaced once the files are written. The dialog stays up: the user may be
-	// adding a second provider.
+	// Keep the dialog open while applying provider changes to the active CLI.
 	const apply = async () => {
 		try {
 			await applyModelProviders();
@@ -230,8 +216,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 									builtinProviders={effectiveBuiltins}
 									busy={busy}
 									sessionModel={sessionModel}
-									// pi only serves models it has a key for; the list is its own answer,
-									// so a default it never loaded cannot be handed to this session.
+									// Only offer switching to models the active CLI actually listed.
 									offered={Boolean(
 										config.defaultModel &&
 										models.some(
@@ -255,13 +240,6 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 												expanded={expanded === provider.id}
 												busy={busy}
 												pendingDelete={pendingDelete === provider.id}
-												credentialLabel={
-													tab === "builtin"
-														? (provider as BuiltinProviderSummary).auth === "oauth"
-															? t("provider.authOauth")
-															: t("provider.authApiKey")
-														: undefined
-												}
 												onToggle={() => setExpanded((open) => (open === provider.id ? null : provider.id))}
 												onEdit={tab === "custom" ? () => setEditing(provider as ModelProviderSummary) : undefined}
 												onAskDelete={
@@ -292,9 +270,6 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 							)}
 							{error ? <div className="workspace-error">{error}</div> : null}
 							{pendingDelete ? <div className="mcp-note">{t("provider.deleteHint")}</div> : null}
-							{config ? (
-								<div className="mcp-note">{tab === "custom" ? config.path : t("provider.builtinNote")}</div>
-							) : null}
 						</div>
 						<div className="dialog-footer">
 							<button className="text-button" onClick={onClose}>

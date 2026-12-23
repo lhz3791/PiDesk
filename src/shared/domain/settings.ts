@@ -31,6 +31,7 @@ export interface UiSettings {
 	foldedProjects: string[];
 	/** Built-in harness selected when creating a new session. */
 	defaultHarness: HarnessId;
+	autoUpdateKernels?: boolean;
 }
 
 /** Chinese, the light theme, the one-column diff, no pins, every project open and pi are the defaults. */
@@ -41,6 +42,7 @@ export const DEFAULT_UI_SETTINGS: UiSettings = {
 	pinnedSessions: [],
 	foldedProjects: [],
 	defaultHarness: "pi",
+	autoUpdateKernels: false,
 };
 
 export function isLocale(value: unknown): value is Locale {

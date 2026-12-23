@@ -228,7 +228,7 @@ async function fetchChecked(url: string, init: RequestInit): Promise<Response> {
 	}
 }
 
-async function fetchBytes(url: string, timeoutMs: number, maxBytes: number): Promise<Uint8Array> {
+export async function fetchBytes(url: string, timeoutMs: number, maxBytes: number): Promise<Uint8Array> {
 	if (!allowedUrl(url)) throw new Error(`Update source must use HTTPS: ${url}`);
 	const response = await fetchChecked(url, {
 		headers: { "cache-control": "no-cache" },

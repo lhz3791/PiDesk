@@ -1,162 +1,205 @@
-import { useEffect, useRef, useState } from "react";
-
-import { PI_AUTH_COMMAND, PI_INSTALL_COMMAND } from "@shared/domain/runtime";
-
+import { useState } from "react";
+import { HARNESS_DISPLAY_NAMES as names } from "@shared/domain/harness";
+import type { KernelId, ModelApi } from "@shared/protocol/types";
 import { usePiStore } from "../../../app/store";
 import { useT } from "../../../i18n";
-import { CheckIcon, CopyIcon, RefreshIcon } from "../../../shared/ui";
+import { presentErrorText } from "../../../shared/lib/error-display";
+import { HarnessLogo, RefreshIcon } from "../../../shared/ui";
 
-async function copyText(text: string): Promise<boolean> {
-	try {
-		if (window.pi?.copyText) {
-			await window.pi.copyText(text);
-			return true;
+export function SetupModel({ id, onBack }: { id: KernelId; onBack: () => void }) {
+	const t = useT();
+	const start = usePiStore((s) => s.startKernel);
+	const version = usePiStore((s) => s.harnesses.find((h) => h.id === id)?.version);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+	const [saved, setSaved] = useState<string>();
+	const [provider, setProvider] = useState("custom");
+	const [api, setApi] = useState<ModelApi>(id === "codex" ? "openai-responses" : "openai-completions");
+	const [url, setUrl] = useState("");
+	const [key, setKey] = useState("");
+	const [model, setModel] = useState("");
+
+	async function begin(configure: boolean) {
+		if (busy) return;
+		setBusy(true);
+		setError("");
+		try {
+			if (configure) {
+				const name = provider.trim();
+				const modelId = model.trim();
+				if (key.trim().startsWith("!")) {
+					setError(t("setup.literal"));
+					return;
+				}
+				await window.pi.saveModelProvider(
+					{
+						id: name,
+						previousId: saved,
+						baseUrl: url.trim(),
+						api,
+						apiKey: key.trim(),
+						models: [{ id: modelId, input: ["text"] }],
+					},
+					id,
+				);
+				// If setting the default or opening the session fails, retry the new entry only.
+				setSaved(name);
+				setKey("");
+				await window.pi.setDefaultModel({ provider: name, id: modelId }, id);
+			}
+			if (!(await start(id))) setError(t("setup.startFailed"));
+		} catch (e) {
+			setError(presentErrorText(e));
+		} finally {
+			setBusy(false);
 		}
-		if (navigator.clipboard?.writeText) {
-			await navigator.clipboard.writeText(text);
-			return true;
-		}
-	} catch {
-		// Fall through to report failure cleanly.
 	}
-	return false;
-}
-
-function CommandRow({ command, copyLabel, copiedLabel }: { command: string; copyLabel: string; copiedLabel: string }) {
-	const [copied, setCopied] = useState(false);
-	const timerRef = useRef<number | undefined>(undefined);
-
-	useEffect(() => () => window.clearTimeout(timerRef.current), []);
-
-	const copy = async () => {
-		if (!(await copyText(command))) return;
-		setCopied(true);
-		window.clearTimeout(timerRef.current);
-		timerRef.current = window.setTimeout(() => setCopied(false), 1800);
-	};
-
 	return (
-		<div className="setup-command">
-			<code>{command}</code>
-			<button
-				type="button"
-				className="setup-copy"
-				data-copied={copied ? "true" : undefined}
-				onClick={() => void copy()}
-				aria-label={copied ? copiedLabel : copyLabel}
-				title={copied ? copiedLabel : copyLabel}
+		<section className="setup-guide" aria-label={t("setup.configure")}>
+			<div className="setup-line">
+				<HarnessLogo harness={id} size={19} />
+				<strong>{names[id]}</strong>
+				<span className="kernel-version">{version}</span>
+				<button className="text-button" disabled={busy} onClick={onBack}>
+					{t("setup.back")}
+				</button>
+			</div>
+			<div className="setup-header">
+				<h2>{t("setup.configure")}</h2>
+				<p className="setup-lead">{t("setup.default", { name: names[id] })}</p>
+			</div>
+			<form
+				onSubmit={(event) => {
+					event.preventDefault();
+					void begin(true);
+				}}
 			>
-				{copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-				<span>{copied ? copiedLabel : copyLabel}</span>
-			</button>
-		</div>
+				<fieldset className="setup-fields" disabled={busy}>
+					<label>
+						{t("provider.id")}
+						<input required value={provider} onChange={(e) => setProvider(e.target.value)} />
+					</label>
+					<label>
+						{t("provider.api")}
+						<select value={api} disabled={id === "codex"} onChange={(e) => setApi(e.target.value as ModelApi)}>
+							{id !== "codex" ? <option value="openai-completions">{t("provider.apiOpenaiCompletions")}</option> : null}
+							<option value="openai-responses">{t("provider.apiOpenaiResponses")}</option>
+							{id !== "codex" ? (
+								<>
+									<option value="anthropic-messages">{t("provider.apiAnthropic")}</option>
+									<option value="google-generative-ai">{t("provider.apiGoogle")}</option>
+								</>
+							) : null}
+						</select>
+					</label>
+					<label className="setup-url">
+						{t("provider.baseUrl")}
+						<input
+							type="url"
+							required
+							placeholder={t("provider.baseUrlPlaceholder")}
+							value={url}
+							onChange={(e) => setUrl(e.target.value)}
+						/>
+					</label>
+					<label>
+						{t("provider.apiKey")}
+						<input
+							type="password"
+							autoComplete="off"
+							placeholder={t(saved ? "provider.key" : "provider.apiKeyPlaceholder")}
+							value={key}
+							onChange={(e) => setKey(e.target.value)}
+						/>
+					</label>
+					<label>
+						{t("provider.modelId")}
+						<input
+							required
+							placeholder={t("provider.modelIdPlaceholder")}
+							value={model}
+							onChange={(e) => setModel(e.target.value)}
+						/>
+					</label>
+				</fieldset>
+				{error ? (
+					<p className="setup-feedback" role="alert">
+						{error}
+					</p>
+				) : null}
+				<div className="setup-line">
+					<button type="button" className="text-button" disabled={busy} onClick={() => void begin(false)}>
+						{t("setup.existing")}
+					</button>
+					<button type="submit" className="primary setup-retry" disabled={busy}>
+						{t(busy ? "setup.starting" : "setup.save")}
+					</button>
+				</div>
+			</form>
+		</section>
 	);
 }
 
-/** Presentational setup card, exported separately so SSR tests can assert every state. */
-export function PiSetupGuideView({
-	checking,
-	checkFailed,
-	onRetry,
-	onOpenProviders,
-}: {
-	checking: boolean;
-	checkFailed: boolean;
-	onRetry: () => void;
-	onOpenProviders: () => void;
-}) {
+export function PiSetupGuide() {
 	const t = useT();
+	const [selected, select] = useState<KernelId>();
+	const harnesses = usePiStore((s) => s.harnesses);
+	const checking = usePiStore((s) => s.checkingRuntime);
+	const checkFailed = usePiStore((s) => s.runtimeCheckFailed);
+	const retry = usePiStore((s) => s.retryRuntime);
+	const adding = usePiStore((s) => s.addingKernel);
+	const error = usePiStore((s) => s.kernelAddError);
+	const add = usePiStore((s) => s.addKernel);
+	if (selected && harnesses.some((h) => h.id === selected && h.available))
+		return <SetupModel id={selected} onBack={() => select(undefined)} />;
 	return (
 		<section className="setup-guide" aria-label={t("setup.title")}>
 			<div className="setup-header">
 				<h2>{t("setup.title")}</h2>
 				<p className="setup-lead">{t("setup.lead")}</p>
 			</div>
-
-			<ol className="setup-steps">
-				<li className="setup-step">
-					<span className="setup-step-num" aria-hidden="true">
-						1
-					</span>
-					<div className="setup-step-body">
-						<div className="setup-step-head">
-							<h3>{t("setup.stepInstallTitle")}</h3>
-							<span className="setup-step-hint">{t("setup.stepInstallHint")}</span>
+			<div aria-live="polite">
+				{(["pi", "opencode", "codex"] as const).map((id) => {
+					const info = harnesses.find((h) => h.id === id);
+					const available = !!info?.available;
+					return (
+						<div key={id} className="kernel-row">
+							<div className="setup-line">
+								<HarnessLogo harness={id} size={20} />
+								<strong>{names[id]}</strong>
+								<span className="kernel-version">
+									{available ? info.version : adding === id ? t("kernel.downloading") : t("kernel.missing")}
+								</span>
+								<button
+									type="button"
+									className="primary setup-retry"
+									disabled={checking || !!adding}
+									aria-label={t(available ? "setup.use" : "kernel.add", { name: names[id] })}
+									onClick={async () => {
+										if (available || (await add(id))) select(id);
+									}}
+								>
+									{t(available ? "setup.next" : adding === id ? "kernel.adding" : "kernel.install")}
+								</button>
+							</div>
+							{error?.id === id ? (
+								<p className="setup-feedback" role="alert">
+									{t(`kernel.add.${error.reason}`)}
+								</p>
+							) : null}
 						</div>
-						<p>{t("setup.stepInstallBody")}</p>
-						<CommandRow
-							command={PI_INSTALL_COMMAND}
-							copyLabel={t("setup.copyCommand")}
-							copiedLabel={t("setup.copied")}
-						/>
-					</div>
-				</li>
-
-				<li className="setup-step">
-					<span className="setup-step-num" aria-hidden="true">
-						2
-					</span>
-					<div className="setup-step-body">
-						<h3>{t("setup.stepAuthTitle")}</h3>
-						<p>{t("setup.stepAuthBody")}</p>
-						<CommandRow command={PI_AUTH_COMMAND} copyLabel={t("setup.copyCommand")} copiedLabel={t("setup.copied")} />
-						<div className="setup-step-actions">
-							<button type="button" className="text-button setup-link" onClick={onOpenProviders}>
-								{t("setup.openProviders")}
-							</button>
-						</div>
-					</div>
-				</li>
-
-				<li className="setup-step">
-					<span className="setup-step-num" aria-hidden="true">
-						3
-					</span>
-					<div className="setup-step-body">
-						<h3>{t("setup.stepVerifyTitle")}</h3>
-						<p>{t("setup.stepVerifyBody")}</p>
-						<div className="setup-step-actions">
-							<button type="button" className="primary setup-retry" disabled={checking} onClick={onRetry}>
-								<RefreshIcon size={14} />
-								{checking ? t("setup.checking") : t("setup.retry")}
-							</button>
-						</div>
-						{checkFailed ? (
-							<p className="setup-feedback" role="status">
-								{t("setup.stillMissing")}
-							</p>
-						) : null}
-					</div>
-				</li>
-			</ol>
-
-			<p className="setup-offline-note">{t("setup.offlineNote")}</p>
+					);
+				})}
+			</div>
+			<div className="setup-line">
+				<span className="kernel-hint" role="status">
+					{t(checkFailed ? "setup.stillMissing" : "setup.offlineNote")}
+				</span>
+				<button className="text-button" disabled={checking || !!adding} onClick={() => void retry()}>
+					<RefreshIcon size={14} />
+					{t(checking ? "setup.checking" : "setup.retry")}
+				</button>
+			</div>
 		</section>
-	);
-}
-
-/**
- * First-run setup card shown in place of the empty transcript when no local pi
- * CLI can be discovered. Keeps the user oriented with copyable commands, direct
- * access to custom provider settings, and an explicit re-check action.
- */
-export function PiSetupGuide() {
-	const checking = usePiStore((state) => state.checkingRuntime);
-	const checkFailed = usePiStore((state) => state.runtimeCheckFailed);
-	const retryRuntime = usePiStore((state) => state.retryRuntime);
-
-	const openProviders = () => {
-		if (typeof window !== "undefined") {
-			window.dispatchEvent(new CustomEvent("pi:open-providers"));
-		}
-	};
-
-	return (
-		<PiSetupGuideView
-			checking={checking}
-			checkFailed={checkFailed}
-			onRetry={() => void retryRuntime()}
-			onOpenProviders={openProviders}
-		/>
 	);
 }

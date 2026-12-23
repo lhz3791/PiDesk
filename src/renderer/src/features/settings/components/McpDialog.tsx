@@ -10,15 +10,7 @@ import { CheckIcon, CrossIcon, DialogBackdrop, PencilIcon, PlusIcon, TrashIcon }
 import { describeServer } from "../lib/mcp-form";
 import { McpServerForm } from "./McpServerForm";
 
-/**
- * The MCP settings screen.
- *
- * Servers are listed with their connection label and a switch, so enabling one
- * is a single click; adding and editing open the form in the same dialog. The
- * list lives in the active agent's user-level `mcp.json`, which is why the path
- * is shown at the bottom. A server pi could not reach keeps its row — the user
- * has to be able to fix or disable it — but the row recedes and says why.
- */
+/** Unavailable servers stay listed so users can fix or disable them. */
 export function McpDialog({ onClose }: { onClose: () => void }) {
 	const t = useT();
 	const problems = usePiStore((state) => state.mcpProblems);
@@ -198,11 +190,6 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 								<div className="mcp-empty">{t("mcp.loading")}</div>
 							)}
 							{error ? <div className="workspace-error">{error}</div> : null}
-							{config ? (
-								<div className="mcp-note" title={config.path}>
-									{t("mcp.path", { path: config.path })}
-								</div>
-							) : null}
 						</div>
 						<div className="dialog-footer">
 							<button className="text-button" onClick={onClose}>

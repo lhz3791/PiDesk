@@ -35,7 +35,7 @@ export function statusFields(payload: PiStatusPayload): Pick<PiStore, "status" |
 	return { status: payload.status, statusMessage: payload.message, statusStderr: payload.stderr };
 }
 
-/** Store patch applied when pi CLI is not installed on this machine. */
+/** Store patch for a missing default CLI. */
 export function missingRuntimePatch(checked = false): Partial<PiStore> {
 	return {
 		status: "error",
@@ -99,7 +99,6 @@ export function handleStartFailure(api: StoreApi, error: unknown): void {
 	}
 	api.set({
 		...statusFields({ status: "error", message: presented.message, stderr: presented.detail }),
-		runtimeMissing: false,
 		checkingRuntime: false,
 		runtimeCheckFailed: false,
 		opening: null,
@@ -119,16 +118,10 @@ export async function wakeDormantSession(api: StoreApi): Promise<void> {
 	}
 }
 
-/** Re-probes for a newly installed pi CLI and boots the active workspace when found. */
-export async function retryPiRuntime(api: StoreApi): Promise<boolean> {
-	const { get, set } = api;
-	if (get().checkingRuntime || !get().cwd) return false;
-	set({ checkingRuntime: true, runtimeCheckFailed: false });
-	await get().start({ cwd: get().cwd, sessionPath: get().activePath });
-	const ok = !get().runtimeMissing && get().status !== "error";
-	set({ checkingRuntime: false });
-	if (ok) get().pushNotice("success", t("setup.detected"));
-	return ok;
+export function needsSetup(bootstrap: BootstrapPayload, id: NonNullable<BootstrapPayload["defaultHarness"]>) {
+	return (
+		(id === "pi" && bootstrap.runtimeMissing) || bootstrap.harnesses?.find((h) => h.id === id)?.available === false
+	);
 }
 
 /** Applies updated model-provider files, restarting pi only when a runtime is installed. */
@@ -236,7 +229,7 @@ export async function adoptBootstrap(
 	get().resetTranscript();
 	get().syncSplitRetention();
 	const startupHarness = bootstrap.defaultHarness ?? useUiStore.getState().defaultHarness ?? "pi";
-	if (bootstrap.runtimeMissing && startupHarness === "pi") {
+	if (needsSetup(bootstrap, startupHarness)) {
 		set(missingRuntimePatch(false));
 		return;
 	}
@@ -282,7 +275,6 @@ export async function commitOpen(
 		}
 		set({
 			...statusFields({ ...answer, message: presented.message, stderr: presented.detail }),
-			runtimeMissing: false,
 			checkingRuntime: false,
 			runtimeCheckFailed: false,
 			opening: null,

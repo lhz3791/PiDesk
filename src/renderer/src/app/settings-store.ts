@@ -62,6 +62,7 @@ interface UiStore extends UiSettings {
 	setLocale(locale: Locale): Promise<void>;
 	setTheme(theme: Theme): Promise<void>;
 	setDiffMode(mode: DiffMode): Promise<void>;
+	setAutoUpdateKernels(enabled: boolean): Promise<void>;
 	/** Saves the built-in harness used when starting new sessions. */
 	setDefaultHarness(harness: HarnessId): Promise<void>;
 	/** Pins or unpins one session in the rail; the set survives a restart. */
@@ -129,6 +130,11 @@ export const useUiStore = create<UiStore>((set, get) => ({
 	async setDiffMode(diffMode) {
 		set({ diffMode, dirty: true });
 		await persist({ diffMode }, set, get);
+	},
+
+	async setAutoUpdateKernels(enabled) {
+		const saved = await window.pi.setUiSettings({ autoUpdateKernels: enabled });
+		set({ autoUpdateKernels: saved.autoUpdateKernels });
 	},
 
 	async setDefaultHarness(defaultHarness) {

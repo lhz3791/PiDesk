@@ -60,7 +60,8 @@ vi.mock("../src/renderer/src/app/settings-store", () => ({
 import { ExtensionDialog } from "../src/renderer/src/features/dialogs/components/ExtensionDialog";
 import { SessionRowText } from "../src/renderer/src/features/sessions/components/SessionRow";
 import { withLiveSessions } from "../src/renderer/src/features/sessions/lib/state-helpers";
-import { formatHarnessVersion, SettingsMenu } from "../src/renderer/src/features/settings/components/SettingsMenu";
+import { formatHarnessVersion } from "../src/renderer/src/features/settings/components/DefaultKernel";
+import { SettingsMenu } from "../src/renderer/src/features/settings/components/SettingsMenu";
 import { SessionHeaderActions } from "../src/renderer/src/features/sessions/components/SessionHeaderActions";
 import { ProjectStrip } from "../src/renderer/src/features/workspace/components/ProjectStrip";
 import { HarnessLogo } from "../src/renderer/src/shared/ui";

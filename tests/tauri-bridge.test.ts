@@ -44,6 +44,20 @@ function connect(table: DispatchTable) {
 }
 
 describe("Tauri desktop bridge", () => {
+	it("only sends the selected kernel ID and update mode to the native installer", async () => {
+		const invoke = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce({ status: "busy" });
+		const { bridge } = connect({ invoke, send: vi.fn() });
+		expect(await bridge.checkKernelUpdates()).toEqual([]);
+		expect(await bridge.installKernelUpdate("opencode", false)).toEqual({ status: "busy" });
+		await bridge.openKernelConfigFolder("pi");
+		await bridge.addKernel("codex");
+		expect(invoke.mock.calls).toEqual([
+			["pi:kernel-check", []],
+			["pi:kernel-install", ["opencode", false]],
+			["pi:kernel-open-config-folder", ["pi"]],
+			["pi:kernel-add", ["codex"]],
+		]);
+	});
 	it("builds the outline from native previews without replacing the live leaf with the last append", async () => {
 		const { bridge } = connect({
 			send: vi.fn(),

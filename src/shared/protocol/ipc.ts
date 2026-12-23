@@ -11,6 +11,10 @@ import type { SessionTreeEntry } from "../domain/session-tree";
 import type { UiSettings } from "../domain/settings";
 import type {
 	AppUpdateCheckResult,
+	KernelId,
+	KernelAddResult,
+	KernelUpdate,
+	KernelInstallResult,
 	AppUpdateInstallResult,
 	BootstrapPayload,
 	BuiltinProviderSummary,
@@ -77,6 +81,10 @@ export interface PiInvokeMap {
 	"pi:wake": { args: []; result: boolean };
 	"pi:restart-agent": { args: [sessionKey: string]; result: PiStatusPayload };
 	"pi:resume-interrupted": { args: []; result: void };
+	"pi:kernel-open-config-folder": { args: [KernelId]; result: void };
+	"pi:kernel-add": { args: [KernelId]; result: KernelAddResult };
+	"pi:kernel-check": { args: []; result: KernelUpdate[] };
+	"pi:kernel-install": { args: [KernelId, boolean]; result: KernelInstallResult };
 	"pi:app-update-check": { args: []; result: AppUpdateCheckResult };
 	"pi:app-update-install": { args: []; result: AppUpdateInstallResult };
 	"pi:app-update-restart": { args: []; result: void };

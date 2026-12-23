@@ -295,7 +295,7 @@ describe("default model rows", () => {
 
 	it("states the default once and offers the open session only when pi has the model", () => {
 		const offered = card();
-		expect(offered).toContain("默认模型");
+		expect(offered).not.toContain("provider-default-hint");
 		// The provider rides on the label line; the value is the model's own name,
 		// which is the half a narrow screen must not ellipsise away.
 		expect(offered).toContain("默认模型");
@@ -324,6 +324,7 @@ describe("default model rows", () => {
 		const empty = card({ config: { ...config, defaultModel: undefined } });
 		expect(empty).toContain('data-set="false"');
 		expect(empty).toContain("未设置");
+		expect(empty).not.toContain("provider-default-hint");
 		expect(empty).not.toContain("清除默认模型");
 
 		const builtin = card({ config: { ...config, defaultModel: { provider: "anthropic", id: "claude-sonnet" } } });

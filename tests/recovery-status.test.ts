@@ -76,7 +76,7 @@ describe("recovery statuses", () => {
 		expect(state.status).toBe("reconnecting");
 		expect(state.opening).toBeNull();
 		expect(state.notices.at(-1)?.level).toBe("warning");
-		expect(state.notices.at(-1)?.message).toBe("pi 异常退出，正在自动接续会话");
+		expect(state.notices.at(-1)?.message).toBe("内核异常退出，正在自动接续会话");
 		expect(state.notices.at(-1)?.detail).toBe("pi exited with code 1");
 
 		// Static markup reads the store's initial snapshot, so the pill's own
@@ -94,7 +94,7 @@ describe("recovery statuses", () => {
 		expect(state.status).toBe("ready");
 		expect(state.session?.sessionFile).toBe("/a.jsonl");
 		expect(state.notices.at(-1)?.level).toBe("info");
-		expect(state.notices.at(-1)?.message).toBe("pi 已重启，会话已恢复");
+		expect(state.notices.at(-1)?.message).toBe("会话已恢复");
 	});
 
 	it("says the session is stranded when recovery gives up", () => {
@@ -108,7 +108,7 @@ describe("recovery statuses", () => {
 		const state = usePiStore.getState();
 		expect(state.status).toBe("stopped");
 		expect(state.notices.at(-1)?.level).toBe("warning");
-		expect(state.notices.at(-1)?.message).toBe("无法自动恢复 pi，请重新打开会话以继续");
+		expect(state.notices.at(-1)?.message).toBe("自动恢复失败，请重新打开会话以继续");
 	});
 
 	it("recovers a background session without touching the open one", () => {

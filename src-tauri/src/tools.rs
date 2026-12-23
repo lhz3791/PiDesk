@@ -69,7 +69,14 @@ impl Tools {
         let _guard = serial.then(|| self.writes.lock().unwrap());
         let needs_network = matches!(
             call["channel"].as_str(),
-            Some("update:check" | "update:prepare" | "pi:model-provider-catalog")
+            Some(
+                "kernels:add"
+                    | "kernels:check"
+                    | "kernels:install"
+                    | "update:check"
+                    | "update:prepare"
+                    | "pi:model-provider-catalog"
+            )
         );
         let mut cmd = crate::child("node");
         crate::proxy::apply(&mut cmd, needs_network);

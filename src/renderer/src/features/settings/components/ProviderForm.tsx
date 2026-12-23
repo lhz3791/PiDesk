@@ -4,7 +4,6 @@ import type { HarnessId } from "@shared/domain/harness";
 import { presentErrorText } from "../../../shared/lib/error-display";
 import type { ModelApi, ModelProviderInput, ModelProviderSummary } from "@shared/protocol/types";
 
-import { usePiStore } from "../../../app/store";
 import { useT, type MessageKey } from "../../../i18n";
 import { CrossIcon } from "../../../shared/ui";
 import { submitOnEnter } from "../../../shared/lib/submit-on-enter";
@@ -49,7 +48,6 @@ export function ProviderForm({
 	onSaved: (config: Awaited<ReturnType<typeof window.pi.saveModelProvider>>) => void;
 }) {
 	const t = useT();
-	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const [id, setId] = useState(provider?.id ?? "");
 	const [name, setName] = useState(provider?.name ?? "");
 	const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? "");
@@ -203,6 +201,7 @@ export function ProviderForm({
 					<input
 						spellCheck={false}
 						value={catalogUrl}
+						title={t("provider.catalogUrlHint")}
 						placeholder={t("provider.catalogUrlPlaceholder")}
 						onChange={(event) => {
 							setCatalogUrl(event.target.value);
@@ -210,7 +209,6 @@ export function ProviderForm({
 						}}
 						onKeyDown={submitOnEnter(() => void submit())}
 					/>
-					<span className="mcp-hint">{t("provider.catalogUrlHint")}</span>
 				</label>
 				<div className="mcp-field">
 					<span>{t("provider.api")}</span>
@@ -234,6 +232,7 @@ export function ProviderForm({
 						spellCheck={false}
 						type="password"
 						value={apiKey}
+						title={harness === "pi" && !provider?.hasKey ? t("provider.apiKeyEnv") : undefined}
 						placeholder={provider?.hasKey ? t("provider.keepKey") : t("provider.apiKeyPlaceholder")}
 						onChange={(event) => {
 							setApiKey(event.target.value);
@@ -241,11 +240,10 @@ export function ProviderForm({
 						}}
 						onKeyDown={submitOnEnter(() => void submit())}
 					/>
-					{provider?.hasKey ? null : <span className="mcp-hint">{t("provider.apiKeyEnv")}</span>}
 				</label>
 				<div className="mcp-field">
 					<span>{t("provider.authHeader")}</span>
-					<div className="settings-choices">
+					<div className="settings-choices" title={t("provider.authHeaderHint")}>
 						<button
 							type="button"
 							aria-pressed={!authHeader}
@@ -263,7 +261,6 @@ export function ProviderForm({
 							{t("provider.authHeaderBearer")}
 						</button>
 					</div>
-					<span className="mcp-hint">{t("provider.authHeaderHint")}</span>
 				</div>
 
 				<div className="mcp-field">
@@ -363,12 +360,15 @@ export function ProviderForm({
 						<button type="button" className="text-button" onClick={() => setModels((rows) => [...rows, emptyModel()])}>
 							{t("provider.addModel")}
 						</button>
-						<span className="mcp-hint">{fetchNote ?? t("provider.modelHint")}</span>
+						{fetchNote ? (
+							<span className="mcp-hint" role="status">
+								{fetchNote}
+							</span>
+						) : null}
 					</div>
 				</div>
 
 				{error ? <div className="workspace-error">{error}</div> : null}
-				<div className="mcp-note">{t(runtimeMissing ? "provider.restartNoteOffline" : "provider.restartNote")}</div>
 			</div>
 			<div className="dialog-footer">
 				<button className="text-button" onClick={onCancel} disabled={busy}>

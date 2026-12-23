@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 mod cli;
+pub(crate) use cli::invalidate_version;
 use cli::{
     classify_opencode_version_output, find_on_path, opencode_candidates, run_version_probe,
 };
@@ -419,7 +420,7 @@ mod tests {
 
     #[test]
     fn spawn_spec_maps_curated_acp_harnesses() {
-        let exe = Path::new("/usr/share/opencode/opencode-cli");
+        let exe = Path::new("/usr/local/bin/opencode");
         assert_eq!(spawn_spec(HarnessId::OpenCode, exe).unwrap().1, vec!["acp"]);
         assert_eq!(spawn_spec(HarnessId::Gemini, exe).unwrap().1, vec!["--acp"]);
         assert!(spawn_spec(HarnessId::Claude, exe).unwrap().1.is_empty());

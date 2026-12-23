@@ -9,3 +9,11 @@ export {
 	verifyManifestSignature,
 } from "./app-update";
 export type { AppUpdateAsset, AppUpdateManifest } from "./app-update";
+export {
+	addKernel,
+	verifyAddition,
+	checkKernels,
+	installKernel,
+	verifyKernel,
+	type KernelInputs,
+} from "./kernel-updates";

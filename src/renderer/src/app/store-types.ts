@@ -16,6 +16,9 @@ import type {
 	HarnessId,
 	HarnessInfo,
 	ImageContent,
+	KernelId,
+	KernelAddProblem,
+	KernelUpdate,
 	ModelSummary,
 	PiStatusPayload,
 	ProjectTrustState,
@@ -78,7 +81,7 @@ export interface PiStore {
 	status: PiStatusPayload["status"];
 	statusMessage?: string;
 	statusStderr?: string;
-	/** True when no local pi CLI could be found; drives onboarding and offline degradation. */
+	/** True while the selected CLI needs setup. Keep offline browsing available. */
 	runtimeMissing: boolean;
 	/** True while the user's explicit runtime re-detection is in flight. */
 	checkingRuntime: boolean;
@@ -263,7 +266,10 @@ export interface PiStore {
 	/** Boots the pi process behind a dormant resume; a no-op once one is booting. */
 	wake(): Promise<void>;
 	restartAgent(): Promise<void>;
-	/** Re-checks for a newly installed pi CLI and starts the active workspace if found. */
+	addingKernel?: KernelId;
+	kernelAddError?: { id: KernelId; reason: KernelAddProblem };
+	addKernel(id: KernelId): Promise<KernelUpdate | undefined>;
+	startKernel(id: KernelId): Promise<boolean>;
 	retryRuntime(): Promise<boolean>;
 	/**
 	 * Restores the stored view for `key` (when present), then replays everything

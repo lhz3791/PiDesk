@@ -1,12 +1,12 @@
 import { memo } from "react";
 
 import { needsScopeEntry } from "@shared/domain/model-scope";
-import type { BuiltinProviderSummary, DefaultModel, ModelProviderSummary } from "@shared/protocol/types";
+import type { DefaultModel, ModelProviderSummary } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
 import { CheckIcon, ChevronRightIcon, CrossIcon, PencilIcon, TrashIcon } from "../../../shared/ui";
 import { formatTokenCount } from "../../usage";
-import { isDefaultModel, modelLabel, providerLabel } from "../lib/default-model";
+import { isDefaultModel, modelLabel, providerLabel, type ListedBuiltinProvider } from "../lib/default-model";
 import { DefaultCheckIcon } from "./icons";
 
 /**
@@ -25,7 +25,6 @@ export const ProviderRow = memo(function ProviderRow({
 	expanded,
 	busy,
 	pendingDelete,
-	credentialLabel,
 	onToggle,
 	onEdit,
 	onAskDelete,
@@ -33,16 +32,14 @@ export const ProviderRow = memo(function ProviderRow({
 	onCancelDelete,
 	onChoose,
 }: {
-	provider: ModelProviderSummary | BuiltinProviderSummary;
+	provider: ModelProviderSummary | ListedBuiltinProvider;
 	defaultModel?: DefaultModel;
 	enabledModels?: string[];
 	expanded: boolean;
 	busy: boolean;
 	pendingDelete: boolean;
-	/** Overrides the saved-key badge for built-in providers, which use OAuth too. */
-	credentialLabel?: string;
 	onToggle: () => void;
-	/** Absent on the built-in tab, whose credentials are managed by pi's CLI. */
+	/** Only custom providers can be edited here. */
 	onEdit?: () => void;
 	onAskDelete?: () => void;
 	onConfirmDelete?: () => void;
@@ -51,7 +48,12 @@ export const ProviderRow = memo(function ProviderRow({
 }) {
 	const t = useT();
 	const credential =
-		credentialLabel ?? ("hasKey" in provider && provider.hasKey ? t("provider.key") : t("provider.noKey"));
+		"hasKey" in provider
+			? t(provider.hasKey ? "provider.key" : "provider.noKey")
+			: provider.auth
+				? t(provider.auth === "oauth" ? "provider.authOauth" : "provider.authApiKey")
+				: null;
+	const detail = [provider.api, provider.baseUrl].filter(Boolean).join(" · ");
 
 	return (
 		<div className="provider-entry" data-expanded={expanded}>
@@ -68,17 +70,18 @@ export const ProviderRow = memo(function ProviderRow({
 				</button>
 				<div className="mcp-server-main">
 					<span className="mcp-server-name">{providerLabel(provider)}</span>
-					<span className="mcp-server-detail">
-						{provider.api} · {provider.baseUrl}
-					</span>
+					{detail ? <span className="mcp-server-detail">{detail}</span> : null}
 				</div>
-				<span
-					className="mcp-server-kind"
-					data-has-key={credentialLabel ? true : "hasKey" in provider && provider.hasKey}
-				>
-					{credential}
+				{credential ? (
+					<span className="mcp-server-kind" data-has-key={"hasKey" in provider ? provider.hasKey : true}>
+						{credential}
+					</span>
+				) : null}
+				<span className="mcp-server-kind">
+					{provider.models.length === 1
+						? t("provider.oneModel")
+						: t("provider.modelCount", { count: provider.models.length })}
 				</span>
-				<span className="mcp-server-kind">{t("provider.modelCount", { count: provider.models.length })}</span>
 				{onEdit || onAskDelete ? (
 					<span className="mcp-server-actions">
 						{pendingDelete ? (

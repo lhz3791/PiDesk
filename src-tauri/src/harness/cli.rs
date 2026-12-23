@@ -183,52 +183,6 @@ fn read_version(bin: &Path) -> Option<(String, bool)> {
     Some((String::from_utf8_lossy(&buf).into_owned(), success))
 }
 
-fn staged_opencode_dirs(home: &Path) -> Vec<PathBuf> {
-    // Staged CLI copies unpacked by OpenCode Rune desktop (newest version first).
-    let staged_root = home
-        .join(".local")
-        .join("share")
-        .join("rune-opencode.stable")
-        .join("cli");
-    if let Ok(entries) = std::fs::read_dir(&staged_root) {
-        let mut dirs: Vec<PathBuf> = entries
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-            .map(|e| e.path())
-            .collect();
-        dirs.sort_by(|a, b| {
-            let parse = |p: &Path| {
-                p.file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|s| {
-                        let clean = s.strip_prefix('v').unwrap_or(s);
-                        let mut parts = clean.split(['.', '-', '+']);
-                        (
-                            parts
-                                .next()
-                                .and_then(|x| x.parse::<u64>().ok())
-                                .unwrap_or(0),
-                            parts
-                                .next()
-                                .and_then(|x| x.parse::<u64>().ok())
-                                .unwrap_or(0),
-                            parts
-                                .next()
-                                .and_then(|x| x.parse::<u64>().ok())
-                                .unwrap_or(0),
-                        )
-                    })
-                    .unwrap_or((0, 0, 0))
-            };
-            parse(b)
-                .cmp(&parse(a))
-                .then_with(|| b.file_name().cmp(&a.file_name()))
-        });
-        return dirs;
-    }
-    Vec::new()
-}
-
 // Cache a successful Windows lookup briefly, so a foreground open after
 // sidebar discovery need not stat every directory on a long or remote PATH.
 #[cfg(any(windows, test))]
@@ -278,39 +232,18 @@ fn in_dir(dir: PathBuf, name: &'static str) -> impl Iterator<Item = PathBuf> {
         .map(move |ext| dir.join(format!("{name}{ext}")))
 }
 
-fn opencode_search(home: PathBuf) -> impl Iterator<Item = PathBuf> {
-    let bundled = [
-        #[cfg(not(windows))]
-        PathBuf::from("/usr/share/opencode/opencode-cli"),
-        #[cfg(not(windows))]
-        PathBuf::from("/Applications/OpenCode.app/Contents/MacOS/opencode-cli"),
-        #[cfg(not(windows))]
-        PathBuf::from("/Applications/OpenCode.app/Contents/Resources/opencode-cli"),
-    ];
-    let user_dirs =
-        [".opencode", ".local", ".cargo", ".bun"].map(|name| home.join(name).join("bin"));
-    let staged = std::iter::once_with(move || staged_opencode_dirs(&home)).flatten();
-    let dirs = common_bin_dirs();
-    bundled
-        .into_iter()
-        .chain(staged.flat_map(|dir| in_dir(dir, "opencode-cli")))
-        .chain(
-            user_dirs
-                .into_iter()
-                .flat_map(|dir| in_dir(dir, "opencode")),
-        )
-        .chain(
-            ["opencode-cli", "opencode"]
-                .into_iter()
-                .flat_map(move |name| {
-                    dirs.clone()
-                        .into_iter()
-                        .flat_map(move |dir| in_dir(dir, name))
-                }),
-        )
+// Use the same standalone CLI as the shell. Do not fall back to an app bundle
+// or a versioned copy staged by the desktop application.
+fn opencode_search(dirs: Vec<PathBuf>) -> impl Iterator<Item = PathBuf> {
+    dirs.into_iter().flat_map(|dir| in_dir(dir, "opencode"))
+}
+
+pub(crate) fn invalidate_version(bin: &Path) {
+    VERSIONS.lock().unwrap().remove(bin);
 }
 
 pub(super) fn opencode_candidates() -> impl Iterator<Item = PathBuf> {
+    #[cfg(windows)]
     let home = crate::settings::home_dir();
     #[cfg(windows)]
     let preferred = PREFERRED
@@ -323,7 +256,7 @@ pub(super) fn opencode_candidates() -> impl Iterator<Item = PathBuf> {
     let mut seen = HashSet::new();
     preferred
         .into_iter()
-        .chain(std::iter::once_with(move || opencode_search(home)).flatten())
+        .chain(std::iter::once_with(|| opencode_search(common_bin_dirs())).flatten())
         .filter(move |path| seen.insert(path.clone()) && is_executable(path))
 }
 
@@ -349,6 +282,19 @@ fn preferred_cli_expires_and_tracks_search_environment() {
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn standalone_opencode_follows_path_without_desktop_fallbacks() {
+        let dirs = vec![PathBuf::from("/custom/bin"), PathBuf::from("/usr/bin")];
+        assert_eq!(
+            opencode_search(dirs).collect::<Vec<_>>(),
+            vec![
+                PathBuf::from("/custom/bin/opencode"),
+                PathBuf::from("/usr/bin/opencode")
+            ]
+        );
+        assert_eq!(opencode_search(Vec::new()).count(), 0);
+    }
 
     #[test]
     fn overlapping_probes_share_one_process_and_refresh_on_replacement() -> anyhow::Result<()> {

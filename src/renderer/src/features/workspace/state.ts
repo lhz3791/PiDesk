@@ -132,6 +132,8 @@ export function createWorkspaceActions({
 		},
 
 		async refreshGit() {
+			// The project strip mounts before bootstrap has opened a workspace.
+			if (!get().cwd) return;
 			const request = ++gitSequence;
 			const cwd = get().cwd;
 			const current = () => request === gitSequence && cwd === get().cwd;

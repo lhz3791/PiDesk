@@ -154,6 +154,7 @@ export function McpServerForm({
 								{EXPOSURE_OPTIONS.map((option) => (
 									<button
 										key={option.mode}
+										title={t(option.hint)}
 										aria-pressed={exposure === option.mode}
 										data-active={exposure === option.mode}
 										onClick={() => setExposure(option.mode)}
@@ -162,7 +163,6 @@ export function McpServerForm({
 									</button>
 								))}
 							</div>
-							<span className="mcp-hint">{t(EXPOSURE_OPTIONS.find((option) => option.mode === exposure)!.hint)}</span>
 						</div>
 						<label className="mcp-field">
 							<span>{t("mcp.toolExposure")}</span>
@@ -170,10 +170,10 @@ export function McpServerForm({
 								spellCheck={false}
 								rows={2}
 								value={toolExposure}
+								title={t("mcp.toolExposureHint")}
 								placeholder={t("mcp.toolExposurePlaceholder")}
 								onChange={(event) => setToolExposure(event.target.value)}
 							/>
-							<span className="mcp-hint">{t("mcp.toolExposureHint")}</span>
 						</label>
 					</>
 				) : null}
@@ -261,7 +261,6 @@ export function McpServerForm({
 					/>
 				</label>
 				{error ? <div className="workspace-error">{error}</div> : null}
-				<div className="mcp-note">{t("mcp.restartNote")}</div>
 			</div>
 			<div className="dialog-footer">
 				<button className="text-button" onClick={onCancel} disabled={busy}>

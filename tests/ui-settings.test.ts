@@ -30,6 +30,8 @@ describe("settings popover", () => {
 
 	it("opens each manager from one self-naming row", () => {
 		expect(settings).toContain('className="settings-links"');
+		expect(settings).toContain("icon: <KernelIcon />");
+		expect(settings).not.toContain("setDefaultHarness");
 		expect(settings).toContain("setProvidersOpen");
 		expect(settings).toContain("setMcpOpen");
 		expect(settings).not.toContain("ResourcesDialog");

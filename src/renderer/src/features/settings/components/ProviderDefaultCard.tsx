@@ -3,11 +3,11 @@ import { useState } from "react";
 import { sameDefaultModel } from "@shared/domain/agent-settings";
 import { presentErrorText } from "../../../shared/lib/error-display";
 import { needsScopeEntry } from "@shared/domain/model-scope";
-import type { BuiltinProviderSummary, DefaultModel, ModelProviderConfig } from "@shared/protocol/types";
+import type { DefaultModel, ModelProviderConfig } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
 import { CrossIcon } from "../../../shared/ui";
-import { defaultModelName, providerOfDefault } from "../lib/default-model";
+import { defaultModelName, providerOfDefault, type ListedBuiltinProvider } from "../lib/default-model";
 import { DefaultCheckIcon } from "./icons";
 
 /**
@@ -29,7 +29,7 @@ export function ProviderDefaultCard({
 	onChoose,
 }: {
 	config: ModelProviderConfig;
-	builtinProviders?: BuiltinProviderSummary[];
+	builtinProviders?: ListedBuiltinProvider[];
 	busy: boolean;
 	/** The open session's model, when a session is running. */
 	sessionModel?: DefaultModel;
@@ -50,7 +50,7 @@ export function ProviderDefaultCard({
 		? "provider.defaultOutsideScope"
 		: model && sessionModel && !offered && !inUse
 			? "provider.defaultUnavailable"
-			: "provider.defaultHint";
+			: null;
 
 	const applyHere = async (target: DefaultModel) => {
 		if (applying) return;
@@ -76,7 +76,7 @@ export function ProviderDefaultCard({
 					{model ? <span className="provider-default-provider"> · {provider?.name || model.provider}</span> : null}
 				</span>
 				{model ? (
-					<span className="provider-default-value" title={`${model.provider}/${model.id} · ${config.settingsPath}`}>
+					<span className="provider-default-value" title={`${model.provider}/${model.id}`}>
 						{defaultModelName(config.providers, model, builtinProviders)}
 					</span>
 				) : (
@@ -84,7 +84,7 @@ export function ProviderDefaultCard({
 						{t("provider.defaultNone")}
 					</span>
 				)}
-				<span className="provider-default-hint">{t(hint)}</span>
+				{hint ? <span className="provider-default-hint">{t(hint)}</span> : null}
 			</div>
 			{model && outsideScope ? (
 				<button className="text-button" disabled={busy || applying} onClick={() => onChoose(model)}>

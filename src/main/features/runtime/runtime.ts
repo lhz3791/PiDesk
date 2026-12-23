@@ -60,7 +60,10 @@ function resolveFromNodeModules(startDir: string): string | undefined {
 
 function pathSearchDirs(): string[] {
 	const dirs = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
-	if (isWindows) return dirs;
+	if (isWindows) {
+		dirs.push(join(homedir(), ".local", "bin"));
+		return dirs;
+	}
 	// Desktop launchers on Linux/macOS often omit user-local bin dirs that interactive shells add.
 	const home = homedir();
 	const extras = [

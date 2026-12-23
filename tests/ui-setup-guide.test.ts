@@ -6,9 +6,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { PiSetupGuideView } from "../src/renderer/src/features/chat/components/PiSetupGuide";
+import { PiSetupGuide, SetupModel } from "../src/renderer/src/features/chat/components/PiSetupGuide";
 import { SessionPreviewHeader } from "../src/renderer/src/features/sessions/components/SessionPreviewView";
-import { PI_AUTH_COMMAND, PI_INSTALL_COMMAND } from "../src/shared/domain/runtime";
 
 const savedSession = {
 	path: "/w-a/s1.jsonl",
@@ -22,43 +21,20 @@ const savedSession = {
 };
 
 describe("missing pi onboarding UI", () => {
-	it("renders guided setup steps, copyable commands, and inline retry feedback", () => {
-		const initial = renderToStaticMarkup(
-			createElement(PiSetupGuideView, {
-				checking: false,
-				checkFailed: false,
-				onRetry: () => undefined,
-				onOpenProviders: () => undefined,
-			}),
-		);
-		expect(initial).toContain("请先安装 pi");
-		expect(initial).toContain("打开终端");
-		expect(initial).toContain(PI_INSTALL_COMMAND);
-		expect(initial).toContain(PI_AUTH_COMMAND);
-		expect(initial).toContain("配置自定义模型");
+	it("offers three in-app CLI installs without a terminal step", () => {
+		const initial = renderToStaticMarkup(createElement(PiSetupGuide));
+		for (const name of ["Pi", "OpenCode", "Codex CLI"]) expect(initial).toContain('aria-label="安装 ' + name + '"');
 		expect(initial).toContain("重新检测");
-		expect(initial).not.toContain("仍未检测到 pi");
-
-		const failed = renderToStaticMarkup(
-			createElement(PiSetupGuideView, {
-				checking: false,
-				checkFailed: true,
-				onRetry: () => undefined,
-				onOpenProviders: () => undefined,
-			}),
-		);
-		expect(failed).toContain("仍未检测到 pi");
-
-		const checking = renderToStaticMarkup(
-			createElement(PiSetupGuideView, {
-				checking: true,
-				checkFailed: false,
-				onRetry: () => undefined,
-				onOpenProviders: () => undefined,
-			}),
-		);
-		expect(checking).toContain('disabled=""');
-		expect(checking).toContain("检测中");
+		expect(initial).not.toContain("终端");
+	});
+	it.each(["pi", "opencode", "codex"] as const)("can set up a model or reuse settings for %s", (id) => {
+		const form = renderToStaticMarkup(createElement(SetupModel, { id, onBack: () => undefined }));
+		expect(form).toContain('type="password"');
+		expect(form).toContain('type="url"');
+		expect(form).toContain("沿用已有配置并开始");
+		expect(form).toContain("保存为默认模型并开始");
+		expect(form).toContain("openai-responses");
+		expect(form.includes("openai-completions")).toBe(id !== "codex");
 	});
 
 	it("marks offline live-session previews as read-only without a restore action", () => {

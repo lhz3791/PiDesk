@@ -24,6 +24,7 @@ import type { StoreApi } from "./store-api";
 import { openWorkspaceSession, switchSavedSession } from "./session-switch";
 import { restartAgent } from "./restart-agent";
 import { DEFAULT_CHARS_PER_TOKEN } from "../features/chat/model";
+import { createKernelSetupActions } from "../features/settings/state";
 import { createChatActions } from "../features/chat/state";
 import { createExtensionActions } from "../features/dialogs/state";
 import { forgetSessionPath, markSessionUsed } from "../features/chat/buffers";
@@ -39,7 +40,7 @@ import {
 	isCodexBlank,
 	missingRuntimePatch,
 	reportOpenFailure,
-	retryPiRuntime,
+	needsSetup,
 	statusFields,
 	wakeDormantSession,
 	workspaceBlank,
@@ -66,6 +67,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 		...createNoticeActions(api),
 		...createWorkspaceActions(api),
 		...createChatActions(api),
+		...createKernelSetupActions(api),
 		...createExtensionActions(api),
 		...createSessionActions(api, { markSessionUsed, forgetSessionPath }),
 		...createSplitActions(api),
@@ -188,7 +190,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 				const native = Boolean(tauriCore());
 				if (!get().activeSessionKey) {
 					const startupHarness = bootstrap.defaultHarness ?? useUiStore.getState().defaultHarness ?? "pi";
-					if (bootstrap.runtimeMissing && startupHarness === "pi") set(missingRuntimePatch(false));
+					if (needsSetup(bootstrap, startupHarness)) set(missingRuntimePatch(false));
 					else
 						await get().start({
 							cwd: bootstrap.cwd,
@@ -305,7 +307,6 @@ export const usePiStore = create<PiStore>((set, get) => {
 		wake: () => wakeDormantSession(api),
 		restartAgent: () => restartAgent(api),
 
-		retryRuntime: () => retryPiRuntime(api),
 		applyModelProviders: () => applyModelProvidersConfig(api),
 
 		async newSession(options) {

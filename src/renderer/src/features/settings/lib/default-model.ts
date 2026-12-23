@@ -13,6 +13,9 @@ import type {
 	ProviderModelSummary,
 } from "@shared/protocol/types";
 
+/** A live model list can identify providers without disclosing how the user signed in. */
+export type ListedBuiltinProvider = Omit<BuiltinProviderSummary, "auth"> & { auth?: BuiltinProviderSummary["auth"] };
+
 /** The fields the default rows need from either provider tab. */
 type NamedProvider = Pick<ModelProviderSummary | BuiltinProviderSummary, "id" | "name" | "models">;
 

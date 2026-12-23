@@ -9,6 +9,16 @@ export function DefaultCheckIcon({ size = 14, checked = false }: { size?: number
 	);
 }
 
+export function KernelIcon({ size = 16 }: { size?: number }) {
+	return (
+		<Icon size={size} className="kernel-icon">
+			<path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" />
+			<rect className="icon-surface" x="5" y="5" width="14" height="14" rx="3" />
+			<rect x="9" y="9" width="6" height="6" rx="1.25" fill="currentColor" stroke="none" />
+		</Icon>
+	);
+}
+
 export function ProviderIcon() {
 	return (
 		<Icon>

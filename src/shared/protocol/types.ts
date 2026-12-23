@@ -27,6 +27,24 @@ export interface PiRuntimeInfo {
 	nodePath: string;
 }
 
+export type KernelId = "pi" | "codex" | "opencode";
+export interface KernelUpdate {
+	id: KernelId;
+	/** Exact CLI entry point used to verify the update target. */
+	path?: string;
+	/** User configuration directory for display only. The native host resolves it again on click. */
+	configDir?: string;
+	current?: string;
+	latest?: string;
+	method: "pi" | "codex" | "opencode" | "npm" | "brew" | "external";
+	automatic: boolean;
+	status: "missing" | "unknown" | "available" | "current" | "failed";
+}
+export type KernelAddProblem = "busy" | "npm" | "conflict" | "permission" | "network" | "space" | "verify" | "failed";
+export type KernelAddResult =
+	{ status: "added"; harness: HarnessInfo; kernel: KernelUpdate } | { status: "failed"; reason: KernelAddProblem };
+export type KernelInstallResult = { status: "busy" | "cancelled" } | { status: "installed"; kernel: KernelUpdate };
+
 /** Outcome of checking the signed release feed for a newer PiDesk build. */
 export interface AppUpdateCheckResult {
 	status: "up-to-date" | "available" | "unconfigured" | "unsupported";
@@ -1201,6 +1219,10 @@ export interface TranscriptPage {
 }
 
 export interface PiBridge {
+	openKernelConfigFolder(id: KernelId): Promise<void>;
+	addKernel(id: KernelId): Promise<KernelAddResult>;
+	checkKernelUpdates(): Promise<KernelUpdate[]>;
+	installKernelUpdate(id: KernelId, automatic: boolean): Promise<KernelInstallResult>;
 	onEvent(listener: (event: AgentEvent) => void): () => void;
 	onStatus(listener: (payload: PiStatusPayload) => void): () => void;
 	onExtensionUi(listener: (request: ExtensionUiRequest) => void): () => void;

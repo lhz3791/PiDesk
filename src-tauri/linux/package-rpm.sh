@@ -59,7 +59,7 @@ Recommends:     xdg-desktop-portal
 
 %description
 PiDesk is an unofficial Tauri desktop client for the pi coding agent.
-Requires Node.js 22.12 or newer on PATH or in nvm, and a local pi installation.
+Requires Node.js 22.12 or newer on PATH or in nvm. Install a CLI in PiDesk with npm or use an existing one.
 
 %install
 cp -a ${stage}/* %{buildroot}/

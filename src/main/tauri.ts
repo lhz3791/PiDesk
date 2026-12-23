@@ -10,7 +10,7 @@ import { isHarnessId, type HarnessId } from "@shared/domain/harness";
 import { isPiMissingError } from "@shared/domain/runtime";
 import { draftFromEntry, type SessionLine } from "@shared/domain/revert";
 import type { PiInvokeMap } from "@shared/protocol/ipc";
-import type { ModelSummary, PiRuntimeInfo } from "@shared/protocol/types";
+import type { ModelSummary, PiRuntimeInfo, KernelUpdate, KernelId } from "@shared/protocol/types";
 import { importDesktopSettings, patchUiSettings, readSettings, uiSettings, writeSettings } from "./app/settings-store";
 import { appState } from "./app/state";
 import { initialCwd, initWorkspaces, persistWorkspaceList, recentWorkspaces } from "./app/workspace";
@@ -35,13 +35,23 @@ import {
 	rewriteSessionAfterRevert,
 } from "./features/sessions";
 import { getProjectTrust, getProjectTrustState, setProjectTrust } from "./features/trust";
-import { checkAppUpdate, downloadAppUpdate } from "./features/updates";
+import {
+	checkAppUpdate,
+	downloadAppUpdate,
+	addKernel,
+	verifyAddition,
+	checkKernels,
+	installKernel,
+	verifyKernel,
+	type KernelInputs,
+} from "./features/updates";
 import {
 	browseWorkspace,
 	forgetRecentWorkspace,
 	mergeRecentWorkspaces,
 	resolveWorkspacePath,
 } from "./features/workspace";
+import { kernelConfigDir } from "./platform/kernel-config";
 import { initErrorLog, logError } from "./platform/logger";
 
 const profile = process.argv[2];
@@ -174,6 +184,20 @@ async function execute({ channel, args, model, runtime, harness: rawHarness }: T
 			};
 		}
 		// Private helper channels: only Rust reaches these, with its compiled version.
+		case "kernels:config-dir":
+			return kernelConfigDir(path as KernelId);
+		case "kernels:runtime":
+			return resolvePiRuntime(checked(path), undefined, "manifest").catch(() => null);
+		case "kernels:add":
+			return addKernel(args[0] as KernelInputs, args[1] as KernelId);
+		case "kernels:verify-add":
+			return verifyAddition(args[0] as KernelInputs, args[1] as KernelId);
+		case "kernels:check":
+			return checkKernels(args[0] as KernelInputs);
+		case "kernels:install":
+			return installKernel(args[0] as KernelInputs, args[1] as KernelUpdate, args[2] === true);
+		case "kernels:verify":
+			return verifyKernel(args[0] as KernelInputs, args[1] as KernelUpdate);
 		case "update:check":
 			return checkAppUpdate(String(args[0] ?? ""));
 		case "update:prepare":

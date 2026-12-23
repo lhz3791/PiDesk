@@ -1,5 +1,6 @@
 //! Native desktop router. Calls use the original renderer request ids; private
 //! helper commands and agent stdin are never exposed to the WebView.
+mod kernels;
 use crate::{agent::Agents, files, git, string, tools::Tools};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
@@ -47,6 +48,7 @@ pub struct Service {
     roots: Mutex<Vec<String>>,
     active: Mutex<String>,
     workspaces: Mutex<()>,
+    kernels: kernels::Updates,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     pending_update: Mutex<Option<PathBuf>>,
 }
@@ -79,6 +81,7 @@ impl Service {
             roots: Mutex::default(),
             active: Mutex::default(),
             workspaces: Mutex::new(()),
+            kernels: kernels::Updates::default(),
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             pending_update: Mutex::new(None),
         }))
@@ -252,6 +255,7 @@ impl Service {
     }
     pub fn call(&self, channel: &str, args: &Value) -> Result<Value> {
         ensure!(args.is_array(), "Invalid arguments");
+        let _permit = self.kernels.permit(channel)?;
         let first = &args[0];
         match channel {
             "pi:get-bootstrap" => self.bootstrap(),
@@ -324,17 +328,11 @@ impl Service {
             "pi:list-sessions" => Ok(self.list_all_sessions(&self.root(first)?)),
             "pi:list-archived-sessions" => Ok(self.agents.sessions.list(&self.root(first)?, true)),
             "pi:session-messages" => self.agents.stored_messages(string(first)?),
-            "pi:list-harnesses" => {
-                let active_cwd = self.active.lock().unwrap().clone();
-                let runtime = self
-                    .agents
-                    .runtimes
-                    .lock()
-                    .unwrap()
-                    .get(&active_cwd)
-                    .cloned();
-                Ok(json!(crate::harness::probe_all(runtime.as_ref())))
-            }
+            "pi:list-harnesses" => self.list_harnesses(),
+            "pi:kernel-open-config-folder" => self.open_kernel_config_folder(args),
+            "pi:kernel-add" => self.add_kernel(args),
+            "pi:kernel-check" => self.check_kernels(),
+            "pi:kernel-install" => self.install_kernel(args),
             "pi:session-tree" | "pi:session-usage" => {
                 if let Some(path) = first.as_str() {
                     let parsed = crate::harness::SessionRef::parse(path)?;

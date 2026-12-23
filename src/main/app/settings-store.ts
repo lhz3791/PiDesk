@@ -40,6 +40,7 @@ export interface StoredSettings {
 	foldedProjects?: string[];
 	/** Built-in harness used when starting a new session. */
 	defaultHarness?: string;
+	autoUpdateKernels?: boolean;
 }
 
 /** Import local preferences once from the legacy desktop profile. Keep any
@@ -99,6 +100,7 @@ function normalizeSettings(value: unknown): StoredSettings {
 	}
 	if (isStringList(raw.foldedProjects)) settings.foldedProjects = boundedPaths(raw.foldedProjects);
 	if (typeof raw.defaultHarness === "string") settings.defaultHarness = raw.defaultHarness;
+	if (typeof raw.autoUpdateKernels === "boolean") settings.autoUpdateKernels = raw.autoUpdateKernels;
 	return settings;
 }
 
@@ -131,6 +133,7 @@ export function uiSettings(): UiSettings {
 		diffMode: pickSetting(settings.diffMode, isDiffMode, DEFAULT_UI_SETTINGS.diffMode),
 		pinnedSessions: settings.pinnedSessions ?? DEFAULT_UI_SETTINGS.pinnedSessions,
 		foldedProjects: settings.foldedProjects ?? DEFAULT_UI_SETTINGS.foldedProjects,
+		autoUpdateKernels: settings.autoUpdateKernels === true,
 		defaultHarness: pickSetting(settings.defaultHarness, isHarnessId, DEFAULT_UI_SETTINGS.defaultHarness),
 	};
 }
@@ -144,6 +147,8 @@ export function patchUiSettings(patch: Partial<UiSettings>): UiSettings {
 		diffMode: pickSetting(patch.diffMode, isDiffMode, current.diffMode),
 		pinnedSessions: isStringList(patch.pinnedSessions) ? boundedPaths(patch.pinnedSessions) : current.pinnedSessions,
 		foldedProjects: isStringList(patch.foldedProjects) ? boundedPaths(patch.foldedProjects) : current.foldedProjects,
+		autoUpdateKernels:
+			typeof patch.autoUpdateKernels === "boolean" ? patch.autoUpdateKernels : current.autoUpdateKernels,
 		defaultHarness: pickSetting(patch.defaultHarness, isHarnessId, current.defaultHarness),
 	};
 	writeSettings(next);
