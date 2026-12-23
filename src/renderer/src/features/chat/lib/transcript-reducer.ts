@@ -4,7 +4,6 @@
 import { textOfContent } from "@shared/domain/content";
 import type { AgentEvent, ImageContent } from "@shared/protocol/types";
 
-import { generatedChars } from "./throughput";
 import { insertPosition, updateProse, type BlockPosition } from "./assistant-content";
 import { imagesOfContent, itemsFromMessage, nextId, type ToolRun, type TranscriptItem } from "./transcript";
 
@@ -34,8 +33,8 @@ export function clampToolArguments(value: unknown, depth = 0): unknown {
 /** Incremental streaming assistant state. */
 export interface StreamingState {
 	itemId: string;
-	/** Character offset of the last completed model response in this message. */
-	responseStartChars?: number;
+	/** Per-response usage already settled this message. Skip its aggregate count. */
+	hasResponseUsage?: boolean;
 	/** A final thinking snapshot alone does not establish a timed reasoning stream. */
 	streamedThinking?: boolean;
 	order?: BlockPosition[];
@@ -185,7 +184,7 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 			return { streaming: createStreamingState() };
 		}
 		case "response_usage":
-			return current ? { streaming: { ...current, responseStartChars: generatedChars(current) } } : {};
+			return current ? { streaming: { ...current, hasResponseUsage: true } } : {};
 		case "message_update": {
 			const streaming = current ?? createStreamingState();
 			const update = event.assistantMessageEvent;

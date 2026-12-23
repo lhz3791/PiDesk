@@ -99,6 +99,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 		tools: {},
 		streaming: null,
 		liveRate: undefined,
+		rateDetails: undefined,
 		rateSample: undefined,
 		rateStartedAt: undefined,
 		firstTokenAt: undefined,

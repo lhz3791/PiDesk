@@ -1,0 +1,148 @@
+import type { AgentEvent } from "@shared/protocol/types";
+import { assistantChars, type StreamingState } from "./transcript";
+import {
+	DEFAULT_CHARS_PER_TOKEN,
+	calibrateCharsPerToken,
+	deltaChars,
+	settleFirstTokenWait,
+	timedOutput,
+	timeToFirstToken,
+} from "./throughput";
+import {
+	emptyRateWindow,
+	finishRate,
+	matchingOutput,
+	observeRate,
+	reconcileResponses,
+	type RateDetails,
+	type RateWindow,
+} from "./rate-window";
+
+export interface MessageTiming {
+	rateDetails?: RateDetails;
+	rateSample?: RateWindow;
+	rateStartedAt?: number;
+	firstTokenAt?: number;
+	lastTokenAt?: number;
+	ttft?: number;
+	charsPerToken: number;
+}
+
+// Copy missing fields explicitly so a promoted pane clears stale snapshot data.
+export function timingFields(state?: MessageTiming): MessageTiming {
+	return {
+		rateDetails: state?.rateDetails,
+		rateSample: state?.rateSample,
+		rateStartedAt: state?.rateStartedAt,
+		firstTokenAt: state?.firstTokenAt,
+		lastTokenAt: state?.lastTokenAt,
+		ttft: state?.ttft,
+		charsPerToken: state?.charsPerToken ?? DEFAULT_CHARS_PER_TOKEN,
+	};
+}
+
+type TimingPatch = Partial<MessageTiming> & { rate?: number };
+
+/** Apply the same sampling, calibration and TTFT rules in either column. */
+export function foldMessageTiming(
+	event: AgentEvent,
+	state: MessageTiming & { streaming: StreamingState | null },
+	nextStreaming: StreamingState | null,
+	now: number,
+	lastRate: number | undefined,
+): TimingPatch {
+	// Each assistant message restarts its own token count, so the previous
+	// sample cannot be used as a baseline (it would read as a negative delta).
+	// A message whose turn this view never saw (a restored snapshot, an extension's
+	// own message) starts the wait here instead; a reading still on screen belongs
+	// to the finished turn, so this message begins a new wait.
+	if (event.type === "message_start" && event.message.role === "assistant") {
+		const freshWait = state.ttft !== undefined || state.rateStartedAt === undefined;
+		return {
+			rateSample: emptyRateWindow(now),
+			...(freshWait ? { rateStartedAt: now, ttft: undefined } : {}),
+			firstTokenAt: undefined,
+			lastTokenAt: undefined,
+		};
+	}
+
+	// Throughput is measured on the streamed characters, not on `usage.output`:
+	// Anthropic-style and OpenAI-style providers alike only report the real
+	// output-token count in the final event, which would leave the status bar
+	// empty for every response. Text, thinking and tool-call arguments all count
+	// as generated tokens.
+	if (event.type === "message_update") {
+		const delta = deltaChars(event.assistantMessageEvent);
+		if (!nextStreaming || delta <= 0) return {};
+		const { sample, rate } = observeRate(
+			state.rateSample,
+			delta,
+			now,
+			lastRate,
+			state.charsPerToken,
+			event.assistantMessageEvent.type === "toolcall_start",
+		);
+
+		const ttft = state.ttft ?? timeToFirstToken(state.rateStartedAt, now);
+		return {
+			firstTokenAt: state.firstTokenAt ?? now,
+			lastTokenAt: now,
+			rateSample: sample,
+			...(ttft !== undefined ? { ttft } : {}),
+			...(rate !== undefined ? { rate, rateDetails: undefined } : {}),
+		};
+	}
+
+	if (event.type === "response_usage") {
+		const result = reconcileResponses(
+			event,
+			state.rateSample,
+			state.firstTokenAt,
+			state.lastTokenAt,
+			now,
+			state.charsPerToken,
+		);
+
+		return {
+			...(result.rate ? { rate: result.rate, rateDetails: result.details } : {}),
+			...(result.ratio !== undefined ? { charsPerToken: result.ratio } : {}),
+			firstTokenAt: undefined,
+			lastTokenAt: undefined,
+			rateSample: result.next,
+		};
+	}
+
+	if (event.type === "message_end" && event.message.role === "assistant") {
+		// The aggregate includes earlier responses and cannot be timed again.
+		if (state.streaming?.hasResponseUsage) return {};
+		const output = timedOutput(event.message, state.streaming);
+		const chars = state.rateSample?.chars || assistantChars(event.message);
+		const hasOutput = chars > 0 || (event.message.usage?.output ?? 0) > 0;
+		return {
+			...settleFirstTokenWait(state.rateStartedAt, state.ttft, now, hasOutput, event.message.stopReason),
+			...finishSample(state, chars, output),
+		};
+	}
+
+	// Tool execution (such as bash) and turn boundaries must never inherit an
+	// unfinished TTFT wait from the model call ahead of them.
+	if (
+		(event.type === "tool_execution_start" || event.type === "turn_end") &&
+		state.ttft === undefined &&
+		state.rateStartedAt !== undefined
+	) {
+		return { rateStartedAt: undefined };
+	}
+
+	return {};
+}
+
+function finishSample(state: MessageTiming, chars: number, output: number | undefined): TimingPatch {
+	const rate = finishRate(state.rateSample, output, state.firstTokenAt, state.lastTokenAt);
+	const charsPerToken = calibrateCharsPerToken(state.charsPerToken, chars, matchingOutput(output, chars));
+
+	return {
+		...(rate ? { rate, rateDetails: undefined } : {}),
+		...(charsPerToken !== undefined && charsPerToken !== state.charsPerToken ? { charsPerToken } : {}),
+	};
+}

@@ -279,7 +279,7 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
 
 #[cfg(unix)]
 #[test]
-fn opencode_resumes_totals_and_uses_only_the_final_message_for_throughput() -> Result<()> {
+fn opencode_resumes_totals_and_matches_prompt_steps_in_one_read() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir()?;
     let cli = dir.path().join("opencode");
@@ -306,9 +306,13 @@ if (cmd === "api") {
   }
   if (op === "session.get") return send({data:{id:sessionId,cost:0.25,
     tokens:{input:100,output:30,reasoning:10,cache:{read:50,write:10}}}});
-  assert.equal(op,"session.message.get");
-  assert.equal(args[3],"messageID=msg_final");
-  return send({data:{id:"msg_final",type:"assistant",tokens:{output:60,reasoning:20}}});
+  assert.equal(op,"session.message.list");
+  assert.deepEqual(args.slice(2), ["--param","type=assistant","--param","order=desc","--param","limit=2"]);
+  return send({data:[
+    {id:"msg_final",type:"assistant",tokens:{output:60,reasoning:20}},
+    {id:"msg_plan",type:"assistant",tokens:{output:100,reasoning:20},
+      time:{firstToken:3000,streamed:5000,completed:45000}}
+  ]});
 }
 const update = (sessionUpdate, fields) =>
   send({method:"session/update",params:{sessionId,update:{sessionUpdate,...fields}}});
@@ -366,7 +370,10 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
         .collect();
     assert_eq!(samples.len(), 2);
     assert!(samples[0].get("streamedOutput").is_none());
-    assert_eq!(samples[1]["streamedOutput"], 60);
+    assert_eq!(
+        samples[1]["steps"],
+        json!([{"back":0,"streamedOutput":60},{"back":1,"streamedOutput":100,"durationMs":2000}])
+    );
     assert_eq!(
         backend.get_messages()?["messages"][2]["usage"]["output"],
         200

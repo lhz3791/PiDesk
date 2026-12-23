@@ -177,3 +177,157 @@ describe("pi RPC throughput", () => {
 		expect(run.state().liveRate).toBeUndefined();
 	});
 });
+
+describe("Buffered and partially visible output", () => {
+	it("keeps the prior speed through an argument batch and the matching usage report", () => {
+		const run = samples();
+		run.text(3900, 0, 35);
+		run.text(4900, 0, 175);
+		run.check(50);
+		run.send(
+			{ type: "message_update", assistantMessageEvent: { type: "toolcall_progress", contentIndex: 1, chars: 14000 } },
+			5900,
+		);
+		run.check(50);
+		run.send({ type: "response_usage", streamedOutput: 4060 }, 6000);
+		run.check(50);
+	});
+
+	it("does not time a large initial batch against the arrival of its trailing punctuation", () => {
+		const run = samples();
+		run.text(3900, 0, 14000);
+		run.text(5000, 0, 1);
+		run.send({ type: "response_usage", streamedOutput: 4001 }, 5010);
+		expect(run.state().liveRate).toBeUndefined();
+	});
+
+	it("still measures sustained fast output across many distinct batches", () => {
+		const run = samples();
+		for (let i = 0; i <= 10; i++) run.text(3900 + i * 100, 0, 700);
+		run.check(2000);
+		run.send({ type: "response_usage", streamedOutput: 2200 }, 5100);
+		run.check(2200);
+	});
+
+	it("recovers after a burst and ignores a block snapshot between deltas", () => {
+		const run = samples();
+		run.text(3900, 0, 35);
+		run.text(4900, 0, 14000);
+		expect(run.state().liveRate).toBeUndefined();
+		// A final byte in the same batch must not carry the burst into the next window.
+		run.text(4901, 0, 1);
+		run.send(
+			{
+				type: "message_update",
+				assistantMessageEvent: { type: "text_end", contentIndex: 0, content: "a".repeat(30000) },
+			},
+			5100,
+		);
+		run.text(5900, 1, 174);
+		run.check(50);
+	});
+
+	it("does not treat a Responses API reasoning summary as the hidden token stream", () => {
+		const reply = {
+			...message,
+			api: "openai-codex-responses",
+			usage: { ...message.usage, output: 4060, reasoning: 4000, totalTokens: 4260 },
+		};
+		const run = samples(reply);
+		run.send(
+			{ type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "plan" } },
+			3900,
+		);
+		run.text(5100, 1, 210);
+		run.send({ type: "message_end", message: reply }, 5200);
+		run.check(50);
+		expect(reply.usage.output).toBe(4060);
+	});
+
+	it("ignores counts far beyond the observed output without training the estimator", () => {
+		const run = samples();
+		run.text(3900, 0, 35);
+		run.text(4900, 0, 175);
+		run.send({ type: "response_usage", streamedOutput: 4000 }, 5100);
+		run.check(50);
+		expect(run.state().charsPerToken).toBe(3.5);
+	});
+});
+
+describe("OpenCode per-call calibration", () => {
+	it("rejects native counts inconsistent with a steady stream of short text deltas", () => {
+		const run = samples();
+		for (let i = 0; i <= 10; i++) run.text(3900 + 100 * i, 0, 35);
+		run.check(100);
+		run.send({ type: "response_usage", steps: [{ back: 0, streamedOutput: 4000, durationMs: 1000 }] }, 5100);
+		run.check(100);
+		expect(run.state().rateDetails).toBeUndefined();
+	});
+
+	it("uses the most recent measurable native span when the final acknowledgement is buffered", () => {
+		const run = samples();
+		run.text(3900, 0, 35);
+		run.text(4900, 0, 175);
+		run.send({ type: "response_usage" }, 4900);
+		run.text(35000, 1, 125);
+		run.text(36500, 1, 475);
+		run.send({ type: "response_usage" }, 37000);
+		run.text(50000, 2, 10);
+		run.send(
+			{
+				type: "response_usage",
+				sessionPath: "acp://opencode/ses_a",
+				steps: [
+					{ back: 0, streamedOutput: 10, durationMs: 5 },
+					{ back: 1, streamedOutput: 150, durationMs: 2000 },
+					{ back: 2, streamedOutput: 60, durationMs: 1500 },
+				],
+			},
+			50500,
+		);
+		run.send({ type: "message_end", message: { ...message, api: "acp" } }, 50501);
+		run.check(75);
+		expect(run.state().rateDetails).toEqual({ tokens: 150, durationMs: 2000, native: true, calls: 2 });
+		expect(run.state().sessionRates["acp://opencode/ses_a"]).toBe(75);
+		expect(run.state().charsPerToken).toBeCloseTo(3.8);
+	});
+
+	it("pairs sparse counts with their own arrivals, excluding the tool wait", () => {
+		const run = samples();
+		run.text(3900, 0, 70);
+		run.text(5900, 0, 280);
+		run.send({ type: "response_usage" }, 39900);
+		run.send({ type: "response_usage" }, 40900);
+		run.text(50000, 2, 35);
+		run.send({ type: "response_usage", steps: [{ back: 2, streamedOutput: 180 }] }, 53000);
+		run.check(90);
+		expect(run.state().rateDetails).toEqual({ tokens: 180, durationMs: 2000, native: false, calls: 1 });
+	});
+
+	it("accepts native timing for a tool-only call without training on just the tool name", () => {
+		const run = samples();
+		run.send(
+			{
+				type: "message_update",
+				assistantMessageEvent: { type: "toolcall_start", contentIndex: 0, id: "a", toolName: "read" },
+			},
+			3900,
+		);
+		run.send({ type: "response_usage" }, 3900);
+		run.send({ type: "response_usage", steps: [{ back: 1, streamedOutput: 300, durationMs: 2000 }] }, 40000);
+		run.check(150);
+		expect(run.state().charsPerToken).toBe(3.5);
+	});
+
+	it("rejects an implausible native spike and never reuses a previous prompt's windows", () => {
+		const run = samples();
+		run.text(3900, 0, 14000);
+		run.send({ type: "response_usage" }, 4900);
+		run.send({ type: "response_usage", steps: [{ back: 1, streamedOutput: 4000, durationMs: 1200 }] }, 5000);
+		expect(run.state().liveRate).toBeUndefined();
+		run.send({ type: "message_start", message }, 6000);
+		run.text(6100, 0, 40);
+		run.send({ type: "response_usage", steps: [{ back: 1, streamedOutput: 100, durationMs: 2000 }] }, 6200);
+		expect(run.state().liveRate).toBeUndefined();
+	});
+});

@@ -1,13 +1,62 @@
 //! OpenCode sends a prompt total over ACP even when it made several model calls.
 use super::*;
+use std::collections::{HashSet, VecDeque};
+
+const MAX_STEPS: usize = 64;
+
+#[derive(Default)]
+struct Step {
+    id: Option<String>,
+    tool: Option<String>,
+    thinking: bool,
+}
+
+impl Step {
+    fn matches(&self, row: &Value, started: i64) -> bool {
+        if let Some(id) = &self.id {
+            return row["id"] == *id;
+        }
+        // Tool-only calls have no ACP messageId. A provider may reuse a tool
+        // id in older turns, so require both the id and this prompt's time.
+        let Some(tool) = self.tool.as_deref().filter(|id| !id.is_empty()) else {
+            return false;
+        };
+        started > 0
+            && row["time"]["created"]
+                .as_i64()
+                .is_some_and(|t| t >= started)
+            && row["content"].as_array().is_some_and(|parts| {
+                parts
+                    .iter()
+                    .any(|part| part["type"] == "tool" && part["id"] == tool)
+            })
+    }
+}
+
+fn stream_duration(time: &Value) -> Option<u64> {
+    let start = time["firstToken"].as_u64()?;
+    let end = time["streamed"].as_u64()?;
+    if start == 0
+        || time["created"]
+            .as_u64()
+            .is_some_and(|created| created > start)
+        || time["completed"]
+            .as_u64()
+            .is_some_and(|completed| completed < end)
+    {
+        return None;
+    }
+    // completed may include minutes spent waiting for tools.
+    end.checked_sub(start)
+}
 
 #[derive(Default)]
 pub(super) struct Response {
-    split: bool,
-    id: Option<String>,
-    thinking: bool,
+    pub(super) started: i64,
+    closed: VecDeque<Step>,
+    current: Step,
     usage: Option<Value>,
-    last_tokens: Option<Value>,
+    samples: Vec<Value>,
 }
 
 fn acp_usage_object(usage: &Value, harness: HarnessId) -> Value {
@@ -63,7 +112,7 @@ fn acp_usage_object(usage: &Value, harness: HarnessId) -> Value {
 }
 
 impl AcpProjector {
-    pub(super) fn note_response(&mut self, update: &Value, out: &mut Vec<Value>) {
+    pub(super) fn note_response(&mut self, update: &Value, delta: &str, out: &mut Vec<Value>) {
         if self.replaying || self.harness != HarnessId::OpenCode {
             return;
         }
@@ -71,29 +120,83 @@ impl AcpProjector {
         if let Some(id) = update["messageId"].as_str().filter(|s| !s.is_empty()) {
             // OpenCode suffixes thought part ids within the same assistant response.
             let id = id.split_once(":reasoning:").map_or(id, |(base, _)| base);
-            if self.response.id.as_deref().is_some_and(|prev| prev != id) {
+            if self
+                .response
+                .current
+                .id
+                .as_deref()
+                .is_some_and(|prev| prev != id)
+            {
                 self.end_response(out);
             }
-            self.response.id.get_or_insert_with(|| id.to_owned());
+            self.response
+                .current
+                .id
+                .get_or_insert_with(|| id.to_owned());
         }
-        self.response.thinking |= thought;
+        self.response.current.thinking |= thought && !delta.trim().is_empty();
     }
 
     pub(super) fn end_response(&mut self, out: &mut Vec<Value>) {
-        self.response.split = true;
-        self.response.id = None;
-        self.response.thinking = false;
-        // ACP has no count for this individual step. Keep the live estimate
-        // and anchor the next window on its own first token after the tool.
+        let response = &mut self.response;
+        if response.closed.len() == MAX_STEPS {
+            response.closed.pop_front();
+        }
+        response
+            .closed
+            .push_back(std::mem::take(&mut response.current));
         out.push(json!({"type":"response_usage"}));
     }
 
-    pub fn final_response_id(&self) -> Option<&str> {
-        self.response.id.as_deref().filter(|_| self.response.split)
+    pub(super) fn end_tool_response(&mut self, id: &str, out: &mut Vec<Value>) {
+        self.response.current.tool = Some(id.to_owned());
+        self.end_response(out);
     }
 
-    pub fn set_final_tokens(&mut self, tokens: Value) {
-        self.response.last_tokens = Some(acp_usage_object(&tokens, self.harness));
+    pub fn response_limit(&self) -> usize {
+        let r = &self.response;
+        (r.closed.len() + usize::from(r.current.id.is_some())).min(MAX_STEPS)
+    }
+
+    pub fn match_responses(&mut self, rows: &[Value]) {
+        let r = &mut self.response;
+        let mut seen = HashSet::new();
+        // Offsets count the same response_usage boundaries as the UI, including
+        // steps with no token data. Never zip a partial API page to local events.
+        let steps = std::iter::once(&r.current).chain(r.closed.iter().rev());
+        // Multiple parallel tool calls can belong to one assistant message.
+        // Prefer its exact text/thought id over a later tool-only boundary.
+        let explicit: HashSet<_> = steps
+            .clone()
+            .filter_map(|step| step.id.as_deref())
+            .collect();
+        for (back, step) in steps.enumerate() {
+            let mut matches = rows
+                .iter()
+                .filter(|row| row["type"] == "assistant" && step.matches(row, r.started));
+            let Some(row) = matches.next() else { continue };
+            let Some(id) = row["id"].as_str().filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            if matches.next().is_some()
+                || (step.id.is_none() && explicit.contains(id))
+                || !seen.insert(id)
+                || !row["error"].is_null()
+                || !row["tokens"]["output"].is_u64()
+            {
+                continue;
+            }
+            let tokens = acp_usage_object(&row["tokens"], self.harness);
+            let output = streamed_output(&tokens, step.thinking);
+            if output == 0 {
+                continue;
+            }
+            let mut sample = json!({"back":back,"streamedOutput":output});
+            if let Some(ms) = stream_duration(&row["time"]) {
+                sample["durationMs"] = ms.into();
+            }
+            r.samples.push(sample);
+        }
     }
 
     fn add_usage(&mut self, u: &Value) {
@@ -165,23 +268,24 @@ impl AcpProjector {
             self.add_usage(u);
         }
         if self.harness == HarnessId::OpenCode && self.assistant_open {
-            let sample = if response.split {
-                response.last_tokens.as_ref()
-            } else {
-                usage.as_ref()
-            };
-            if let Some(tokens) = sample {
-                let output = tokens["output"].as_u64().unwrap_or(0);
-                let hidden = if response.thinking {
-                    0
-                } else {
-                    tokens["reasoning"].as_u64().unwrap_or(0)
-                };
-                out.push(
-                    json!({"type":"response_usage","streamedOutput":output.saturating_sub(hidden)}),
-                );
+            if !response.samples.is_empty() {
+                out.push(json!({"type":"response_usage","steps":response.samples}));
+            } else if response.closed.is_empty() {
+                if let Some(tokens) = usage.as_ref() {
+                    let output = streamed_output(tokens, response.current.thinking);
+                    out.push(json!({"type":"response_usage","streamedOutput":output}));
+                }
             }
         }
         usage
+    }
+}
+
+fn streamed_output(tokens: &Value, thinking: bool) -> u64 {
+    let output = tokens["output"].as_u64().unwrap_or(0);
+    if thinking {
+        output
+    } else {
+        output.saturating_sub(tokens["reasoning"].as_u64().unwrap_or(0))
     }
 }

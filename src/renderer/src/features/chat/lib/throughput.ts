@@ -15,7 +15,7 @@
  * than prose.
  *
  * The character count has to match what the provider bills as output: text,
- * thinking and tool calls alike (see `generatedChars`). pi turns are tool-heavy, so
+ * thinking and tool calls alike (see `deltaChars`). pi turns are tool-heavy, so
  * dropping the argument JSON made those tokens invisible.
  *
  * The wait for the first token is kept out of the rate: it is measured on its own
@@ -66,28 +66,6 @@ export function estimateTokens(chars: number, charsPerToken = DEFAULT_CHARS_PER_
 	return Math.ceil(chars / ratio);
 }
 
-/**
- * Characters a streaming assistant message has generated so far: text, thinking,
- * and each tool call's name plus the length of its streamed arguments.
- *
- * Tool arguments count. pi's own estimator (`estimateMessageTokens`) adds them, and
- * every provider bills the JSON a model emits for a call as output tokens, so a
- * message that is only a tool call still generated tokens. Measuring text only made
- * those windows look empty (a write call with a large file body showed no rate at
- * all) and biased the calibrated ratio downwards whenever a message mixed prose and
- * a large call.
- */
-export function generatedChars(
-	streaming: Pick<StreamingState, "text" | "thinking" | "toolCalls" | "streamedThinking">,
-): number {
-	// An end-only summary must not train the character estimator either.
-	let chars = streaming.text.length + (streaming.streamedThinking === false ? 0 : streaming.thinking.length);
-	for (const call of Object.values(streaming.toolCalls)) {
-		chars += call.name.length + call.argsChars;
-	}
-	return chars;
-}
-
 /** End events repeat a whole block, sometimes long after its final delta. */
 export function deltaChars(update: AssistantStreamEvent): number {
 	if ("delta" in update) return update.delta.length;
@@ -102,15 +80,13 @@ export function timedOutput(message: AssistantMessage, stream: StreamingState | 
 	const output = message.usage?.output;
 	const reasoning = message.usage?.reasoning;
 	if (!output || !reasoning || reasoning <= 0 || reasoning > output) return output;
+	// OpenAI Responses streams summaries, even when the raw reasoning is hidden.
+	if (["openai-responses", "openai-codex-responses", "azure-openai-responses"].includes(message.api))
+		return output - reasoning;
 	const visible = stream
 		? stream.streamedThinking
 		: message.content.some((block) => block.type === "thinking" && !block.redacted && block.thinking.trim());
 	return visible ? output : output - reasoning;
-}
-
-/** A single transcript item may span several independent model responses. */
-export function responseChars(streaming: StreamingState): number {
-	return generatedChars(streaming) - (streaming.responseStartChars ?? 0);
 }
 
 /**

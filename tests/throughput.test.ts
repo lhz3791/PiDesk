@@ -9,7 +9,7 @@ import {
 	estimateTokens,
 	formatRateValue,
 	formatSeconds,
-	generatedChars,
+	deltaChars,
 	liveRate,
 	nextRateSample,
 	settledRate,
@@ -81,22 +81,12 @@ describe("estimation and settled correction", () => {
 	});
 
 	it("counts tool-call arguments as generated characters", () => {
-		// A message that is only a call still generated the name and the JSON body, and
-		// providers bill both as output tokens; leaving them out made the rate stall.
-		expect(
-			generatedChars({
-				text: "",
-				thinking: "",
-				toolCalls: { 0: { id: "t", name: "write", argsChars: '{"path":"a.txt","content":"hi"}'.length } },
-			}),
-		).toBe("write".length + '{"path":"a.txt","content":"hi"}'.length);
-		expect(
-			generatedChars({
-				text: "ab",
-				thinking: "cd",
-				toolCalls: { 0: { id: "", name: "read", argsChars: 2 } },
-			}),
-		).toBe(2 + 2 + 4 + 2);
+		const args = '{"path":"a.txt","content":"hi"}';
+		const name = deltaChars({ type: "toolcall_start", contentIndex: 0, id: "t", toolName: "write" });
+		const full = deltaChars({ type: "toolcall_delta", contentIndex: 0, delta: args });
+		const compact = deltaChars({ type: "toolcall_progress", contentIndex: 0, chars: args.length });
+		expect(name + full).toBe("write".length + args.length);
+		expect(compact).toBe(full);
 	});
 
 	it("learns the provider's real ratio so the estimate stops being a guess", () => {

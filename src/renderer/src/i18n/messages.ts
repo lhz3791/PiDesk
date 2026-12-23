@@ -25,6 +25,11 @@ const en = {
 	"status.idle": "idle",
 	"status.throughput":
 		"Output speed is estimated while streaming and corrected using reported token counts when available.",
+	"status.rateEstimate": "≈ Estimated from streamed characters. Waiting for a measurable response with token counts.",
+	"status.rateNative":
+		"OpenCode timing · {calls} measured calls. Latest measurable call used {tokens} output tokens in {seconds} s.",
+	"status.rateObserved":
+		"PiDesk timing · {calls} measured calls. Latest measurable call used {tokens} output tokens in {seconds} s.",
 	"status.ttft": "Time to first token",
 	"status.cacheHitTitle": "Session cache hit rate (cached input tokens / all input tokens)",
 	"status.waitingFirstToken": "Waiting for the first token",
@@ -782,6 +787,11 @@ const zh: Record<MessageKey, string> = {
 	"status.working": "进行中",
 	"status.idle": "空闲",
 	"status.throughput": "输出速度。生成时按字符数估算，收到用量后按最近一次可测的模型调用校准。",
+	"status.rateEstimate": "≈ 表示根据流式字符数估算，尚无可校准的调用。",
+	"status.rateNative":
+		"OpenCode 计时 · 已校准 {calls} 次调用。最近一次可测输出为 {tokens} 个 Token，用时 {seconds} 秒。",
+	"status.rateObserved":
+		"PiDesk 计时 · 已校准 {calls} 次调用。最近一次可测输出为 {tokens} 个 Token，用时 {seconds} 秒。",
 	"status.ttft": "首 token 用时",
 	"status.cacheHitTitle": "本会话累计缓存命中率（缓存读取 token / 全部输入 token）",
 	"status.waitingFirstToken": "正在等待首个 token",

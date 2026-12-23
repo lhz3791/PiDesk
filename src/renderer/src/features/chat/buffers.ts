@@ -47,6 +47,7 @@ const VIEW_KEYS = [
 	// the user moved away is restored with it, and its stop action stays reachable.
 	"autoContinue",
 	"liveRate",
+	"rateDetails",
 	"rateSample",
 	"rateStartedAt",
 	"firstTokenAt",

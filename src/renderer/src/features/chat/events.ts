@@ -292,6 +292,7 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 				// The wait was for the turn that is now starting.
 				autoContinue: prev.autoContinue?.sessionKey === event.sessionKey ? null : prev.autoContinue,
 				liveRate: undefined,
+				rateDetails: undefined,
 				rateSample: undefined,
 				rateStartedAt: undefined,
 				firstTokenAt: undefined,

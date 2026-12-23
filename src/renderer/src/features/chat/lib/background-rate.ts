@@ -1,18 +1,9 @@
-import {
-	DEFAULT_CHARS_PER_TOKEN,
-	deltaChars,
-	estimateTokens,
-	liveRate,
-	nextRateSample,
-	type RateSample,
-} from "../model";
+import { deltaChars, observeRate, type RateWindow } from "../model";
 import type { AgentEvent } from "@shared/protocol/types";
 import type { StoreApi } from "../../../app/store-api";
 
 interface BackgroundRateSampler {
-	chars: number;
-	sample?: RateSample;
-	firstTokenAt?: number;
+	sample?: RateWindow;
 	rate?: number;
 }
 
@@ -32,7 +23,7 @@ export function measureBackgroundRate(bound: StoreApi, event: AgentEvent, now: n
 	const path = event.sessionPath;
 	if (!key || !path) return;
 	if (event.type === "message_start") {
-		if (event.message.role === "assistant") backgroundSamplers.set(key, { chars: 0 });
+		if (event.message.role === "assistant") backgroundSamplers.set(key, {});
 		return;
 	}
 	if (event.type === "message_end") {
@@ -40,7 +31,7 @@ export function measureBackgroundRate(bound: StoreApi, event: AgentEvent, now: n
 		return;
 	}
 	if (event.type === "response_usage") {
-		backgroundSamplers.set(key, { chars: 0 });
+		backgroundSamplers.set(key, {});
 		return;
 	}
 	if (event.type !== "message_update") return;
@@ -48,13 +39,7 @@ export function measureBackgroundRate(bound: StoreApi, event: AgentEvent, now: n
 	if (!sampler) return;
 	const chars = deltaChars(event.assistantMessageEvent);
 	if (chars <= 0) return;
-	sampler.chars += chars;
-	if (sampler.firstTokenAt === undefined) sampler.firstTokenAt = now;
-	const tokens = estimateTokens(sampler.chars, DEFAULT_CHARS_PER_TOKEN);
-	const previous = sampler.sample ?? { tokens: 0, timestamp: sampler.firstTokenAt };
-	const sample = nextRateSample(previous, tokens, now);
-	if (sample === undefined || sample === previous) return;
-	const rate = liveRate(previous, sample, sampler.rate);
+	const { sample, rate } = observeRate(sampler.sample, chars, now, sampler.rate);
 	sampler.sample = sample;
 	if (rate === undefined) return;
 	sampler.rate = rate;

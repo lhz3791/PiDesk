@@ -31,6 +31,9 @@ impl CodexProjector {
                     self.streamed_thinking.insert(id.to_owned());
                 }
                 if let Some(delta) = params["delta"].as_str() {
+                    // A summary can arrive after thousands of unseen reasoning tokens.
+                    self.response_has_thinking |=
+                        method == "item/reasoning/textDelta" && !delta.trim().is_empty();
                     self.push_thinking_delta(delta, &mut out, false);
                 }
             }

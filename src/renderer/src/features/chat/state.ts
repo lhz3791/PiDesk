@@ -18,7 +18,7 @@ import {
 } from "./buffers";
 import { forgetQueueImages, rememberQueueImages } from "./lib/queue";
 import { createEventHandler } from "./events";
-import { itemsFromMessages, resetIds, toolsFromMessages } from "./model";
+import { itemsFromMessages, resetIds, timingFields, toolsFromMessages } from "./model";
 
 /**
  * Drops one queued message and leaves the rest in their original order.
@@ -188,11 +188,7 @@ export function createChatActions(
 				autoContinue: null,
 				stats: null,
 				liveRate: undefined,
-				rateSample: undefined,
-				rateStartedAt: undefined,
-				firstTokenAt: undefined,
-				lastTokenAt: undefined,
-				ttft: undefined,
+				...timingFields(),
 				runStartedAt: undefined,
 				runSettledAt: undefined,
 				// Widgets, status entries and the prompt queue come from the session's

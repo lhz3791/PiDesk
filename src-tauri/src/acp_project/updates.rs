@@ -24,7 +24,7 @@ impl AcpProjector {
             }
             "agent_message_chunk" => {
                 if let Some(delta) = content_text(&update["content"]) {
-                    self.note_response(update, &mut out);
+                    self.note_response(update, &delta, &mut out);
                     self.ensure_assistant(&mut out);
                     let idx = match self.text_idx {
                         Some(i) => i,
@@ -52,7 +52,7 @@ impl AcpProjector {
             }
             "agent_thought_chunk" => {
                 if let Some(delta) = content_text(&update["content"]) {
-                    self.note_response(update, &mut out);
+                    self.note_response(update, &delta, &mut out);
                     self.ensure_assistant(&mut out);
                     let idx = match self.thinking_idx {
                         Some(i) => i,
@@ -132,7 +132,7 @@ impl AcpProjector {
                         "args": args,
                     }));
                     if self.harness == HarnessId::OpenCode {
-                        self.end_response(&mut out);
+                        self.end_tool_response(id, &mut out);
                     }
                 }
             }

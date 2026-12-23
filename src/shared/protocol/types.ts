@@ -389,6 +389,9 @@ export interface ResponseUsageEvent extends BaseEvent {
 	type: "response_usage";
 	/** Absent when only a combined prompt total is available. */
 	streamedOutput?: number;
+	/** Matched OpenCode calls, newest first. Zero is the current window,
+	 * one is the preceding response_usage boundary. No message data crosses IPC. */
+	steps?: { back: number; streamedOutput: number; durationMs?: number }[];
 }
 
 export interface ToolExecutionStartEvent extends BaseEvent {

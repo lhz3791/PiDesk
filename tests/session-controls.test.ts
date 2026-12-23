@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePiStore } from "../src/renderer/src/app/store";
 import { Titlebar } from "../src/renderer/src/app/Titlebar";
-import { StatusPill } from "../src/renderer/src/features/status";
+import { StatusMetrics, StatusPill } from "../src/renderer/src/features/status";
 import { sessionState } from "./helpers/session";
 
 // SSR normally reads the initial Zustand snapshot. Render the live store after each event instead.
@@ -56,6 +56,62 @@ afterEach(() => {
 });
 
 describe("session controls", () => {
+	it("starts an unseen session with a fresh throughput estimate", () => {
+		usePiStore.setState({ charsPerToken: 1.5, liveRate: 120 });
+		usePiStore.getState().activateSession("unseen");
+		expect(usePiStore.getState().charsPerToken).toBe(usePiStore.getInitialState().charsPerToken);
+		expect(usePiStore.getState().liveRate).toBeUndefined();
+	});
+
+	it("preserves OpenCode calibration across a response boundary during a pane switch", async () => {
+		const other = { status: "ready", sessionKey: "b", sessionPath: "/b.jsonl", state: sessionState("/b.jsonl") };
+		vi.stubGlobal("window", {
+			pi: {
+				readSessionMessages: vi.fn().mockResolvedValue([]),
+				openBackground: vi.fn().mockResolvedValue(other),
+				switchSession: vi
+					.fn()
+					.mockResolvedValueOnce(other)
+					.mockResolvedValueOnce({
+						...ready,
+						sessionPath: "/a.jsonl",
+						harnessId: "opencode",
+					}),
+			},
+		});
+		const { addSplitPane, focusSplitPane, handleEvent } = usePiStore.getState();
+		await addSplitPane("/b.jsonl");
+		const target = { sessionKey: "active", sessionPath: "/a.jsonl" };
+		handleEvent({ ...target, type: "turn_start" }, 1000);
+		handleEvent(
+			{
+				...target,
+				type: "message_update",
+				assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "a".repeat(480) },
+			},
+			1500,
+		);
+		const switching = focusSplitPane("/b.jsonl");
+		handleEvent({ ...target, type: "response_usage" }, 3500);
+		await switching;
+		handleEvent(
+			{
+				...target,
+				type: "response_usage",
+				steps: [{ back: 1, streamedOutput: 120, durationMs: 2000 }],
+			},
+			4000,
+		);
+		expect(usePiStore.getState().liveRate).toBeUndefined();
+		expect(usePiStore.getState().extraPanes[0]?.view.rate).toBe(60);
+		await focusSplitPane("/a.jsonl");
+		const state = usePiStore.getState();
+		expect(state.ttft).toBe(500);
+		expect(state.liveRate).toBe(60);
+		expect(state.charsPerToken).toBeCloseTo(3.8);
+		expect(state.rateDetails).toEqual({ tokens: 120, durationMs: 2000, native: true, calls: 1 });
+	});
+
 	it("keeps the run clock through compaction, drops it at idle and starts fresh", () => {
 		const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
 		const { handleEvent } = usePiStore.getState();
@@ -133,4 +189,19 @@ describe("session controls", () => {
 		await pending;
 		expect(usePiStore.getState().session?.sessionFile).toBe("/b.jsonl");
 	});
+});
+
+it("marks OpenCode estimates and explains the calibrated output count and clock", () => {
+	const metrics = () => renderToStaticMarkup(createElement(StatusMetrics));
+	usePiStore.setState({ activeHarness: "opencode", liveRate: 42 });
+	expect(metrics()).toContain("≈42 tok/s");
+	const details = { tokens: 120, durationMs: 2000, native: true, calls: 2 };
+	usePiStore.setState({ liveRate: 60, rateDetails: details });
+	expect(metrics()).toContain(">60 tok/s<");
+	expect(metrics()).toMatch(/OpenCode.*120.*2\.000/);
+	usePiStore.setState({ rateDetails: { ...details, native: false } });
+	expect(metrics()).toMatch(/PiDesk.*120.*2\.000/);
+	usePiStore.getState().handleEvent({ type: "agent_start" });
+	expect(usePiStore.getState().rateDetails).toBeUndefined();
+	expect(metrics()).not.toContain("≈");
 });

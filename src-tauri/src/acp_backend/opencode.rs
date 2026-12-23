@@ -248,30 +248,32 @@ impl OpenCode {
         });
     }
 
-    // Read only the last response of a multi-step prompt. Never hold the
-    // projector lock across the optional CLI request.
-    pub fn final_tokens(&self, projector: &Mutex<AcpProjector>) -> Option<Value> {
-        let id = projector.lock().unwrap().final_response_id()?.to_owned();
-        if !valid_id(&id, "msg_") {
+    // One bounded local read per prompt. Keep provider data in the native
+    // process and never hold the projector during the CLI round trip.
+    pub fn response_rows(&self, projector: &Mutex<AcpProjector>) -> Option<Vec<Value>> {
+        let limit = projector.lock().unwrap().response_limit();
+        if limit == 0 {
             return None;
         }
         let mut reply = self
             .run_with_timeout(
                 &[
-                    "session.message.get",
+                    "session.message.list",
                     "--param",
                     &format!("sessionID={}", self.session),
                     "--param",
-                    &format!("messageID={id}"),
+                    "type=assistant",
+                    "--param",
+                    "order=desc",
+                    "--param",
+                    &format!("limit={limit}"),
                 ],
                 Duration::from_millis(1500),
             )
             .ok()?;
-        let data = &mut reply["data"];
-        if data["type"] != "assistant" || data["id"] != id || !data["tokens"]["output"].is_u64() {
-            return None;
-        }
-        Some(data["tokens"].take())
+        let mut rows = std::mem::take(reply["data"].as_array_mut()?);
+        rows.truncate(limit);
+        Some(rows)
     }
 
     pub fn points(&self, projector: &Mutex<AcpProjector>) -> Result<Value> {

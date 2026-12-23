@@ -12,21 +12,15 @@ import type { Locale } from "@shared/domain/settings";
 
 import type { MessageKey } from "../../i18n/messages";
 import {
-	DEFAULT_CHARS_PER_TOKEN,
 	applyToolPatches,
-	deltaChars,
-	estimateTokens,
-	responseChars,
+	foldMessageTiming,
 	interruptedItem,
 	itemsFromMessages,
-	liveRate,
 	nextId,
-	nextRateSample,
 	reduceEvent,
-	settledRate,
-	timedOutput,
+	timingFields,
 	toolsFromMessages,
-	type RateSample,
+	type MessageTiming,
 	type StreamingState,
 	type ToolRun,
 	type TranscriptItem,
@@ -163,7 +157,7 @@ export function moveSplitOrder(order: readonly string[], from: string, to: strin
 	return without;
 }
 
-interface PaneView {
+interface PaneView extends MessageTiming {
 	session: SessionState | null;
 	items: TranscriptItem[];
 	tools: Record<string, ToolRun>;
@@ -172,16 +166,11 @@ interface PaneView {
 	 * Output rate of the message this pane is streaming, in tokens per second.
 	 *
 	 * A pane has no status bar under it, so the speed it measures rides its own view
-	 * and floats in the cell. The sampler states below cannot live in the store's
+	 * and floats in the cell. The sampler fields cannot live in the store's
 	 * flat fields: every pane streams at the same time, and the shared ones describe
 	 * the active column only.
 	 */
 	rate?: number;
-	/** This pane's own sampler window (see chat/lib/throughput.ts). */
-	rateSample?: RateSample;
-	/** When this pane's message produced its first token: the rate's baseline. */
-	firstTokenAt?: number;
-	lastTokenAt?: number;
 }
 
 /**
@@ -230,47 +219,19 @@ export interface SplitPane {
 	view: PaneView;
 }
 
-export function emptyPaneView(session: SessionState | null = null): PaneView {
-	return { session, items: [], tools: {}, streaming: null };
+export function viewFromActive(state: Omit<PaneView, "rate"> & { liveRate?: number }): PaneView {
+	return {
+		session: state.session,
+		items: state.items,
+		tools: state.tools,
+		streaming: state.streaming,
+		rate: state.liveRate,
+		...timingFields(state),
+	};
 }
 
-/**
- * Folds one event into this pane's sampler.
- *
- * The rules are the ones behind the shared `liveRate`: the number only appears
- * once a window of at least a second has elapsed, and it is read from this pane's
- * own token arrivals so another session's deltas can never move it.
- */
-function foldPaneRate(view: PaneView, event: AgentEvent, now: number): Partial<PaneView> | undefined {
-	if (event.type === "agent_start")
-		return { rate: undefined, rateSample: undefined, firstTokenAt: undefined, lastTokenAt: undefined };
-	// Each assistant message restarts its own token count: a sample from the message
-	// before it would read as a negative delta and drag the next rate down.
-	if (event.type === "message_start" && event.message.role === "assistant") {
-		return { rateSample: undefined, firstTokenAt: undefined, lastTokenAt: undefined };
-	}
-	if (event.type === "response_usage" || event.type === "message_end") {
-		let output: number | undefined;
-		if (event.type === "message_end") {
-			if (event.message.role !== "assistant" || view.streaming?.responseStartChars !== undefined) return undefined;
-			output = timedOutput(event.message, view.streaming);
-		} else {
-			output = event.streamedOutput;
-		}
-		const rate = settledRate(output, view.firstTokenAt, view.lastTokenAt) ?? view.rate;
-		return { rate, rateSample: undefined, firstTokenAt: undefined, lastTokenAt: undefined };
-	}
-	if (event.type !== "message_update" || !view.streaming || deltaChars(event.assistantMessageEvent) <= 0)
-		return undefined;
-	const tokens = estimateTokens(responseChars(view.streaming), DEFAULT_CHARS_PER_TOKEN);
-	if (tokens <= 0) return undefined;
-	if (view.firstTokenAt === undefined)
-		return { firstTokenAt: now, lastTokenAt: now, rateSample: { tokens, timestamp: now } };
-	const previous = view.rateSample ?? { tokens: 0, timestamp: view.firstTokenAt };
-	const sample = nextRateSample(previous, tokens, now);
-	if (sample === undefined || sample === previous) return { lastTokenAt: now };
-	const rate = liveRate(previous, sample, view.rate);
-	return { rateSample: sample, lastTokenAt: now, rate: rate ?? view.rate };
+export function emptyPaneView(session: SessionState | null = null): PaneView {
+	return { ...timingFields(), session, items: [], tools: {}, streaming: null };
 }
 
 /** A pane's first paint, from the transcript stored beside the session. */
@@ -281,6 +242,7 @@ export function viewFromTranscript(
 ): PaneView {
 	return {
 		session,
+		...timingFields(),
 		items: itemsFromMessages(messages, locale),
 		tools: toolsFromMessages(messages),
 		streaming: null,
@@ -299,10 +261,16 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 	// Keep `view.session` untouched on high-frequency stream deltas; only clone it
 	// on lifecycle events that mutate a session field.
 	const next: PaneView = { ...view };
+	if (event.type === "turn_start") {
+		next.rateStartedAt = now;
+		next.ttft = undefined;
+	}
 
 	if (event.type === "agent_start") {
+		Object.assign(next, timingFields(), { rate: undefined, charsPerToken: view.charsPerToken });
 		if (next.session) next.session = { ...next.session, isStreaming: true };
 	} else if (event.type === "agent_settled") {
+		if (view.ttft === undefined) next.rateStartedAt = undefined;
 		const streaming = view.streaming;
 		if (streaming && (streaming.text || streaming.thinking)) {
 			next.items = [...next.items, interruptedItem(streaming, view.tools)];
@@ -365,7 +333,5 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 		next.tools = applyToolPatches(next.tools, reduction.toolPatches);
 	}
 
-	// message_end clears the stream, so settle against its previous contents.
-	const rate = foldPaneRate(event.type === "message_end" ? view : next, event, now);
-	return rate ? Object.assign(next, rate) : next;
+	return Object.assign(next, foldMessageTiming(event, view, next.streaming, now, view.rate));
 }

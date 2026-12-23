@@ -381,6 +381,7 @@ impl AcpProjector {
 
     pub fn record_user_prompt(&mut self, text: &str, images: Option<&Value>) -> Vec<Value> {
         self.refresh_totals = false;
+        self.response.started = now_ms();
         self.note_first_message(text);
         let content = match images.and_then(Value::as_array).filter(|a| !a.is_empty()) {
             Some(imgs) => {

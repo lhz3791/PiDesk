@@ -185,10 +185,10 @@ fn opencode_keeps_thought_parts_with_their_response_and_degrades_without_step_co
     p.handle_update(&chunk("agent_thought_chunk", "msg_1:reasoning:0"));
     let same = p.handle_update(&chunk("agent_message_chunk", "msg_1"));
     assert_eq!(same[0]["type"], "message_update");
-    assert_eq!(p.final_response_id(), None);
+    assert_eq!(p.response_limit(), 1);
     let next = p.handle_update(&chunk("agent_message_chunk", "msg_2"));
     assert_eq!(next[0], json!({"type":"response_usage"}));
-    assert_eq!(p.final_response_id(), Some("msg_2"));
+    assert_eq!(p.response_limit(), 2);
     let end = p.finish_turn(
         false,
         None,
@@ -196,7 +196,7 @@ fn opencode_keeps_thought_parts_with_their_response_and_degrades_without_step_co
     );
     assert_eq!(end[0]["type"], "message_end");
     assert_eq!(end[0]["message"]["usage"]["output"], 200);
-    assert_eq!(p.final_response_id(), None);
+    assert_eq!(p.response_limit(), 0);
 
     p.record_user_prompt("again", None);
     p.handle_update(&chunk("agent_thought_chunk", "msg_3:reasoning:0"));
@@ -207,4 +207,60 @@ fn opencode_keeps_thought_parts_with_their_response_and_degrades_without_step_co
         Some(&json!({"outputTokens":60,"thoughtTokens":20})),
     );
     assert_eq!(end[0], json!({"type":"response_usage","streamedOutput":80}));
+}
+
+#[test]
+fn opencode_matches_partial_pages_by_id_and_ignores_duplicate_tool_boundaries() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.record_user_prompt("go", None);
+    let created = now_ms();
+    let chunk = |id: &str, text: &str| {
+        json!({"update":{
+            "sessionUpdate":"agent_thought_chunk","messageId":id,"content":{"type":"text","text":text}
+        }})
+    };
+    let call =
+        |id: &str| json!({"update":{"sessionUpdate":"tool_call","toolCallId":id,"title":"read"}});
+    p.handle_update(&chunk("msg_plan:reasoning:0", "think"));
+    p.handle_update(&call("a"));
+    p.handle_update(&call("b"));
+    p.handle_update(&call("c"));
+    p.handle_update(&chunk("msg_hidden:reasoning:0", " "));
+    p.handle_update(&chunk("msg_missing", "answer"));
+    p.match_responses(&[
+        json!({"type":"assistant","id":"msg_tool","tokens":{"output":50,"reasoning":12},
+            "content":[{"type":"tool","id":"c"}],"time":{"created":created,"firstToken":created+1,"streamed":created+1601}}),
+        json!({"type":"assistant","id":"msg_hidden","tokens":{"output":100,"reasoning":5000},
+            "time":{"firstToken":100,"streamed":50}}),
+        json!({"type":"assistant","id":"msg_plan","tokens":{"output":85,"reasoning":15},
+            "content":[{"type":"tool","id":"a"},{"type":"tool","id":"b"}],"time":{"created":created}}),
+        json!({"type":"assistant","id":"msg_old","tokens":{"output":9000},
+            "content":[{"type":"tool","id":"c"}],"time":{"created":1}}),
+    ]);
+    let events = p.finish_turn(false, None, Some(&json!({"outputTokens":10000})));
+    assert_eq!(
+        events[0]["steps"],
+        json!([
+            {"back":1,"streamedOutput":100},
+            {"back":2,"streamedOutput":50,"durationMs":1600},
+            {"back":4,"streamedOutput":100}
+        ])
+    );
+    assert_eq!(events[1]["message"]["usage"]["output"], 10000);
+    assert_eq!(p.response_limit(), 0);
+}
+
+#[test]
+fn opencode_rejects_unrelated_or_ambiguous_counts_and_bounds_long_turns() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.record_user_prompt("go", None);
+    for n in 0..80 {
+        p.handle_update(&json!({"update":{"sessionUpdate":"agent_message_chunk",
+            "messageId":format!("msg_{n}"),"content":{"type":"text","text":"ok"}}}));
+    }
+    assert_eq!(p.response_limit(), 64);
+    let row = |id: &str| json!({"type":"assistant","id":id,"tokens":{"output":100}});
+    p.match_responses(&[row("msg_79"), row("msg_79"), row("msg_0"), row("msg_other")]);
+    let events = p.finish_turn(false, None, Some(&json!({"outputTokens":8000})));
+    assert_eq!(events[0]["type"], "message_end");
 }

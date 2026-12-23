@@ -203,7 +203,7 @@ fn response_counts_accumulate_once_without_changing_thread_or_context_semantics(
     p.handle_notification("item/completed", &tool);
     assert_eq!(
         p.handle_notification(usage, &report(11)).0,
-        [json!({"type":"response_usage", "streamedOutput":120})]
+        [json!({"type":"response_usage", "streamedOutput":100})]
     );
     assert!(p.handle_notification(usage, &report(11)).0.is_empty());
     assert!(p.handle_notification(usage, &report(10)).0.is_empty());
@@ -289,4 +289,22 @@ fn tool_output_delta_buffer_is_bounded() {
         .as_str()
         .unwrap();
     assert!(text.len() <= 64 * 1024);
+}
+
+#[test]
+fn only_raw_reasoning_deltas_time_the_full_reasoning_count() {
+    for (kind, expected) in [("summaryTextDelta", 60), ("textDelta", 4060)] {
+        let mut p = CodexProjector::new();
+        p.handle_notification(
+            &format!("item/reasoning/{kind}"),
+            &json!({"itemId":"r","delta":"plan"}),
+        );
+        let (events, _) = p.handle_notification(
+            "thread/tokenUsage/updated",
+            &json!({"tokenUsage":{"last":{"outputTokens":4060, "reasoningOutputTokens":4000}}}),
+        );
+        assert_eq!(events[0]["streamedOutput"], expected);
+        let end = p.finish_turn(false, None);
+        assert_eq!(end[0]["message"]["usage"]["output"], 4060);
+    }
 }

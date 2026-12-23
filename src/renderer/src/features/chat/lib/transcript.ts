@@ -118,7 +118,7 @@ function jsonLength(value: unknown): number {
 }
 
 /**
- * Characters a settled assistant message generated, mirroring `generatedChars` for
+ * Characters a settled assistant message generated, mirroring `deltaChars` for
  * the streaming path: text, thinking and the name plus argument JSON of each call.
  * Used when a message arrives without deltas, so its calibration is not lost.
  */

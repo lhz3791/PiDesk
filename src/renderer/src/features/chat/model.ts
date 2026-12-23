@@ -6,7 +6,9 @@
  * that cycle. Everything re-exported here is free of React.
  */
 export * from "./lib/attachments";
+export * from "./lib/message-timing";
 export * from "./lib/search";
+export * from "./lib/rate-window";
 export * from "./lib/stream-markdown";
 export * from "./lib/throughput";
 export * from "./lib/tool-preview";

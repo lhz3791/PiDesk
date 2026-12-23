@@ -28,7 +28,7 @@ import type {
 	StderrLine,
 	ThinkingLevel,
 } from "@shared/protocol/types";
-import type { RateSample, StreamingState, ToolRun, TranscriptItem } from "../features/chat/model";
+import type { RateDetails, RateWindow, StreamingState, ToolRun, TranscriptItem } from "../features/chat/model";
 import type { CachedTranscript } from "../features/chat/lib/path-cache";
 import type { WorkspaceView } from "../features/workspace/model";
 import type { SplitPane } from "../features/split/model";
@@ -168,8 +168,9 @@ export interface PiStore {
 	streaming: StreamingState | null;
 	/** Output tokens per second of the response streaming right now. */
 	liveRate?: number;
+	rateDetails?: RateDetails;
 	/** Last sampler window, derived from the streamed characters (see lib/throughput.ts). */
-	rateSample?: RateSample;
+	rateSample?: RateWindow;
 	/** Wall-clock start of the message in flight, the baseline for TTFT. */
 	rateStartedAt?: number;
 	/** When the message in flight produced its first token: the generation baseline. */

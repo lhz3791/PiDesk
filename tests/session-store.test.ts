@@ -469,8 +469,18 @@ describe("background speed for the sidebar", () => {
 			assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "a".repeat(350) },
 		} as AgentEvent);
 
-		// 200 estimated tokens over the two-second window.
-		expect(store.getState().sessionRates["/a.jsonl"]).toBeCloseTo(100, 5);
+		// As in the active view, the first batch anchors the window. Only the next 100 tokens span it.
+		expect(store.getState().sessionRates["/a.jsonl"]).toBeCloseTo(50, 5);
+		store.getState().handleEvent(
+			{
+				type: "message_update",
+				sessionKey: "k-a",
+				sessionPath: "/a.jsonl",
+				assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "a".repeat(14000) },
+			} as AgentEvent,
+			5000,
+		);
+		expect(store.getState().sessionRates["/a.jsonl"]).toBe(50);
 
 		store.getState().handleEvent({ type: "agent_settled", sessionKey: "k-a", sessionPath: "/a.jsonl" } as AgentEvent);
 		expect(store.getState().sessionRates["/a.jsonl"]).toBeUndefined();

@@ -253,8 +253,11 @@ pub(super) fn spawn_prompt(job: PromptJob) {
             Err(err) => (false, Some(err.to_string()), None),
         };
         if !aborted && err_msg.is_none() {
-            if let Some(tokens) = job.opencode.and_then(|api| api.final_tokens(&job.projector)) {
-                job.projector.lock().unwrap().set_final_tokens(tokens);
+            if let Some(rows) = job
+                .opencode
+                .and_then(|api| api.response_rows(&job.projector))
+            {
+                job.projector.lock().unwrap().match_responses(&rows);
             }
         }
         let (end_events, name, count, first) = {

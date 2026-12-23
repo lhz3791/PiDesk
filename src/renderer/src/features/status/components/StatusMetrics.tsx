@@ -10,6 +10,8 @@ export const StatusMetrics = memo(function StatusMetrics() {
 	const t = useT();
 	const stats = usePiStore((state) => state.stats);
 	const liveRate = usePiStore((state) => state.liveRate);
+	const openCode = usePiStore((state) => state.activeHarness === "opencode");
+	const details = usePiStore((state) => state.rateDetails);
 	const ttft = usePiStore((state) => state.ttft);
 	const rateStartedAt = usePiStore((state) => state.rateStartedAt);
 	// A boolean, not the streaming state: subscribing to the object itself would
@@ -29,7 +31,16 @@ export const StatusMetrics = memo(function StatusMetrics() {
 	// While a run is active this is the rate of the message in flight; afterwards it
 	// keeps showing the last measurement until the next run resets it. The wait for
 	// the first token is shown beside the rate, not folded into it.
-	const rate = formatRateValue(liveRate) ?? ZERO_RATE;
+	const estimated = openCode && liveRate !== undefined && !details;
+	const rate = (estimated ? "≈" : "") + (formatRateValue(liveRate) ?? ZERO_RATE);
+	const rateTitle =
+		openCode && details
+			? t(details.native ? "status.rateNative" : "status.rateObserved", {
+					calls: details.calls,
+					tokens: details.tokens,
+					seconds: (details.durationMs / 1000).toFixed(3),
+				})
+			: t(estimated ? "status.rateEstimate" : "status.throughput");
 	const timingMs = waitElapsed ?? ttft;
 	const metrics = [
 		{
@@ -37,7 +48,7 @@ export const StatusMetrics = memo(function StatusMetrics() {
 			text: formatSeconds(timingMs) ?? ZERO_TTFT,
 			title: waiting ? t("status.waitingFirstToken") : t("status.ttft"),
 		},
-		{ key: "rate", text: rate, title: t("status.throughput") },
+		{ key: "rate", text: rate, title: rateTitle },
 		// The hit rate is a bare share: the tooltip carries the explanation, and a
 		// session without cache reads shows nothing rather than a misleading `0%`.
 		{ key: "cache", text: cachePercent, title: t("status.cacheHitTitle") },

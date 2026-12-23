@@ -14,12 +14,14 @@ import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
 import { presentError } from "../../shared/lib/error-display";
+import { timingFields } from "../chat/model";
 import { keyForCwd } from "../workspace/model";
 import {
 	emptyPaneView,
 	MAX_SPLIT_EXTRAS,
 	moveSplitOrder,
 	splitPaths,
+	viewFromActive,
 	viewFromTranscript,
 	type SplitPane as SplitPaneState,
 } from "./model";
@@ -55,12 +57,7 @@ function captureActivePane(state: PiStore): SplitPaneState | undefined {
 		workspaceKey: state.activeWorkspaceKey,
 		status: state.status,
 		message: state.statusMessage,
-		view: {
-			session: state.session,
-			items: state.items,
-			tools: state.tools,
-			streaming: state.streaming,
-		},
+		view: viewFromActive(state),
 	};
 }
 
@@ -208,7 +205,7 @@ export function createSplitActions(
 						status,
 						message: status === entry.status ? entry.message : presentedErr ? presentedErr.message : answer.message,
 						view: transcript
-							? { ...transcript, streaming: entry.view.streaming }
+							? { ...transcript, ...timingFields(entry.view), rate: entry.view.rate, streaming: entry.view.streaming }
 							: answer.state
 								? { ...entry.view, session: answer.state }
 								: entry.view,

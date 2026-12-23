@@ -317,7 +317,6 @@ impl CodexProjector {
             return;
         }
         self.ensure_assistant(out, silent);
-        self.response_has_thinking = true;
         let idx = match self.thinking_idx {
             Some(i) => i,
             None => {

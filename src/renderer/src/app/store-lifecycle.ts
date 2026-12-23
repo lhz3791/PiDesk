@@ -18,7 +18,8 @@ import { captureView, fieldsOf, viewsOf } from "../features/workspace/lib/views"
 import { presentError } from "../shared/lib/error-display";
 import { lastPathSegment } from "../shared/lib/path";
 import { runningSessionsFrom, withoutFinished } from "../features/sessions/state";
-import { splitOrderAfterOpen } from "../features/split/model";
+import { timingFields } from "../features/chat/model";
+import { splitOrderAfterOpen, viewFromActive } from "../features/split/model";
 import { latestSessionPath } from "../features/sessions/model";
 import {
 	applyStoredTranscript,
@@ -308,7 +309,14 @@ export async function commitOpen(
 		opening: answer.status === "ready" ? null : store.opening,
 		openingPreview: null,
 		...CLOSED_PREVIEW,
-		extraPanes: get().extraPanes.filter((pane) => pane.path !== answer.sessionPath),
+		// The outgoing session kept receiving deltas while the switch was in flight.
+		extraPanes: store.extraPanes
+			.filter((pane) => pane.path !== answer.sessionPath)
+			.map((pane) =>
+				options.fromSplit && pane.sessionKey && pane.sessionKey === store.activeSessionKey
+					? { ...pane, view: viewFromActive(store) }
+					: pane,
+			),
 		splitOrder: splitOrderAfterOpen(
 			get().splitOrder,
 			get().activePath,
@@ -328,6 +336,8 @@ export async function commitOpen(
 			items: promotedView.items,
 			tools: promotedView.tools,
 			streaming: promotedView.streaming,
+			liveRate: promotedView.rate,
+			...timingFields(promotedView),
 		});
 	} else if (answer.transcript) {
 		applyStoredTranscript(answer.transcript, needsLoad, {
