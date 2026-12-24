@@ -454,17 +454,15 @@ require("node:readline").createInterface({{input: process.stdin}}).on("line", li
         book.active = idle.key();
     }
     let spawns_before_pinned = count_lines(&spawn_log);
-    let blocked = agents.open_with(
-        cwd,
-        &json!({"sessionPath": "acp://codex/t_pinned_old"}),
-        false,
-        prepare_mock,
-    )?;
-    assert_eq!(blocked["status"], "error");
-    assert!(blocked["message"]
-        .as_str()
-        .unwrap_or_default()
-        .contains("already has an active writer"));
+    let blocked = agents
+        .open_with(
+            cwd,
+            &json!({"sessionPath": "acp://codex/t_pinned_old"}),
+            false,
+            prepare_mock,
+        )
+        .unwrap_err();
+    assert_eq!(blocked.to_string(), "Codex thread retained by PiDesk");
     assert_eq!(count_lines(&spawn_log), spawns_before_pinned);
     assert!(!idle.closed.load(SeqCst));
     assert!(!pinned.closed.load(SeqCst));

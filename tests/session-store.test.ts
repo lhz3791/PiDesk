@@ -848,6 +848,19 @@ describe("superseded start failure", () => {
 });
 
 describe("friendly status error formatting", () => {
+	it("keeps the active session usable and shows one toast while PiDesk retains a Codex thread", async () => {
+		const store = await freshStore();
+		bridge.switchSession.mockRejectedValue(new Error("Codex thread retained by PiDesk"));
+		await store.getState().switchSession("acp://codex/design");
+		await store.getState().switchSession("acp://codex/design");
+		const state = store.getState();
+		expect(state.status).toBe("ready");
+		expect(state.activeSessionKey).toBe("k-a");
+		expect(state.opening).toBeNull();
+		expect(state.notices).toHaveLength(1);
+		expect(state.notices[0]?.detail).toContain("PiDesk is still holding this Codex session");
+	});
+
 	it("formats Codex writer-lock and OpenCode missing-session errors without leaking raw internals", async () => {
 		const store = await freshStore();
 		bridge.switchSession.mockResolvedValueOnce({

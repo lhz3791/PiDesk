@@ -142,7 +142,6 @@ impl Agents {
             Existing(Arc<Agent>, Option<Arc<Agent>>),
             Reuse(Arc<Agent>),
             StopThenSpawn(Arc<Agent>, Arc<(Mutex<bool>, Condvar)>, Option<Value>),
-            Blocked(String),
             Spawn(Option<Value>),
         }
         let plan = {
@@ -217,11 +216,8 @@ impl Agents {
                             self.runtimes.lock().unwrap().get(cwd).cloned(),
                         )
                     } else {
-                        let native_id = file
-                            .and_then(|f| SessionRef::parse(f).ok())
-                            .map(|r| r.native_id)
-                            .unwrap_or_default();
-                        Plan::Blocked(format!("thread {native_id} already has an active writer"))
+                        // Reject the switch without putting the still-live session in error.
+                        anyhow::bail!("Codex thread retained by PiDesk");
                     }
                 } else if !background && options["restart"] != true && options["defer"] != true {
                     let candidate = previous
@@ -260,14 +256,6 @@ impl Agents {
                         seq,
                     },
                 );
-            }
-            Plan::Blocked(message) => {
-                return Ok(json!({
-                    "status": "error",
-                    "message": message,
-                    "connection": {"kind": "local"},
-                    "cwd": cwd,
-                }));
             }
             Plan::Reuse(cand) => {
                 struct SwitchGuard<'a>(&'a AtomicBool);

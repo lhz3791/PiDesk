@@ -678,6 +678,8 @@ const en = {
 	"store.recovered": "Session restored.",
 	"store.recoveryFailed": "Automatic recovery failed. Reopen the session to continue.",
 	"store.upstreamError": "Upstream reported an error",
+	"error.codexThreadRetained": "PiDesk is still holding this Codex session",
+	"error.codexThreadRetainedHint": "Try again in a moment. You can keep the current response running.",
 	"error.codexThreadLocked": "This Codex session is in use by another process",
 	"error.codexThreadLockedHint":
 		"Close the other Codex CLI, desktop app, or editor session holding this thread, then try again.",
@@ -1419,6 +1421,8 @@ const zh: Record<MessageKey, string> = {
 	"store.recovered": "会话已恢复",
 	"store.recoveryFailed": "自动恢复失败，请重新打开会话以继续",
 	"store.upstreamError": "上游报错",
+	"error.codexThreadRetained": "PiDesk 尚未释放该 Codex 会话",
+	"error.codexThreadRetainedHint": "请稍后重试，当前回复可以继续生成。",
 	"error.codexThreadLocked": "该 Codex 会话正被其他进程占用",
 	"error.codexThreadLockedHint":
 		"请先关闭占用该会话的 Codex CLI、桌面端或编辑器插件（或另一处正在运行的会话）后再重试。",

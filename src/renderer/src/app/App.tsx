@@ -70,10 +70,6 @@ export default function App() {
 	const openingPath = usePiStore((state) => state.opening?.path);
 	const titlePath = usePiStore((state) => state.opening?.path ?? state.activePath);
 	const title = useActiveSessionTitle(openingPath);
-	const status = usePiStore((state) => state.status);
-	const statusMessage = usePiStore((state) => state.statusMessage);
-	const statusStderr = usePiStore((state) => state.statusStderr);
-	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const dormant = usePiStore((state) => state.dormant);
 	// A boolean, not the fields: the transcript must yield its place to the
 	// inline viewer without App re-rendering on unrelated store writes.
@@ -223,17 +219,6 @@ export default function App() {
 						{openingPath ? null : <SessionHeaderActions />}
 					</div>
 				)}
-
-				{!runtimeMissing && status === "error" && statusMessage ? (
-					<div style={{ padding: "12px 26px 0" }}>
-						<div className="notice" data-level="error" style={{ position: "static", maxWidth: "none" }}>
-							<div className="notice-body">
-								<div>{statusMessage}</div>
-								{statusStderr ? <div className="notice-detail">{statusStderr.slice(-2000)}</div> : null}
-							</div>
-						</div>
-					</div>
-				) : null}
 
 				<div
 					className="transcript-area"

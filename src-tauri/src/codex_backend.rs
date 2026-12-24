@@ -28,6 +28,7 @@ mod branches;
 mod tests;
 mod threads;
 mod turn;
+use threads::initialize_rpc;
 pub(crate) use threads::is_writer_lock_error;
 pub use threads::{delete_remote_session, rename_remote_session, sync_remote_sessions};
 use turn::ActiveTurn;
@@ -49,25 +50,12 @@ struct PendingApproval {
     params: Value,
 }
 
-fn initialize_rpc(rpc: &AcpRpc, timeout: Duration) -> Result<Value> {
-    let init = rpc.request(
-        "initialize",
-        json!({
-            "clientInfo": {"name": "pidesk", "version": env!("CARGO_PKG_VERSION")},
-            "capabilities": {"experimentalApi": true},
-        }),
-        Some(timeout),
-    )?;
-    rpc.notify("initialized", json!({}))?;
-    Ok(init)
-}
-
 pub struct CodexBackend {
     executable: std::path::PathBuf,
     cwd: String,
     rpc: Arc<AcpRpc>,
     thread_slot: Arc<Mutex<String>>,
-    loaded_threads: Mutex<HashSet<String>>,
+    loaded_threads: Arc<Mutex<HashSet<String>>>,
     session_ref: Mutex<String>,
     capabilities: Mutex<Value>,
     created_fresh: AtomicBool,
@@ -111,6 +99,8 @@ impl CodexBackend {
             existing_thread_id.unwrap_or_default().to_owned(),
         ));
         let reader_thread_slot = thread_slot.clone();
+        let loaded_threads = Arc::new(Mutex::new(HashSet::new()));
+        let reader_loaded = loaded_threads.clone();
         let replaying = Arc::new(AtomicBool::new(true));
         let reader_replaying = replaying.clone();
 
@@ -120,6 +110,13 @@ impl CodexBackend {
                 match item {
                     AcpIncoming::Notification { method, params } => {
                         if let Some(id) = params["threadId"].as_str() {
+                            // Codex can unload a previous thread long after unsubscribe,
+                            // even while we replay or stream a different one.
+                            if method == "thread/closed" {
+                                let path = threads::session_ref(id);
+                                reader_loaded.lock().unwrap().remove(&path);
+                                continue;
+                            }
                             let own_id = reader_thread_slot.lock().unwrap();
                             if !own_id.is_empty() && *own_id != id {
                                 continue;
@@ -167,11 +164,7 @@ impl CodexBackend {
                                 index_reader.upsert(
                                     IndexUpdate::Activity,
                                     AcpSessionRecord {
-                                        path: SessionRef {
-                                            harness: HarnessId::Codex,
-                                            native_id: tid.clone(),
-                                        }
-                                        .format(),
+                                        path: threads::session_ref(&tid),
                                         id: tid,
                                         harness_id: HarnessId::Codex.as_str().to_owned(),
                                         cwd: reader_cwd.clone(),
@@ -245,11 +238,8 @@ impl CodexBackend {
         let thread_id = threads::open(&rpc, &projector, cwd, existing_thread_id, true)?;
         *thread_slot.lock().unwrap() = thread_id.clone();
         replaying.store(false, SeqCst);
-        let session_ref = SessionRef {
-            harness: HarnessId::Codex,
-            native_id: thread_id,
-        }
-        .format();
+        let session_ref = threads::session_ref(&thread_id);
+        loaded_threads.lock().unwrap().insert(session_ref.clone());
 
         let mode = projector.lock().unwrap().history_mode.clone();
         let capabilities = branches::capabilities(executable, mode.as_deref());
@@ -258,7 +248,7 @@ impl CodexBackend {
             cwd: cwd.to_owned(),
             rpc,
             thread_slot,
-            loaded_threads: Mutex::new(HashSet::from([session_ref.clone()])),
+            loaded_threads,
             session_ref: Mutex::new(session_ref),
             capabilities: Mutex::new(capabilities),
             created_fresh: AtomicBool::new(existing_thread_id.is_none()),

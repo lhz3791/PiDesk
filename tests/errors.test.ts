@@ -56,6 +56,11 @@ describe("presentError", () => {
 		expect(codexLock?.detail).not.toContain("already has an active writer");
 		expect(codexLock?.detail).not.toContain("01a29dde");
 
+		expect(presentError("Codex thread retained by PiDesk")).toEqual({
+			message: "PiDesk 尚未释放该 Codex 会话",
+			detail: "请稍后重试，当前回复可以继续生成。",
+		});
+
 		const codexRollout = presentError("no rollout found for thread id 01a29dde");
 		expect(codexRollout?.message).toBe("该会话已不存在");
 	});

@@ -6,6 +6,13 @@ import { describe, expect, it } from "vitest";
 
 import { rule } from "./helpers/layout";
 
+it("shows session errors in the notice stack without a second banner", () => {
+	const app = readFileSync(fileURLToPath(new URL("../src/renderer/src/app/App.tsx", import.meta.url)), "utf8");
+	expect(app).toContain("<Notices />");
+	expect(app).not.toContain("statusMessage");
+	expect(app).not.toContain("statusStderr");
+});
+
 describe("header band", () => {
 	it("keeps the transcript header independent of the navigation shortcuts", () => {
 		expect(rule(":root")).toContain("--panel-header-height:");

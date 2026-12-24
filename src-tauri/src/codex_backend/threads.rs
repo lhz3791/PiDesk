@@ -1,5 +1,26 @@
 use super::*;
 
+pub(super) fn session_ref(tid: &str) -> String {
+    SessionRef {
+        harness: HarnessId::Codex,
+        native_id: tid.to_owned(),
+    }
+    .format()
+}
+
+pub(super) fn initialize_rpc(rpc: &AcpRpc, timeout: Duration) -> Result<Value> {
+    let init = rpc.request(
+        "initialize",
+        json!({
+            "clientInfo": {"name": "pidesk", "version": env!("CARGO_PKG_VERSION")},
+            "capabilities": {"experimentalApi": true},
+        }),
+        Some(timeout),
+    )?;
+    rpc.notify("initialized", json!({}))?;
+    Ok(init)
+}
+
 fn format_timestamp(raw: &Value) -> Option<String> {
     if let Some(secs) = raw.as_i64() {
         if let Ok(dt) = OffsetDateTime::from_unix_timestamp(secs) {
@@ -130,11 +151,7 @@ pub(super) fn switch_thread(
         existing_thread_id,
         need_models,
     )?;
-    let next_ref = SessionRef {
-        harness: HarnessId::Codex,
-        native_id: next_tid.clone(),
-    }
-    .format();
+    let next_ref = session_ref(&next_tid);
     let mode = backend.projector.lock().unwrap().history_mode.clone();
     let caps = branches::capabilities(&backend.executable, mode.as_deref());
     *backend.thread_slot.lock().unwrap() = next_tid;

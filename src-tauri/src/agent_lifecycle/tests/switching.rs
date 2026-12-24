@@ -152,3 +152,74 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     assert_eq!(log, "co");
     Ok(())
 }
+
+#[test]
+fn codex_reopens_unloaded_thread_while_its_former_owner_is_busy() -> Result<()> {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let (dir, agents) = registry()?;
+    let cwd = dir.path().to_str().unwrap();
+    let cli = dir.path().join("mock-codex-unload");
+    fs::write(
+        &cli,
+        r#"#!/usr/bin/env node
+require("node:readline").createInterface({input: process.stdin}).on("line", line => {
+  const {id, method, params} = JSON.parse(line);
+  if (!id) return;
+  const result = method === "thread/resume" ?
+    {thread: {id: params.threadId, turns: [{items: [{type: "agentMessage", text: "saved"}]}]}} : {};
+  if (method === "thread/name/set") {
+    console.log(JSON.stringify({method: "thread/closed", params: {threadId: "design"}}));
+  }
+  console.log(JSON.stringify({id, result}));
+});
+"#,
+    )?;
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
+    let open = |path: &str| {
+        agents.open_with(
+            cwd,
+            &json!({"sessionPath":path}),
+            false,
+            |key, harness, cwd, file| {
+                Ok(Agent::for_test(
+                    key,
+                    harness,
+                    cwd.into(),
+                    json!({"executable":cli,"protocol":"codex-app-server"}),
+                    file.map(str::to_owned),
+                ))
+            },
+        )
+    };
+    let design = "acp://codex/design";
+    let current = "acp://codex/current";
+    assert_eq!(open(design)?["status"], "ready");
+    let owner = agents.active().unwrap();
+    assert_eq!(open(current)?["status"], "ready");
+    owner.run.lock().unwrap().streaming = true;
+    assert!(owner.holds_session_lock(design));
+    assert_eq!(
+        open(design).unwrap_err().to_string(),
+        "Codex thread retained by PiDesk"
+    );
+    assert!(agents.is_active(&owner));
+
+    // Trigger a delayed close for the previous thread on the same RPC stream.
+    owner.backend()?.rename_remote("current")?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while owner.holds_session_lock(design) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!owner.holds_session_lock(design));
+    assert!(owner.holds_session_lock(current));
+    let reopened = open(design)?;
+    assert_eq!(reopened["status"], "ready");
+    assert_ne!(reopened["sessionKey"], owner.key());
+    assert!(owner.busy());
+    assert!(!owner.closed.load(SeqCst));
+    assert_eq!(open(current)?["sessionKey"], owner.key());
+    owner.run.lock().unwrap().streaming = false;
+    agents.shutdown();
+    Ok(())
+}
