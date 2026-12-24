@@ -297,6 +297,9 @@ impl Service {
                     json!({"channel":channel,"args":[cwd],"runtime":runtime,"model":model}),
                 )
             }
+            "pi:html-preview" => {
+                crate::html_preview::open(self.app.as_ref(), Path::new(&self.root(first)?), args)
+            }
             name if name.starts_with("pi:files-") => {
                 files::call(channel, Path::new(&self.root(first)?), args)
             }

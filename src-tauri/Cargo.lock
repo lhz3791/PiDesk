@@ -2381,6 +2381,7 @@ dependencies = [
  "base64 0.23.1",
  "gtk",
  "libc",
+ "percent-encoding",
  "png",
  "rfd",
  "rustix",

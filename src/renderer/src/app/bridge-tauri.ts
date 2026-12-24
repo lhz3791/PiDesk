@@ -253,6 +253,7 @@ export function createTauriBridge(
 
 		listFiles: invoke("pi:files-list"),
 		previewFile: invoke("pi:files-preview"),
+		openHtmlPreview: invoke("pi:html-preview"),
 		saveFile: invoke("pi:files-save"),
 		gitStatus: invoke("pi:git-status"),
 		gitDiff: invoke("pi:git-diff"),

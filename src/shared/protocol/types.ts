@@ -1387,6 +1387,8 @@ export interface PiBridge {
 	listFiles(cwd: string, dir?: string): Promise<FileListing>;
 	/** Content of a workspace file, reduced for display. */
 	previewFile(cwd: string, path: string): Promise<FilePreview>;
+	/** Open an assistant HTML link in a separate native WebView. */
+	openHtmlPreview(cwd: string, path: string, suffix: string): Promise<void>;
 	/** Writes an edited text file back and answers its fresh preview. */
 	saveFile(cwd: string, path: string, content: string): Promise<FilePreview>;
 	/** Repository status of `cwd`; `null` when it is not a worktree. */

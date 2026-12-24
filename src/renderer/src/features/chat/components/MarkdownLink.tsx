@@ -3,6 +3,7 @@ import { isValidElement, useContext, type ReactNode } from "react";
 import { errorMessage } from "@shared/domain/errors";
 
 import { usePiStore } from "../../../app/store";
+import { useT } from "../../../i18n";
 import { isAudioMarkdownTarget } from "../lib/markdown-audio";
 import { classifyMarkdownLink, isPreviewableFilePath, resolveLocalLinkTarget, toFileHref } from "../lib/markdown-link";
 import { MarkdownAudio } from "./MarkdownAudio";
@@ -23,11 +24,19 @@ function linkLabel(children: ReactNode): string | undefined {
  * Renders an anchor in assistant Markdown.
  *
  * Audio targets become inline players, external `http(s)`/`mailto:` links open
- * through the OS opener, and validated local paths either preview inline in
- * `FilePane` (when previewable and inside the active workspace) or open via
- * the native `pi:open-path` handler.
+ * through the OS opener, and assistant HTML links open in a dedicated WebView.
+ * Other local paths keep their workspace viewer or native opener.
  */
-export function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+export function MarkdownLink({
+	href,
+	children,
+	previewHtml,
+}: {
+	href?: string;
+	children?: ReactNode;
+	previewHtml?: boolean;
+}) {
+	const t = useT();
 	const contextCwd = useContext(TranscriptCwdContext);
 	const storeCwd = usePiStore((state) => (contextCwd === undefined ? state.cwd : ""));
 	const cwd = contextCwd ?? storeCwd;
@@ -68,16 +77,28 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
 
 	if (target.kind === "local") {
 		const resolved = resolveLocalLinkTarget(target, cwd);
+		const html = previewHtml && resolved?.inCwd && !resolved.isDirectoryHint && /\.html?$/i.test(resolved.path);
 		return (
 			<a
+				target={html ? "_blank" : undefined}
 				href={resolved ? toFileHref(resolved.path) : undefined}
-				title={resolved?.path}
+				title={html ? t("html.preview") + "\n" + resolved.path : resolved?.path}
 				onClick={(event) => {
 					event.preventDefault();
 					const store = usePiStore.getState();
 					const openWorkspaces = Object.values(store.workspaces).map((workspace) => workspace.cwd);
 					const liveTarget = resolveLocalLinkTarget(target, cwd, openWorkspaces);
 					if (!liveTarget) return;
+					if (html && liveTarget.inCwd && cwd) {
+						const suffix = href?.trim().match(/[?#].*$/)?.[0] ?? "";
+						const open = event.shiftKey
+							? window.pi.openPath(liveTarget.path)
+							: window.pi.openHtmlPreview(cwd, liveTarget.path, suffix);
+						void open.catch((error: unknown) => {
+							usePiStore.getState().pushNotice("error", errorMessage(error));
+						});
+						return;
+					}
 					if (
 						liveTarget.inCwd &&
 						cwd &&

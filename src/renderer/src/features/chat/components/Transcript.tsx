@@ -326,7 +326,7 @@ export const TranscriptItemView = memo(function TranscriptItemView({
 						const latest = thinkingId === item.id && part === lastVisible;
 						return <Thinking key={part.index} text={part.value} latest={latest} />;
 					}
-					return <Markdown key={part.index} text={part.value} />;
+					return <Markdown key={part.index} text={part.value} assistant />;
 				})}
 				{item.errorMessage ? (
 					<div className="notice" data-level="error" style={{ position: "static" }}>

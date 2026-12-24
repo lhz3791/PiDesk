@@ -156,6 +156,7 @@ export interface PiInvokeMap {
 
 	"pi:files-list": { args: [cwd: string, dir?: string]; result: FileListing };
 	"pi:files-preview": { args: [cwd: string, path: string]; result: FilePreview };
+	"pi:html-preview": { args: [cwd: string, path: string, suffix: string]; result: void };
 	"pi:files-save": { args: [cwd: string, path: string, content: string]; result: FilePreview };
 	"pi:git-status": { args: [cwd: string]; result: GitStatus | null };
 	"pi:git-diff": { args: [cwd: string, path: string]; result: GitDiff };

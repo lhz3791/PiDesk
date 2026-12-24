@@ -44,6 +44,17 @@ function connect(table: DispatchTable) {
 }
 
 describe("Tauri desktop bridge", () => {
+	it("opens an HTML window independently of ordinary file reads", async () => {
+		const invoke = vi.fn().mockResolvedValue(null);
+		const { bridge } = connect({ invoke, send: vi.fn() });
+		await bridge.openHtmlPreview("/work", "demo/index.html", "?v=1#intro");
+		await bridge.previewFile("/work", "demo/index.html");
+		expect(invoke.mock.calls).toEqual([
+			["pi:html-preview", ["/work", "demo/index.html", "?v=1#intro"]],
+			["pi:files-preview", ["/work", "demo/index.html"]],
+		]);
+	});
+
 	it("only sends the selected kernel ID and update mode to the native installer", async () => {
 		const invoke = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce({ status: "busy" });
 		const { bridge } = connect({ invoke, send: vi.fn() });

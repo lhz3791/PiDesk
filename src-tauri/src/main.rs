@@ -18,6 +18,7 @@ mod files;
 mod git;
 mod harness;
 mod history;
+mod html_preview;
 mod idle;
 #[cfg(test)]
 mod native_tests;
@@ -115,6 +116,17 @@ fn extend_macos_path() {
     }
 }
 
+fn allow_navigation(label: &str, url: &tauri::Url) -> bool {
+    if label != "main" {
+        return html_preview::allows(label, url);
+    }
+    #[cfg(target_os = "windows")]
+    if matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost") {
+        return true;
+    }
+    url.scheme() == "tauri" && url.host_str() == Some("localhost")
+}
+
 fn main() {
     #[cfg(target_os = "macos")]
     extend_macos_path();
@@ -122,7 +134,23 @@ fn main() {
     if *PORTAL_DEFAULT.get_or_init(|| std::env::var_os("GTK_USE_PORTAL").is_none()) {
         std::env::set_var("GTK_USE_PORTAL", "1");
     }
+    let commands: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+        connect,
+        dispatch,
+        service::history_content,
+        clipboard::paste_image,
+        attachments::pick_attachments,
+        attachments::take_attachment
+    ];
     tauri::Builder::default()
+        .manage(html_preview::Pages::default())
+        .register_asynchronous_uri_scheme_protocol("pidesk-preview", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            let label = ctx.webview_label().to_owned();
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(app.state::<html_preview::Pages>().serve(&label, request))
+            });
+        })
         .manage(attachments::Picker::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(main) = app.get_webview_window("main") {
@@ -132,6 +160,19 @@ fn main() {
             }
         }))
         .on_window_event(|window, event| {
+            if window.label() != "main" {
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    window.state::<html_preview::Pages>().remove(window.label());
+                }
+                return;
+            }
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                for (label, preview) in window.webview_windows() {
+                    if label.starts_with("preview-") {
+                        let _ = preview.destroy();
+                    }
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let Some(service) = window.try_state::<std::sync::Arc<Service>>() else {
                     return;
@@ -170,16 +211,7 @@ fn main() {
         })
         .plugin(
             tauri::plugin::Builder::<tauri::Wry>::new("local-navigation")
-                .on_navigation(|_, url| {
-                    let local_tauri =
-                        url.scheme() == "tauri" && url.host_str() == Some("localhost");
-                    #[cfg(target_os = "windows")]
-                    let win_tauri = matches!(url.scheme(), "http" | "https")
-                        && url.host_str() == Some("tauri.localhost");
-                    #[cfg(not(target_os = "windows"))]
-                    let win_tauri = false;
-                    local_tauri || win_tauri
-                })
+                .on_navigation(|view, url| allow_navigation(view.label(), url))
                 .build(),
         )
         .setup(|app| {
@@ -255,14 +287,16 @@ fn main() {
             )?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            connect,
-            dispatch,
-            service::history_content,
-            clipboard::paste_image,
-            attachments::pick_attachments,
-            attachments::take_attachment
-        ])
+        .invoke_handler(move |invoke| {
+            // Only the native main WebView may issue desktop commands.
+            if invoke.message.webview_ref().label() != "main" {
+                invoke
+                    .resolver
+                    .reject("Desktop command outside the main window");
+                return true;
+            }
+            commands(invoke)
+        })
         .build(tauri::generate_context!())
         .expect("PiDesk startup failed")
         .run(|app, event| {

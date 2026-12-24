@@ -102,18 +102,30 @@ const SHARED_MARKDOWN_ELEMENTS = {
 };
 
 const MARKDOWN_COMPONENTS = { ...SHARED_MARKDOWN_ELEMENTS, code: CodeBlock };
-const LIVE_MARKDOWN_COMPONENTS = { ...SHARED_MARKDOWN_ELEMENTS, code: LiveCodeBlock };
+function AssistantLink({ href, children }: { href?: string; children?: React.ReactNode }) {
+	return (
+		<MarkdownLink href={href} previewHtml>
+			{children}
+		</MarkdownLink>
+	);
+}
+const ASSISTANT_COMPONENTS = { ...MARKDOWN_COMPONENTS, a: AssistantLink };
+const LIVE_MARKDOWN_COMPONENTS = { ...ASSISTANT_COMPONENTS, code: LiveCodeBlock };
 
 /**
  * The parsing part of `Markdown` without its wrapper element, so a streamed
  * message can render its settled prefix and its live tail as two bodies inside
  * one `.markdown` block.
  */
-const MarkdownBody = memo(function MarkdownBody({ text, live }: MarkdownProps & { live?: boolean }) {
+const MarkdownBody = memo(function MarkdownBody({
+	text,
+	live,
+	assistant,
+}: MarkdownProps & { live?: boolean; assistant?: boolean }) {
 	return (
 		<ReactMarkdown
 			remarkPlugins={live ? LIVE_PLUGINS : REMARK_PLUGINS}
-			components={live ? LIVE_MARKDOWN_COMPONENTS : MARKDOWN_COMPONENTS}
+			components={live ? LIVE_MARKDOWN_COMPONENTS : assistant ? ASSISTANT_COMPONENTS : MARKDOWN_COMPONENTS}
 			urlTransform={markdownUrlTransform}
 		>
 			{text}
@@ -127,10 +139,10 @@ const MarkdownBody = memo(function MarkdownBody({ text, live }: MarkdownProps & 
  * Memoized on the text: parsing markdown and running highlight.js is the most
  * expensive thing the transcript does, and settled messages never change.
  */
-export const Markdown = memo(function Markdown({ text }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, assistant }: MarkdownProps & { assistant?: boolean }) {
 	return (
 		<div className="markdown">
-			<MarkdownBody text={text} />
+			<MarkdownBody text={text} assistant={assistant} />
 		</div>
 	);
 });
