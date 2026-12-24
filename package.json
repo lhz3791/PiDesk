@@ -1,6 +1,6 @@
 {
 	"name": "pidesk-desktop",
-	"version": "0.4.6",
+	"version": "0.4.7",
 	"private": true,
 	"description": "PiDesk - unofficial Tauri + React + TypeScript desktop client for the pi coding agent",
 	"homepage": "https://github.com/lhz3791/PiDesk#readme",
