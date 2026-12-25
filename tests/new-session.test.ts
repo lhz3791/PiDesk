@@ -118,6 +118,45 @@ describe("new session limit", () => {
 		expect(store.getState().activeHarness).toBe("pi");
 	});
 
+	it("drops a failed resume's writer warning on a successful new chat but keeps other errors", async () => {
+		const store = await freshStore();
+		store.getState().pushNotice("error", "Unrelated failure");
+		bridge.switchSession.mockResolvedValueOnce({
+			status: "error",
+			message: "thread-store conflict: thread old already has an active writer",
+		});
+		await store.getState().switchSession("acp://codex/old");
+		expect(store.getState().notices.at(-1)?.message).toBe("This Codex session is in use by another process");
+
+		bridge.newSession.mockResolvedValueOnce({ ...ready("cx", "acp://codex/fresh"), harnessId: "codex" });
+		await store.getState().newSession({ harnessId: "codex" });
+		expect(store.getState().status).toBe("ready");
+		expect(store.getState().notices.map((notice) => notice.message)).toEqual(["Unrelated failure"]);
+	});
+
+	it("recovers an already open blank after a failed attempt to resume a locked thread", async () => {
+		const store = await freshStore();
+		const blank = "acp://codex/blank";
+		bridge.newSession.mockResolvedValue({ ...ready("cx", blank), harnessId: "codex" });
+		await store.getState().newSession({ harnessId: "codex" });
+		bridge.switchSession.mockResolvedValueOnce({ status: "error", message: "thread old already has an active writer" });
+		await store.getState().switchSession("acp://codex/old");
+		await store.getState().newSession({ harnessId: "codex" });
+		expect(store.getState()).toMatchObject({ activePath: blank, status: "ready", notices: [] });
+	});
+
+	it("clears a rejected switch warning when refocusing a healthy blank without opening twice", async () => {
+		const store = await freshStore();
+		bridge.newSession.mockResolvedValue({ ...ready("cx", "acp://codex/blank"), harnessId: "codex" });
+		await store.getState().newSession({ harnessId: "codex" });
+		bridge.switchSession.mockRejectedValueOnce(new Error("Codex thread retained by PiDesk"));
+		await store.getState().switchSession("acp://codex/old");
+		expect(store.getState().notices).toHaveLength(1);
+		await store.getState().newSession({ harnessId: "codex" });
+		expect(bridge.newSession).toHaveBeenCalledTimes(1);
+		expect(store.getState().notices).toEqual([]);
+	});
+
 	it("forgets a reaped Codex blank in its own workspace without clearing the current one", async () => {
 		const store = await freshStore();
 		const other = emptyWorkspaceView({ key: "other", cwd: "/other", label: "Other" });

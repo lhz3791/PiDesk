@@ -58,7 +58,6 @@ export function createWorkspaceActions({
 	| "focusWorkspace"
 	| "closeWorkspace"
 	| "reorderWorkspaces"
-	| "refreshWorkspaceSessions"
 	| "refreshWorkspaceList"
 	| "rememberProjectTrust"
 	| "dismissTrustNotice"
@@ -325,41 +324,11 @@ export function createWorkspaceActions({
 			}
 		},
 
-		async refreshWorkspaceSessions(key) {
-			const state = get();
-			const view = state.workspaces[key];
-			if (!view) return;
-			// The active folder's listing has live sessions to fold in, so it goes
-			// through the one refresher that knows about them.
-			if (key === state.activeWorkspaceKey) {
-				await state.refreshSessions();
-				return;
-			}
-			try {
-				const [sessions, archivedSessions] = await Promise.all([
-					window.pi.listSessions(view.cwd),
-					window.pi.listArchivedSessions
-						? window.pi.listArchivedSessions(view.cwd).catch(() => [])
-						: Promise.resolve([]),
-				]);
-				set((current) => {
-					const latest = current.workspaces[key];
-					// The folder was closed while the answer was in flight.
-					if (!latest) return {};
-					return {
-						workspaces: { ...current.workspaces, [key]: { ...latest, sessions, archivedSessions } },
-					};
-				});
-			} catch {
-				// Session listing is advisory; the next switch reads it again.
-			}
-		},
-
 		async refreshWorkspaceList() {
 			if (typeof window.pi.openWorkspaces !== "function") return;
-			const state = get();
 			try {
-				const merged = mergeWorkspaceList(state.workspaces, await window.pi.openWorkspaces());
+				const list = await window.pi.openWorkspaces();
+				const merged = mergeWorkspaceList(get().workspaces, list);
 				set({ workspaces: merged.views, workspaceOrder: merged.order });
 				for (const key of merged.order) {
 					if (key !== get().activeWorkspaceKey) void get().refreshWorkspaceSessions(key);

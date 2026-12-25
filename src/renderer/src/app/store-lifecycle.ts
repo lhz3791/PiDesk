@@ -105,7 +105,7 @@ export function handleStartFailure(api: StoreApi, error: unknown): void {
 		opening: null,
 		openingPreview: null,
 	});
-	api.get().pushNotice("error", presented.message, presented.detail);
+	api.get().pushNotice("error", presented.message, presented.detail, "sessionOpen");
 }
 
 /** Boots the pi process behind a dormant resume; a no-op once one is booting. */
@@ -281,7 +281,7 @@ export async function commitOpen(
 			opening: null,
 			openingPreview: null,
 		});
-		store.pushNotice("error", presented.message, presented.detail);
+		store.pushNotice("error", presented.message, presented.detail, "sessionOpen");
 		return;
 	}
 	const promoted = store.extraPanes.find((pane) => pane.path === answer.sessionPath)?.view;
@@ -294,6 +294,7 @@ export async function commitOpen(
 	const harnessChanged = nextHarness !== store.activeHarness;
 	set({
 		...statusFields(answer),
+		notices: store.notices.filter((notice) => notice.scope !== "sessionOpen"),
 		runtimeMissing: false,
 		checkingRuntime: false,
 		runtimeCheckFailed: false,
@@ -371,7 +372,7 @@ export async function commitOpen(
 /** A rejected open: nothing moved, so only the banner presents it. */
 export function reportOpenFailure(api: StoreApi, message: string, detail?: string): void {
 	const presented = presentError(message, detail);
-	if (presented) api.get().pushNotice("error", presented.message, presented.detail);
+	if (presented) api.get().pushNotice("error", presented.message, presented.detail, "sessionOpen");
 	api.set({ opening: null, openingPreview: null });
 }
 
@@ -443,6 +444,7 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 		return;
 	}
 	const recovering = get().status === "reconnecting";
+	const opening = get().opening;
 	if (payload.status === "error" && isPiMissingError(payload.message)) {
 		set({ ...missingRuntimePatch(get().checkingRuntime), autoContinue: null });
 		return;
@@ -482,9 +484,8 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 	} else if (payload.status === "stopped" && recovering) {
 		get().pushNotice("warning", t("store.recoveryFailed"), payload.message);
 	}
-	if (presentedError) {
-		get().pushNotice("error", presentedError.message, presentedError.detail);
-	}
+	if (presentedError)
+		get().pushNotice("error", presentedError.message, presentedError.detail, opening ? "sessionOpen" : undefined);
 	if (startup && payload.sessionKey === startup.key && payload.status === "error") {
 		startupRef.resume = undefined;
 		if (!startupRef.fallbackUsed) {

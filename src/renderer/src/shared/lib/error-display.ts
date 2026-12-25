@@ -20,7 +20,7 @@ const PLUMBING_PREFIX =
 const BENIGN_INTERNAL = /^(?:Session switch superseded|Session changed)$/i;
 
 const RAW_TECHNICAL =
-	/\n\s*at\s+|\b(?:TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError|ENOENT|EINVAL|EPIPE|EISDIR|EBUSY|EEXIST|EMFILE|SQLITE_[A-Z0-9_]*|JSON-RPC)\b|\bcode\s*-32\d{3}\b|panicked at|Invalid params:|Internal error:|Method not found|Parse error|Unknown desktop|Invalid desktop|Configuration tool exited|OpenCode .* failed|ACP response exceeded|did not return a/i;
+	/\n\s*at\s+|\b(?:TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError|ENOENT|EINVAL|EPIPE|EISDIR|EBUSY|EEXIST|EMFILE|SQLITE_[A-Z0-9_]*|JSON-RPC|thread-store conflict)\b|\bcode\s*-32\d{3}\b|panicked at|Invalid params:|Internal error:|Method not found|Parse error|Unknown desktop|Invalid desktop|Configuration tool exited|OpenCode .* failed|ACP response exceeded|did not return a/i;
 
 const RAW_JSON_DUMP = /^\s*[{[][\s\S]*[}\]]\s*$/;
 
@@ -49,7 +49,7 @@ function classifyKnownError(text: string): PresentedError | null {
 	if (text === "Codex thread retained by PiDesk") {
 		return { message: t("error.codexThreadRetained"), detail: t("error.codexThreadRetainedHint") };
 	}
-	if (/already has an active writer|thread-store conflict/i.test(text)) {
+	if (/already has an active writer/i.test(text)) {
 		return { message: t("error.codexThreadLocked"), detail: t("error.codexThreadLockedHint") };
 	}
 	if (/session not found|no rollout found|session file is missing|unknown session/i.test(text)) {

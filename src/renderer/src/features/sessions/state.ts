@@ -6,6 +6,7 @@ import type { PiStore } from "../../app/store-types";
 import { beginPreviewRead, isPreviewReadCurrent } from "../../app/preview-sequence";
 import { t } from "../../i18n";
 import { itemsFromMessages, toolsFromMessages } from "../chat/model";
+import { createListingActions } from "./lib/listing-actions";
 import {
 	closeOpenSessionInBatch,
 	projectKeysFor,
@@ -15,7 +16,6 @@ import {
 	selectableSessions,
 	selectionAfterBatch,
 	withLiveRunning,
-	withLiveSessions,
 	withoutFinished,
 	withoutSessionActivity,
 } from "./lib/state-helpers";
@@ -34,6 +34,7 @@ export function createSessionActions(
 ): Pick<
 	PiStore,
 	| "refreshSessions"
+	| "refreshWorkspaceSessions"
 	| "beginSelection"
 	| "toggleSelection"
 	| "selectAllSessions"
@@ -55,38 +56,7 @@ export function createSessionActions(
 > {
 	const { get, set } = api;
 	return {
-		async refreshSessions() {
-			const cwd = get().cwd;
-			if (!cwd) return;
-			try {
-				const [listed, archived, live] = await Promise.all([
-					window.pi.listSessions(cwd),
-					// Archived sessions are listed alongside, so toggling the archive view
-					// never waits for a second round trip. Older test bridges only expose the
-					// live listing, so its own accessor is guarded the same way as below.
-					window.pi.listArchivedSessions ? window.pi.listArchivedSessions(cwd).catch(() => []) : Promise.resolve([]),
-					// Every running process owns a session, including the empty new ones
-					// that pi has not written to disk. Older test bridges only expose the
-					// singular accessor, so fall back to it.
-					window.pi.getLiveSessions
-						? window.pi.getLiveSessions().catch(() => [])
-						: window.pi
-								.getLiveSession()
-								.then((session) => (session ? [session] : []))
-								.catch(() => []),
-				]);
-				set((state) => ({
-					sessions: withLiveSessions(listed, live, cwd),
-					archivedSessions: archived,
-					// A live listing is the other source of running dots next to the event
-					// stream: a run that started before this view listened (a reload, a
-					// reattach to a draining app) only shows up here.
-					runningSessions: withLiveRunning(state.runningSessions, live),
-				}));
-			} catch {
-				// Session listing is advisory.
-			}
-		},
+		...createListingActions(api),
 
 		beginSelection(path) {
 			// Selection addresses the visible tab, so switching tabs ends it (see

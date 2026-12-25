@@ -36,6 +36,7 @@ import type { SplitPane } from "../features/split/model";
 export type NoticeLevel = "info" | "warning" | "error" | "success";
 
 export interface Notice {
+	scope?: "sessionOpen";
 	id: string;
 	level: NoticeLevel;
 	message: string;
@@ -546,7 +547,7 @@ export interface PiStore {
 	compact(): Promise<void>;
 	renameSession(path: string, name: string, workspaceKey?: string): Promise<void>;
 	respondUi(response: { id: string; value?: string; confirmed?: boolean; cancelled?: boolean }): void;
-	pushNotice(level: NoticeLevel, message: string, detail?: string): void;
+	pushNotice(level: NoticeLevel, message: string, detail?: string, scope?: Notice["scope"]): void;
 	dismissNotice(id: string): void;
 	/**
 	 * Folds one event into the open view. `observedAt` is when the process delivered

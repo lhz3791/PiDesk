@@ -8,7 +8,7 @@ import { nextId } from "../chat/model";
 
 export function createNoticeActions({ set }: StoreApi): Pick<PiStore, "pushNotice" | "dismissNotice"> {
 	return {
-		pushNotice(level, message, detail) {
+		pushNotice(level, message, detail, scope) {
 			let nextMessage = message;
 			let nextDetail = detail;
 			if (level === "error") {
@@ -19,6 +19,7 @@ export function createNoticeActions({ set }: StoreApi): Pick<PiStore, "pushNotic
 			}
 			const notice: Notice = {
 				id: nextId("notice"),
+				...(scope ? { scope } : {}),
 				level,
 				message: nextMessage,
 				detail: nextDetail,
@@ -28,7 +29,12 @@ export function createNoticeActions({ set }: StoreApi): Pick<PiStore, "pushNotic
 			set((state) => {
 				const rest = state.notices.filter(
 					(existing) =>
-						!(existing.level === level && existing.message === nextMessage && existing.detail === nextDetail),
+						!(
+							existing.scope === scope &&
+							existing.level === level &&
+							existing.message === nextMessage &&
+							existing.detail === nextDetail
+						),
 				);
 				return { notices: [...rest, notice].slice(-6) };
 			});

@@ -317,9 +317,19 @@ export const usePiStore = create<PiStore>((set, get) => {
 			if (get().runtimeMissing && requestedHarness === "pi") return focusSetupGuide(api, options?.cwd);
 			startupRef.resume = undefined;
 			// A Codex blank belongs to its live process. Let the native lookup handle reuse.
-			const blank = workspaceBlank(get(), cwd);
+			const state = get();
+			const blank = workspaceBlank(state, cwd);
 			const sameHarnessBlank = blank && harnessOfSession({ path: blank }) === requestedHarness;
-			if (!options?.force && sameHarnessBlank && blank === get().activePath) return;
+			if (
+				!options?.force &&
+				sameHarnessBlank &&
+				blank === state.activePath &&
+				state.status === "ready" &&
+				!state.opening
+			) {
+				set({ notices: state.notices.filter((notice) => notice.scope !== "sessionOpen") });
+				return;
+			}
 			if (!options?.force && sameHarnessBlank && requestedHarness !== "codex") {
 				await get().switchSession(blank, sameProject ? undefined : { cwd });
 				// Pi writes no file for an untouched session. Its process may already be gone.

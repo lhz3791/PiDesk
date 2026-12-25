@@ -65,6 +65,12 @@ describe("presentError", () => {
 		expect(codexRollout?.message).toBe("该会话已不存在");
 	});
 
+	it("does not treat every Codex storage conflict as evidence of another writer", () => {
+		const conflict = presentError("thread-store conflict: stale revision for thread abc");
+		expect(conflict?.message).toBe("操作未能完成");
+		expect(conflict?.detail).not.toContain("thread-store");
+	});
+
 	it("suppresses benign internal cancellation errors", () => {
 		expect(presentError("Session switch superseded")).toBeNull();
 		expect(presentError("Session changed")).toBeNull();
