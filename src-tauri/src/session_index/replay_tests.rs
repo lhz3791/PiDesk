@@ -107,3 +107,72 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     backend.stop();
     Ok(())
 }
+
+#[test]
+fn failed_codex_switch_never_deletes_the_resume_target() -> Result<()> {
+    check_failed_switch(HarnessId::Codex, "saved")
+}
+
+#[test]
+fn failed_acp_switch_never_deletes_the_load_target() -> Result<()> {
+    check_failed_switch(HarnessId::Claude, "saved")
+}
+
+#[test]
+fn failed_history_page_preserves_the_saved_index_and_thread() -> Result<()> {
+    check_failed_switch(HarnessId::Codex, "partial")
+}
+
+fn check_failed_switch(harness: HarnessId, target: &str) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let cwd = dir.path().to_str().unwrap();
+    let cli = dir.path().join("mock-cli");
+    fs::write(
+        &cli,
+        r#"#!/usr/bin/env node
+const fs = require("node:fs");
+require("node:readline").createInterface({input: process.stdin}).on("line", line => {
+  const {id, method, params} = JSON.parse(line);
+  if (!id) return;
+  const reply = result => console.log(JSON.stringify({id, result}));
+  if (method === "initialize")
+    return reply({agentCapabilities:{loadSession:true,sessionCapabilities:{delete:{}}}});
+  if (method === "thread/start") return reply({thread:{id:"blank"}});
+  if (method === "session/new") return reply({sessionId:"blank"});
+  if (method === "thread/resume" && params.threadId === "partial")
+    return reply({thread:{id:"partial",historyMode:"paginated"}});
+  if (method === "thread/turns/list" && !params.cursor)
+    return reply({data:[{id:"turn",items:[{type:"agentMessage",text:"partial"}]}],nextCursor:"next"});
+  if (["thread/resume","thread/turns/list","session/load"].includes(method))
+    return console.log(JSON.stringify({id,error:{code:-32000,message:"history unavailable"}}));
+  if (method.endsWith("/delete"))
+    fs.appendFileSync("deleted", (params.threadId ?? params.sessionId) + "\n");
+  reply({});
+});
+"#,
+    )?;
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
+    let file = dir.path().join("index.json");
+    let index = Arc::new(SessionIndex::load(file.clone()));
+    index.merge_remote(
+        harness,
+        cwd,
+        &[json!({"sessionId":target,"firstMessage":"keep"})],
+    );
+    let before = index.list(cwd);
+    assert_eq!(before.len(), 1);
+    let backend: Box<dyn SessionBackend> = if harness == HarnessId::Codex {
+        Box::new(codex_backend::CodexBackend::spawn(&cli, cwd, None, index.clone())?.0)
+    } else {
+        Box::new(acp_backend::AcpBackend::spawn(harness, &cli, cwd, None, index.clone(), None)?.0)
+    };
+    let Err(err) = backend.switch_session(Some(target)) else {
+        panic!("expected a failed in-place switch");
+    };
+    assert_eq!(err.to_string(), "history unavailable");
+    backend.stop();
+    backend.stop();
+    assert_eq!(fs::read_to_string(dir.path().join("deleted"))?, "blank\n");
+    assert_eq!(SessionIndex::load(file).list(cwd), before);
+    Ok(())
+}

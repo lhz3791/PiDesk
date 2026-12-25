@@ -24,6 +24,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 mod batch;
 mod branches;
+mod history;
 #[cfg(test)]
 mod tests;
 mod threads;
@@ -58,8 +59,7 @@ pub struct CodexBackend {
     loaded_threads: Arc<Mutex<HashSet<String>>>,
     session_ref: Mutex<String>,
     capabilities: Mutex<Value>,
-    created_fresh: AtomicBool,
-    cleaned_up: AtomicBool,
+    blank_id: Mutex<Option<String>>,
     replaying: Arc<AtomicBool>,
     projector: Arc<Mutex<CodexProjector>>,
     turn: Arc<ActiveTurn>,
@@ -251,8 +251,7 @@ impl CodexBackend {
             loaded_threads,
             session_ref: Mutex::new(session_ref),
             capabilities: Mutex::new(capabilities),
-            created_fresh: AtomicBool::new(existing_thread_id.is_none()),
-            cleaned_up: AtomicBool::new(false),
+            blank_id: Mutex::new(existing_thread_id.is_none().then_some(thread_id)),
             replaying,
             projector,
             turn,
@@ -339,6 +338,7 @@ impl SessionBackend for CodexBackend {
     }
 
     fn prompt(&self, cmd: Value) -> Result<Value> {
+        self.blank_id.lock().unwrap().take();
         self.start_turn(cmd)
     }
 
@@ -426,19 +426,7 @@ impl SessionBackend for CodexBackend {
     }
 
     fn stop(&self) {
-        if !self.cleaned_up.swap(true, SeqCst)
-            && self.created_fresh.load(SeqCst)
-            && !self.rpc.ended()
-            && self.projector.lock().unwrap().message_count() == 0
-        {
-            let (tid, sref) = (self.thread_id(), self.session_ref());
-            let _ = self.rpc.request(
-                "thread/delete",
-                json!({"threadId": tid}),
-                Some(Duration::from_secs(2)),
-            );
-            self.index.remove(&sref);
-        }
+        self.discard_blank();
         self.rpc.stop();
         self.pending_approvals.lock().unwrap().clear();
     }
@@ -448,6 +436,7 @@ impl SessionBackend for CodexBackend {
     }
 
     fn delete_remote(&self) -> Result<()> {
+        self.blank_id.lock().unwrap().take();
         if !self.rpc.ended() {
             let tid = self.thread_id();
             let res = self.rpc.request(

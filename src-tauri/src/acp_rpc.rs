@@ -20,6 +20,8 @@ use std::{
     time::Duration,
 };
 
+pub(crate) const FRAME_LIMIT_ERROR: &str = "ACP response exceeded the RPC frame limit";
+
 type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<std::result::Result<Value, String>>>>>;
 
 pub enum AcpIncoming {
@@ -124,7 +126,7 @@ impl AcpRpc {
                 if overflow {
                     if let Some(id) = overflow_jsonrpc_id(&buf) {
                         if let Some(sender) = replies.lock().unwrap().remove(&id) {
-                            let _ = sender.send(Err("ACP response exceeded the RPC frame limit".to_owned()));
+                            let _ = sender.send(Err(FRAME_LIMIT_ERROR.to_owned()));
                         }
                     }
                     continue;

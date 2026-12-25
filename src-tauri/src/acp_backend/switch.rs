@@ -37,6 +37,39 @@ pub(super) fn open_session(
     Ok((sid, init_result, api))
 }
 
+impl AcpBackend {
+    // Consume the ID before switching. A failed load leaves the event routing
+    // slot pointing at a saved session when the caller stops this child.
+    pub(super) fn discard_blank(&self) {
+        let Some(id) = self.blank_id.lock().unwrap().take() else {
+            return;
+        };
+        if !self.native_delete
+            || self.rpc.ended()
+            || self.projector.lock().unwrap().message_count() != 0
+        {
+            return;
+        }
+        let path = SessionRef {
+            harness: self.harness,
+            native_id: id.clone(),
+        }
+        .format();
+        if self
+            .rpc
+            .request(
+                "session/delete",
+                json!({"sessionId": id}),
+                Some(Duration::from_secs(2)),
+            )
+            .is_err()
+        {
+            return;
+        }
+        self.index.remove(&path);
+    }
+}
+
 pub(super) fn switch_session(
     backend: &AcpBackend,
     existing_session_id: Option<&str>,
@@ -49,19 +82,7 @@ pub(super) fn switch_session(
         return Ok(None);
     }
 
-    let old_sid = backend.session_id();
-    let old_ref = backend.session_ref();
-    let old_fresh = backend.created_fresh.load(SeqCst);
-    let old_empty = backend.projector.lock().unwrap().message_count() == 0;
-    if !old_sid.is_empty() && old_fresh && backend.native_delete && old_empty {
-        let _ = backend.rpc.request(
-            "session/delete",
-            json!({"sessionId": old_sid}),
-            Some(Duration::from_secs(2)),
-        );
-        backend.index.remove(&old_ref);
-    }
-
+    backend.discard_blank();
     backend.rpc.flush_updates();
     backend.pending_permissions.lock().unwrap().clear();
     let prev_config_options = {
@@ -86,7 +107,10 @@ pub(super) fn switch_session(
         let mut p = backend.projector.lock().unwrap();
         if extracted.as_array().is_some_and(|a| !a.is_empty()) {
             p.config_options = extracted;
-        } else if prev_config_options.as_array().is_some_and(|a| !a.is_empty()) {
+        } else if prev_config_options
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+        {
             p.config_options = prev_config_options;
         }
     }
@@ -100,9 +124,9 @@ pub(super) fn switch_session(
     *backend.session_ref.lock().unwrap() = next_ref.clone();
     *backend.capabilities.lock().unwrap() = caps.clone();
     *backend.opencode.lock().unwrap() = next_opencode.clone();
-    backend
-        .created_fresh
-        .store(existing_session_id.is_none(), SeqCst);
+    if existing_session_id.is_none() {
+        *backend.blank_id.lock().unwrap() = Some(next_sid.clone());
+    }
     *backend.created_at.lock().unwrap() = now_iso();
     backend.sync_index(IndexUpdate::Replay);
 

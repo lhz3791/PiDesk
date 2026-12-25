@@ -52,8 +52,7 @@ pub struct AcpBackend {
     capabilities: Mutex<Value>,
     native_delete: bool,
     opencode: Mutex<Option<opencode::OpenCode>>,
-    created_fresh: AtomicBool,
-    cleaned_up: AtomicBool,
+    blank_id: Mutex<Option<String>>,
     projector: Arc<Mutex<AcpProjector>>,
     streaming: Arc<AtomicBool>,
     turn_settled: Arc<Mutex<bool>>,
@@ -182,8 +181,7 @@ impl AcpBackend {
             capabilities: Mutex::new(capabilities),
             native_delete,
             opencode: Mutex::new(opencode.clone()),
-            created_fresh: AtomicBool::new(existing_session_id.is_none()),
-            cleaned_up: AtomicBool::new(false),
+            blank_id: Mutex::new(existing_session_id.is_none().then(|| session_id.clone())),
             projector: projector.clone(),
             streaming,
             turn_settled,
@@ -226,6 +224,7 @@ impl SessionBackend for AcpBackend {
     }
 
     fn prompt(&self, cmd: Value) -> Result<Value> {
+        self.blank_id.lock().unwrap().take();
         ensure!(!self.rpc.ended(), "ACP process is not running");
         ensure!(
             !self.streaming.swap(true, SeqCst),
@@ -426,20 +425,7 @@ impl SessionBackend for AcpBackend {
     }
 
     fn stop(&self) {
-        if !self.cleaned_up.swap(true, SeqCst)
-            && self.created_fresh.load(SeqCst)
-            && self.native_delete
-            && !self.rpc.ended()
-            && self.projector.lock().unwrap().message_count() == 0
-        {
-            let (sid, sref) = (self.session_id(), self.session_ref());
-            let _ = self.rpc.request(
-                "session/delete",
-                json!({"sessionId": sid}),
-                Some(Duration::from_secs(2)),
-            );
-            self.index.remove(&sref);
-        }
+        self.discard_blank();
         self.rpc.stop();
         // Unblock any pending permission dialogs cleanly when shutting down.
         self.pending_permissions.lock().unwrap().clear();
@@ -450,6 +436,7 @@ impl SessionBackend for AcpBackend {
     }
 
     fn delete_remote(&self) -> Result<()> {
+        self.blank_id.lock().unwrap().take();
         if self.native_delete && !self.rpc.ended() {
             let _ = self.rpc.request(
                 "session/delete",
