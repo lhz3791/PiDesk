@@ -5,6 +5,7 @@ import {
 	calibrateCharsPerToken,
 	deltaChars,
 	settleFirstTokenWait,
+	settledRate,
 	timedOutput,
 	timeToFirstToken,
 } from "./throughput";
@@ -59,7 +60,7 @@ export function foldMessageTiming(
 		// ACP can split an assistant message to echo steering within one turn.
 		const freshWait = state.rateStartedAt === undefined || (state.ttft !== undefined && event.message.api !== "acp");
 		return {
-			rateSample: emptyRateWindow(now),
+			rateSample: emptyRateWindow(now, state.rateSample),
 			...(freshWait ? { rateStartedAt: now, ttft: undefined } : {}),
 			firstTokenAt: undefined,
 			lastTokenAt: undefined,
@@ -90,6 +91,21 @@ export function foldMessageTiming(
 			rateSample: sample,
 			...(ttft !== undefined ? { ttft } : {}),
 			...(rate !== undefined ? { rate, rateDetails: undefined } : {}),
+		};
+	}
+
+	if (event.type === "session_stats" && event.stats.lastResponse) {
+		const sample = state.rateSample;
+		// A delayed native reading belongs to a closed step. Leave a newer live
+		// measurement and its timing anchors intact.
+		if (!sample?.closed?.length || sample.lastReadingAt !== undefined) return {};
+		const details = event.stats.lastResponse;
+		const rate = settledRate(details.tokens, 0, details.durationMs);
+		if (rate === undefined) return {};
+		return {
+			rate,
+			rateDetails: details,
+			rateSample: { ...sample, showPrevious: true },
 		};
 	}
 
@@ -124,14 +140,14 @@ export function foldMessageTiming(
 		};
 	}
 
-	// Tool execution (such as bash) and turn boundaries must never inherit an
-	// unfinished TTFT wait from the model call ahead of them.
-	if (
-		(event.type === "tool_execution_start" || event.type === "turn_end") &&
-		state.ttft === undefined &&
-		state.rateStartedAt !== undefined
-	) {
-		return { rateStartedAt: undefined };
+	if (event.type === "tool_execution_start" || event.type === "turn_end") {
+		// Some providers deliver a complete tool call without argument deltas.
+		const patch: TimingPatch = {};
+		if (event.type === "tool_execution_start" && !state.rateSample?.showPrevious) {
+			patch.rateSample = { ...(state.rateSample ?? emptyRateWindow(now)), showPrevious: true };
+		}
+		if (state.ttft === undefined && state.rateStartedAt !== undefined) patch.rateStartedAt = undefined;
+		return patch;
 	}
 
 	return {};

@@ -4,6 +4,8 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
 const MAX_STEPS: usize = 64;
+// Match the live sampler in chat/lib/throughput.ts, including on history replay.
+const MIN_RATE_WINDOW_MS: u64 = 1_000;
 
 #[derive(Default)]
 struct Step {
@@ -58,6 +60,8 @@ pub(super) struct Response {
     closed: VecDeque<Step>,
     current: Step,
     usage: Option<Value>,
+    pub(super) snapshot: Option<Value>,
+    pub(super) reported_context: bool,
     samples: Vec<Value>,
 }
 
@@ -153,6 +157,7 @@ impl AcpProjector {
 
     pub(super) fn end_response(&mut self, out: &mut Vec<Value>) {
         let response = &mut self.response;
+        response.reported_context = false;
         if response.closed.len() == MAX_STEPS {
             response.closed.pop_front();
         }
@@ -177,6 +182,7 @@ impl AcpProjector {
     }
 
     pub fn match_responses(&mut self, rows: &[Value]) {
+        self.observe_steps(rows);
         let r = &mut self.response;
         let mut seen = HashSet::new();
         // Offsets count the same response_usage boundaries as the UI, including
@@ -220,6 +226,71 @@ impl AcpProjector {
         }
     }
 
+    // Rows are newest first. A tool can still be executing after streaming
+    // has stopped. Only the provider's stream clock measures that model call.
+    pub fn observe_steps(&mut self, rows: &[Value]) {
+        let mut need_context = !self.response.reported_context;
+        for row in rows {
+            if row["type"] == "compaction" {
+                break;
+            }
+            let raw = &row["tokens"];
+            if row["type"] != "assistant"
+                || !row["error"].is_null()
+                || !raw["output"].is_u64()
+                || row["time"]["created"].as_i64().unwrap_or_default() < self.response.started
+            {
+                continue;
+            }
+            let usage = acp_usage_object(raw, self.harness);
+            if need_context && raw["input"].is_u64() {
+                // The most recent prompt occupies the window, including cached
+                // input. Session totals would count the same prefix repeatedly.
+                self.context_used = Some(
+                    usage["input"]
+                        .as_u64()
+                        .unwrap_or(0)
+                        .saturating_add(usage["cacheRead"].as_u64().unwrap_or(0))
+                        .saturating_add(usage["cacheWrite"].as_u64().unwrap_or(0)),
+                );
+                need_context = false;
+            }
+            let Some(ms) = stream_duration(&row["time"]).filter(|ms| *ms >= MIN_RATE_WINDOW_MS)
+            else {
+                continue;
+            };
+            let thinking = row["content"].as_array().is_some_and(|parts| {
+                parts.iter().any(|part| {
+                    part["type"] == "reasoning"
+                        && part["text"].as_str().is_some_and(|s| !s.trim().is_empty())
+                })
+            });
+            let tokens = streamed_output(&usage, thinking);
+            // Like the UI's buffered-stream guard, reject single deliveries
+            // at or above 1,000 tok/s. Keep looking for a measurable call.
+            if tokens > 0 && tokens < ms {
+                self.last_response = Some(json!({"tokens":tokens, "durationMs":ms}));
+                break;
+            }
+        }
+    }
+
+    // session.get is cumulative. Keep it separate from the committed totals
+    // so that finish_usage can still account for the prompt exactly once.
+    pub fn preview_usage(&mut self, session: &Value) {
+        let raw = &session["tokens"];
+        if raw["input"].is_u64() && raw["output"].is_u64() {
+            let tokens = acp_usage_object(raw, self.harness);
+            if tokens["totalTokens"].as_u64().unwrap_or(0) >= self.total_tokens {
+                self.response.snapshot = Some(json!({"tokens":tokens,"cost":session["cost"]}));
+            }
+        }
+    }
+
+    pub fn needs_context(&self) -> bool {
+        self.context_used.is_none()
+    }
+
     fn add_usage(&mut self, u: &Value) {
         self.total_input = self
             .total_input
@@ -243,16 +314,29 @@ impl AcpProjector {
             .then(|| (self.usage_epoch.clone(), self.message_count()))
     }
 
-    pub fn restore_usage(&mut self, session: &Value, (epoch, count): (Arc<()>, usize)) -> bool {
+    pub fn restore_usage(
+        &mut self,
+        session: Option<&Value>,
+        rows: &[Value],
+        (epoch, count): (Arc<()>, usize),
+    ) -> bool {
         // An idle child may already hold another session with the same row count.
         if !Arc::ptr_eq(&epoch, &self.usage_epoch) || self.message_count() != count {
             return false;
         }
+        self.observe_steps(rows);
+        let Some(session) = session else {
+            return !rows.is_empty();
+        };
         let tokens = &session["tokens"];
         if !tokens["input"].is_u64() || !tokens["output"].is_u64() {
-            return false;
+            return !rows.is_empty();
         }
-        let usage = acp_usage_object(tokens, self.harness);
+        self.commit_snapshot(&acp_usage_object(tokens, self.harness), &session["cost"])
+            || !rows.is_empty()
+    }
+
+    fn commit_snapshot(&mut self, usage: &Value, cost: &Value) -> bool {
         if usage["totalTokens"].as_u64().unwrap_or(0) < self.total_tokens {
             return false;
         }
@@ -261,7 +345,7 @@ impl AcpProjector {
         self.total_cache_read = usage["cacheRead"].as_u64().unwrap_or(0);
         self.total_cache_write = usage["cacheWrite"].as_u64().unwrap_or(0);
         self.total_tokens = usage["totalTokens"].as_u64().unwrap_or(0);
-        if let Some(cost) = session["cost"].as_f64().filter(|c| *c >= 0.0) {
+        if let Some(cost) = cost.as_f64().filter(|c| *c >= 0.0) {
             self.cost_total = cost;
         }
         true
@@ -289,6 +373,11 @@ impl AcpProjector {
             .or(response.usage);
         if let Some(u) = &usage {
             self.add_usage(u);
+        }
+        // Cancellation may omit prompt usage. Preserve the last cumulative
+        // reading until the post-turn refresh completes.
+        if let Some(snapshot) = response.snapshot {
+            self.commit_snapshot(&snapshot["tokens"], &snapshot["cost"]);
         }
         if self.assistant_open && !response.samples.is_empty() {
             out.push(json!({"type":"response_usage","steps":response.samples}));

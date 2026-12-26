@@ -29,6 +29,15 @@ describe("live throughput", () => {
 		expect(nextRateSample(first, 40, 2000)).toEqual({ tokens: 40, timestamp: 2000 });
 	});
 
+	it("keeps subsecond bursts out of both live smoothing and final rates", () => {
+		const start = { tokens: 10, timestamp: 0 };
+		const burst = { tokens: 800, timestamp: 999 };
+		expect(liveRate(start, burst, undefined)).toBeUndefined();
+		expect(liveRate(start, burst, 45)).toBe(45);
+		expect(settledRate(790, 0, 999)).toBeUndefined();
+		expect(settledRate(790, 0, 1000)).toBe(790);
+	});
+
 	it("derives tokens per second from two samples", () => {
 		const previous = { tokens: 20, timestamp: 1000 };
 		const current = { tokens: 120, timestamp: 3000 };

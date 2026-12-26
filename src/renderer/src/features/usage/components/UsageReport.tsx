@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { TOOLS_USAGE_KEY, type SessionUsage } from "@shared/domain/usage";
 
@@ -10,7 +10,7 @@ import { UsageMeta } from "./UsageMeta";
 import { UsageModelDetail } from "./UsageModelDetail";
 
 /** Only sessions with multiple billing buckets need the expandable breakdown. */
-export function UsageReport({ usage }: { usage: SessionUsage }) {
+export function UsageReport({ usage, rate }: { usage: SessionUsage; rate?: ReactNode }) {
 	const t = useT();
 	const [openKey, setOpenKey] = useState<string | null>(null);
 	const { rows, totals } = usage;
@@ -24,9 +24,12 @@ export function UsageReport({ usage }: { usage: SessionUsage }) {
 						{single.key === TOOLS_USAGE_KEY ? t("usage.tools") : usageRowLabel(single)}
 					</span>
 				) : (
-					<span className="usage-title">{t("usage.title")}</span>
+					<span className="usage-title">{t(rows.length ? "usage.title" : "usage.sessionTotals")}</span>
 				)}
-				<span className="usage-headline-meta">{t("usage.replies", { count: totals.messages })}</span>
+				{rate}
+				{rows.length ? (
+					<span className="usage-headline-meta">{t("usage.replies", { count: totals.messages })}</span>
+				) : null}
 			</div>
 			<UsageKindTable totals={totals} overview />
 			<UsageMeta totals={totals} />

@@ -1,6 +1,5 @@
 import type { ResponseUsageEvent } from "@shared/protocol/types";
 import {
-	STREAM_WINDOW_MS,
 	calibrateCharsPerToken,
 	estimateTokens,
 	liveRate,
@@ -16,8 +15,9 @@ export interface RateWindow extends RateSample {
 	anchorChars: number;
 	batchAt: number;
 	batchChars: number;
-	windowBatches: number;
 	lastReadingAt?: number;
+	/** Keep the last tool step visible without smoothing it into the next call. */
+	showPrevious?: boolean;
 	windowPeak: number;
 	responsePeak: number;
 	hasTool?: boolean;
@@ -25,15 +25,17 @@ export interface RateWindow extends RateSample {
 	closed?: RateSpan[];
 }
 
-export function emptyRateWindow(now: number): RateWindow {
+export function emptyRateWindow(now: number, previous?: RateWindow): RateWindow {
 	return {
+		// Carry the display policy alone. Arrival times, peaks and smoothing
+		// all start fresh for the next response.
+		showPrevious: previous?.showPrevious,
 		timestamp: now,
 		tokens: 0,
 		chars: 0,
 		anchorChars: 0,
 		batchAt: now,
 		batchChars: 0,
-		windowBatches: 0,
 		windowPeak: 0,
 		responsePeak: 0,
 	};
@@ -47,14 +49,9 @@ function buffered(rate: number, peak: number, chars: number): boolean {
 	return rate >= FAST_RATE && peak * 3 >= chars;
 }
 
-/** A single large delivery with a small tail is not a steady stream. */
-function sustained(batches: number, peak: number, chars: number): boolean {
-	return batches >= 3 && peak * 3 <= chars * 2;
-}
-
-/** Do not display or smooth in a previous call's speed while a new one is sampling. */
+/** Tool waits can display the previous call while a fresh window samples. */
 export function currentRate(rate: number | undefined, sample: RateWindow | undefined): number | undefined {
-	return sample && sample.lastReadingAt === undefined ? undefined : rate;
+	return sample && sample.lastReadingAt === undefined && !sample.showPrevious ? undefined : rate;
 }
 
 export function observeRate(
@@ -76,36 +73,27 @@ export function observeRate(
 	const sample: RateWindow = {
 		...prev,
 		hasTool: prev.hasTool || toolStart,
+		showPrevious: prev.showPrevious || toolStart,
 		chars,
 		batchAt: sameBatch ? prev.batchAt : now,
 		batchChars,
-		windowBatches: prev.windowBatches + (sameBatch ? 0 : 1),
 		windowPeak,
 		responsePeak: Math.max(prev.responsePeak, batchChars),
 	};
 	const windowChars = chars - prev.anchorChars;
-	if (prev.chars && nextRateSample(prev, tokens, now) === prev) {
-		// OpenCode often ends a step at the first tool call. Preview steady output
-		// without moving the one-second anchor or timing a flush plus its tail.
-		const since = Math.max(prev.lastReadingAt ?? prev.timestamp, prev.timestamp);
-		if (now - since < STREAM_WINDOW_MS || !sustained(sample.windowBatches, windowPeak, windowChars)) {
-			return { sample };
-		}
-	} else {
-		// Advance past a buffered interval so the next normal window can recover.
-		sample.tokens = tokens;
-		sample.timestamp = now;
-		sample.anchorChars = chars;
-		sample.windowPeak = prev.chars ? 0 : batchChars;
-		sample.windowBatches = 1;
-		if (!prev.chars) return { sample };
-	}
+	if (prev.chars && nextRateSample(prev, tokens, now) === prev) return { sample };
+	// Advance past a buffered interval so the next normal window can recover.
+	sample.tokens = tokens;
+	sample.timestamp = now;
+	sample.anchorChars = chars;
+	sample.windowPeak = prev.chars ? 0 : batchChars;
+	if (!prev.chars) return { sample };
 	const current = { tokens, timestamp: now };
 	const raw = liveRate(prev, current, undefined);
 	// A huge first batch followed by a tiny tail cannot be timed from either end.
 	if (windowPeak > 3 * windowChars || !raw || buffered(raw, windowPeak, windowChars)) return { sample };
 	sample.lastReadingAt = now;
-	return { sample, rate: liveRate(prev, current, currentRate(lastRate, prev)) };
+	return { sample, rate: liveRate(prev, current, prev.lastReadingAt === undefined ? undefined : lastRate) };
 }
 
 /** A combined usage report or unseen reasoning can dwarf the streamed text.
@@ -117,7 +105,6 @@ export function matchingOutput(output: number | undefined, chars: number): numbe
 interface RateSpan {
 	chars: number;
 	peak: number;
-	sustained: boolean;
 	hasTool?: boolean;
 	elapsed?: number;
 }
@@ -140,8 +127,6 @@ export function reconcileResponses(
 	const current: RateSpan = {
 		chars: sample?.chars ?? 0,
 		peak: sample?.responsePeak ?? 0,
-		sustained:
-			sample?.lastReadingAt !== undefined && sustained(sample.windowBatches, sample.responsePeak, sample.chars),
 		hasTool: sample?.hasTool,
 		elapsed: first !== undefined && last !== undefined ? last - first : undefined,
 	};
@@ -149,7 +134,12 @@ export function reconcileResponses(
 	if (!event.steps && event.streamedOutput === undefined) {
 		// OpenCode reports individual counts after the prompt. Keep only
 		// numeric spans, bounded like the native query in acp_project/usage.rs.
-		return { next: { ...emptyRateWindow(now), closed: spans.slice(0, 64) } };
+		return {
+			next: {
+				...emptyRateWindow(now, sample),
+				closed: spans.slice(0, 64),
+			},
+		};
 	}
 
 	let details: RateDetails | undefined;
@@ -167,7 +157,7 @@ export function reconcileResponses(
 		// A tool may arrive as just a name over ACP. Trust a matched native
 		// count and clock, but never train on missing argument characters.
 		const matched = matchingOutput(tokens, span.chars);
-		const speed = settledRate(tokens, 0, durationMs, span.sustained);
+		const speed = settledRate(tokens, 0, durationMs);
 		if (!speed || buffered(speed, span.peak, span.chars)) continue;
 		if (!matched && (!span.hasTool || step.durationMs === undefined || speed >= FAST_RATE)) continue;
 		rate = speed;
@@ -176,5 +166,7 @@ export function reconcileResponses(
 			ratio = calibrateCharsPerToken(ratio, span.chars, tokens);
 		}
 	}
-	return { rate, details, ratio, next: undefined };
+	// Codex closes a response without starting another display message.
+	const next = sample?.showPrevious ? emptyRateWindow(now, sample) : undefined;
+	return { rate, details, ratio, next };
 }

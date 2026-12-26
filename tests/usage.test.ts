@@ -17,6 +17,7 @@ import {
 	promptCacheShare,
 	reasoningShare,
 	sessionUsageByModel,
+	sessionUsageWithStats,
 	tokenShares,
 	TOOLS_USAGE_KEY,
 	UNATTRIBUTED_USAGE_KEY,
@@ -383,4 +384,15 @@ describe("usage report markup", () => {
 		expect(detail).toContain("850");
 		expect(detail).toContain("$0.050");
 	});
+});
+
+it("uses the whole-session snapshot until per-model data catches up without adding it twice", () => {
+	const partial = sessionUsageByModel([assistant("a", "m", usage(100, 20, 0.1))]);
+	const stats = { tokens: { input: 200, output: 40, cacheRead: 100, cacheWrite: 10, total: 350 }, cost: 0.5 };
+	const aggregate = sessionUsageWithStats(partial, stats);
+	expect(aggregate).toMatchObject({ rows: [], totals: { tokens: 350, cacheRead: 100, cacheWrite: 10, cost: 0.5 } });
+	expect(sessionUsageWithStats(null, stats)).toEqual(aggregate);
+	const full = sessionUsageByModel([assistant("a", "m", usage(200, 40, 0.5, 100, 10))]);
+	expect(sessionUsageWithStats(full, stats)).toBe(full);
+	expect(sessionUsageWithStats(full, null)).toBe(full);
 });

@@ -10,9 +10,6 @@ impl CodexProjector {
             }
         }
         let usage = &params["tokenUsage"];
-        if let Some(window) = usage["modelContextWindow"].as_u64().filter(|w| *w > 0) {
-            self.context_window = Some(window);
-        }
         let mut advanced = true;
         if usage["total"].is_object() {
             let total = codex_usage_object(&usage["total"]);
@@ -27,6 +24,11 @@ impl CodexProjector {
             self.total_cache_read = total["cacheRead"].as_u64().unwrap_or(0);
             self.total_cache_write = total["cacheWrite"].as_u64().unwrap_or(0);
             self.total_tokens = tokens;
+        }
+        // A provider can report counts without a limit. An explicit null
+        // invalidates a previous model's window, including on resume.
+        if let Some(window) = usage.get("modelContextWindow") {
+            self.context_window = window.as_u64().filter(|w| *w > 0);
         }
         if !usage["last"].is_object() {
             return;

@@ -275,9 +275,12 @@ impl CodexProjector {
             },
             "cost": 0,
         });
-        if let Some(window) = self.context_window.filter(|w| *w > 0) {
+        let window = self.context_window;
+        if window.is_some() || self.context_tokens.is_some() {
             let tokens = self.context_tokens;
-            let percent = tokens.map(|t| (t as f64 / window as f64) * 100.0);
+            let percent = tokens
+                .zip(window)
+                .map(|(t, w)| (t as f64 / w as f64) * 100.0);
             stats["contextUsage"] = json!({
                 "tokens": tokens,
                 "contextWindow": window,

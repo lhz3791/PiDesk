@@ -64,20 +64,18 @@ export async function refreshSessionDetails({ get, set }: StoreApi): Promise<voi
 	// session must not put its models or statistics on the new one.
 	const { activeSessionKey: key, activeHarness: harness, cwd } = get();
 	const cached = getCachedDetails(harness, cwd);
+	const stats = get().refreshStats();
 	if (cached) {
 		set({
 			models: cached.models,
 			...(cached.thinkingLevels.length ? { thinkingLevels: cached.thinkingLevels } : {}),
 		});
-		const stats = await window.pi.getSessionStats(key).catch(() => undefined);
-		if (get().activeSessionKey !== key) return;
-		if (stats) set({ stats });
-		return;
+		return stats;
 	}
-	const [models, thinkingLevels, stats] = await Promise.all([
+	const [models, thinkingLevels] = await Promise.all([
 		window.pi.getAvailableModels().catch(() => undefined),
 		window.pi.getAvailableThinkingLevels().catch(() => undefined),
-		window.pi.getSessionStats(key).catch(() => undefined),
+		stats,
 	]);
 	if (get().activeSessionKey !== key) return;
 	setCachedDetails(harness, cwd, { models, thinkingLevels });
@@ -85,6 +83,5 @@ export async function refreshSessionDetails({ get, set }: StoreApi): Promise<voi
 		// A failed read keeps the previous list instead of emptying a picker.
 		...(models ? { models } : {}),
 		...(thinkingLevels?.length ? { thinkingLevels } : {}),
-		...(stats ? { stats } : {}),
 	});
 }

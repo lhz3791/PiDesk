@@ -15,7 +15,7 @@ pub(super) fn start(
     projector: &Arc<Mutex<AcpProjector>>,
     pending_permissions: &Arc<Mutex<HashMap<String, Value>>>,
     streaming: &Arc<AtomicBool>,
-    active_turn: &Arc<Mutex<Option<Instant>>>,
+    active_turn: &Arc<Mutex<Option<ActiveTurn>>>,
     session_slot: &Arc<Mutex<String>>,
 ) -> (mpsc::SyncSender<BridgeItem>, mpsc::Receiver<Incoming>) {
     let (bridge_tx, bridge_rx) = mpsc::sync_channel::<BridgeItem>(256);
@@ -62,7 +62,32 @@ pub(super) fn start(
                             continue;
                         }
                     }
-                    let events = proj_reader.lock().unwrap().handle_update(&params);
+                    let mut p = proj_reader.lock().unwrap();
+                    let mut events = p.handle_update(&params);
+                    if !p.replaying && params["update"]["sessionUpdate"] == "usage_update" {
+                        let sid = session_reader.lock().unwrap();
+                        let path = SessionRef {
+                            harness: p.harness(),
+                            native_id: sid.clone(),
+                        }
+                        .format();
+                        events.push(
+                            json!({"type":"session_stats","stats":p.build_stats(&sid, &path)}),
+                        );
+                    }
+                    drop(p);
+                    // A pending steering RPC can hold the turn lock. Never stall ACP
+                    // notifications for an optional local statistics refresh.
+                    if events
+                        .iter()
+                        .any(|e| e["type"] == "response_usage" || e["type"] == "tool_execution_end")
+                    {
+                        if let Ok(active) = reader_turn.try_lock() {
+                            if let Some(tx) = active.as_ref().and_then(|turn| turn.steps.as_ref()) {
+                                let _ = tx.try_send(());
+                            }
+                        }
+                    }
                     for ev in events {
                         if tx_reader.send(BridgeItem::Event(ev)).is_err() {
                             return;
@@ -203,7 +228,7 @@ pub(super) struct PromptJob {
     pub blocks: Vec<Value>,
     pub projector: Arc<Mutex<AcpProjector>>,
     pub streaming: Arc<AtomicBool>,
-    pub active_turn: Arc<Mutex<Option<Instant>>>,
+    pub active_turn: Arc<Mutex<Option<ActiveTurn>>>,
     pub pending_permissions: Arc<Mutex<HashMap<String, Value>>>,
     pub event_tx: mpsc::SyncSender<BridgeItem>,
     pub index: Arc<SessionIndex>,

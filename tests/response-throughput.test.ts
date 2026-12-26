@@ -243,7 +243,7 @@ describe("Buffered and partially visible output", () => {
 });
 
 describe("OpenCode per-call calibration", () => {
-	it("shows short streams on both sides of an ACP tool boundary before prompt usage arrives", () => {
+	it("ignores short streams on both sides of an ACP tool boundary even with native counts", () => {
 		const run = samples({ ...message, api: "acp" }, "acp://opencode/short");
 		for (const now of [3900, 4000, 4100, 4200]) {
 			run.send(
@@ -254,13 +254,13 @@ describe("OpenCode per-call calibration", () => {
 				now,
 			);
 		}
-		run.check(100);
+		expect(run.state().liveRate).toBeUndefined();
 		run.send({ type: "response_usage" }, 4300);
 		run.text(14300, 2, 7);
 		expect(currentRate(run.state().liveRate, run.state().rateSample)).toBeUndefined();
 		run.text(14450, 2, 7);
 		run.text(14600, 2, 14);
-		run.check(20);
+		expect(run.state().liveRate).toBeUndefined();
 		run.send(
 			{
 				type: "response_usage",
@@ -271,8 +271,10 @@ describe("OpenCode per-call calibration", () => {
 			},
 			15000,
 		);
-		run.check(30);
-		expect(run.state().rateDetails).toEqual({ tokens: 9, durationMs: 300 });
+		expect(run.state().liveRate).toBeUndefined();
+		expect(run.state().rateDetails).toBeUndefined();
+		expect(run.state().sessionRates["acp://opencode/short"]).toBeUndefined();
+		expect(run.state().charsPerToken).toBe(3.5);
 	});
 
 	it("rejects short coalesced bursts, dominant batches and same-tick tool calls", () => {

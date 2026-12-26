@@ -16,6 +16,8 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+mod stats;
+
 #[derive(Clone)]
 pub(super) struct OpenCode {
     executable: PathBuf,
@@ -211,45 +213,6 @@ impl OpenCode {
         let mut params: Vec<&str> = vec![operation, "--param", &sid];
         params.extend_from_slice(args);
         self.run(&params)
-    }
-
-    // ACP replay omits historical counts, and prompt totals exclude work
-    // such as title generation. Reconcile once per load or finished prompt.
-    pub fn restore_stats_async(
-        &self,
-        projector: std::sync::Arc<Mutex<AcpProjector>>,
-        event_tx: std::sync::mpsc::SyncSender<super::BridgeItem>,
-        session_id: String,
-        session_ref: String,
-    ) {
-        if !self.session_get {
-            return;
-        }
-        let Some(ticket) = projector.lock().unwrap().take_totals_refresh() else {
-            return;
-        };
-        let api = self.clone();
-        thread::spawn(move || {
-            let sid = format!("sessionID={}", api.session);
-            if let Ok(reply) = api.run_with_timeout(
-                &["session.get", "--param", &sid],
-                Duration::from_millis(1500),
-            ) {
-                if reply["data"]["id"] == api.session {
-                    let stats = {
-                        let mut p = projector.lock().unwrap();
-                        if !p.restore_usage(&reply["data"], ticket) {
-                            return;
-                        }
-                        p.build_stats(&session_id, &session_ref)
-                    };
-                    let _ = event_tx.send(super::BridgeItem::Event(json!({
-                        "type": "session_stats",
-                        "stats": stats,
-                    })));
-                }
-            }
-        });
     }
 
     // Usually one local read. Long turns can cross a page, so follow

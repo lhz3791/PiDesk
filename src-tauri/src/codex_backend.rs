@@ -136,10 +136,17 @@ impl CodexBackend {
                         {
                             continue;
                         }
-                        let (events, settled) = proj_reader
-                            .lock()
-                            .unwrap()
-                            .handle_notification(&method, &params);
+                        let mut p = proj_reader.lock().unwrap();
+                        let (mut events, settled) = p.handle_notification(&method, &params);
+                        // A resumed thread can send its snapshot after the UI's
+                        // initial read, without a response boundary to trigger a refresh.
+                        if method == "thread/tokenUsage/updated" && events.is_empty() {
+                            if let Some(id) = params["threadId"].as_str() {
+                                let stats = p.build_stats(id, &threads::session_ref(id));
+                                events.push(json!({"type":"session_stats","stats":stats}));
+                            }
+                        }
+                        drop(p);
                         // Enqueue turn-end events before unlocking the next turn or doing disk I/O.
                         for ev in events {
                             if tx_reader.send(BridgeItem::Event(ev)).is_err() {

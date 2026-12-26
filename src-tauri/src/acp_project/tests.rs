@@ -343,8 +343,13 @@ fn delayed_opencode_stats_cannot_cross_sessions_with_equal_message_counts() {
     let ticket = original.take_totals_refresh().unwrap();
     let mut next = AcpProjector::new(HarnessId::OpenCode);
     let stats = json!({"tokens":{"input":100,"output":40}});
-    assert!(!next.restore_usage(&stats, ticket));
+    assert!(!next.restore_usage(
+        Some(&stats),
+        &[json!({"type":"assistant","tokens":{"input":1,"output":1}})],
+        ticket
+    ));
     assert_eq!(next.build_stats("s", "p")["tokens"]["total"], 0);
+    assert!(next.needs_context());
 }
 
 #[test]

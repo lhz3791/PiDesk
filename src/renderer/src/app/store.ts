@@ -52,6 +52,7 @@ const startupRef: StartupResumeRef = { resume: undefined, fallbackUsed: false };
 /** Incremented per activation so an out-of-order start cannot steal the UI. */
 let activationSequence = 0;
 let stateReadSequence = 0;
+let statsReadSequence = 0;
 
 export const usePiStore = create<PiStore>((set, get) => {
 	const api: StoreApi = { get, set };
@@ -415,15 +416,14 @@ export const usePiStore = create<PiStore>((set, get) => {
 		refreshDetails: () => refreshSessionDetails(api),
 
 		async refreshStats() {
-			// A switch replaces the whole view, so an answer that describes the previous
-			// session must not put its context window on the new one.
+			// A newer read or a pushed snapshot supersedes this RPC, even in the same session.
 			const request = activationSequence;
-			const key = get().activeSessionKey;
+			const read = ++statsReadSequence;
+			const { activeSessionKey: key, stats: before } = get();
 			try {
 				const stats = await window.pi.getSessionStats(key);
 				if (request !== activationSequence || key !== get().activeSessionKey) return;
-				// A failed probe is not a reason to blank the gauge; only a real reading lands.
-				if (stats) set({ stats });
+				if (stats && read === statsReadSequence && get().stats === before) set({ stats });
 			} catch {
 				// Advisory: the previous reading stays until the next successful read.
 			}

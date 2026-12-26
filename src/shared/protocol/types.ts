@@ -96,7 +96,7 @@ export interface SessionState {
 
 export interface ContextUsage {
 	tokens: number | null;
-	contextWindow: number;
+	contextWindow: number | null;
 	percent: number | null;
 }
 
@@ -110,6 +110,8 @@ export interface SessionStats {
 	tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
 	cost: number;
 	contextUsage?: ContextUsage;
+	/** Last measurable OpenCode call, excluding the tool wait. */
+	lastResponse?: { tokens: number; durationMs: number };
 }
 
 export interface SessionSummary {

@@ -243,7 +243,9 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 		// The context gauge describes pi's session, not the transcript, so it is read
 		// back from pi once a saved message has moved the projection.
 		if (event.type === "session_stats") {
-			if (!isReplayingBufferedEvents() && event.stats) set({ stats: event.stats });
+			if (!isReplayingBufferedEvents() && event.stats) {
+				set({ stats: event.stats, ...foldTimingEvent(event, state, state.streaming, now) });
+			}
 			return;
 		}
 		if (

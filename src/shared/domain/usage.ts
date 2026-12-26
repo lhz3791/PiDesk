@@ -12,7 +12,7 @@
  * write, and the cost each of those contributed — because one token total cannot
  * say whether a session was cheap (cache reads) or expensive (output).
  */
-import type { UsageInfo } from "../protocol/types";
+import type { SessionStats, UsageInfo } from "../protocol/types";
 
 /** Where usage without a model attribution is grouped. */
 export const TOOLS_USAGE_KEY = "Tools";
@@ -202,6 +202,20 @@ export function sessionUsageByModel(entries: readonly unknown[]): SessionUsage {
 		}))
 		.sort((a, b) => b.cost - a.cost || b.tokens - a.tokens);
 	return { rows, totals };
+}
+
+/** A live thread snapshot can be ahead of saved entries, or the only
+ * accounting available on replay. Never add the two sources together. */
+export function sessionUsageWithStats(
+	entries: SessionUsage | null,
+	stats: Pick<SessionStats, "tokens" | "cost"> | null,
+): SessionUsage | null {
+	if (!stats?.tokens || !(stats.tokens.total > (entries?.totals.tokens ?? 0))) return entries;
+	const { input, output, cacheRead, cacheWrite, total } = stats.tokens;
+	return {
+		rows: [],
+		totals: { ...emptyTotals(), input, output, cacheRead, cacheWrite, tokens: total, cost: stats.cost },
+	};
 }
 
 function slicesOf(amounts: ReadonlyArray<readonly [UsageKind, number]>): UsageShare[] {

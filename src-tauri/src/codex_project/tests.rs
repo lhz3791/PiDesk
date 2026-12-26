@@ -308,3 +308,30 @@ fn only_raw_reasoning_deltas_time_the_full_reasoning_count() {
         assert_eq!(end[0]["message"]["usage"]["output"], 4060);
     }
 }
+
+#[test]
+fn context_count_survives_a_missing_or_changed_model_limit() {
+    let mut p = CodexProjector::new();
+    let report = |p: &mut CodexProjector, n: u64, window: Value| {
+        p.handle_notification(
+            "thread/tokenUsage/updated",
+            &json!({"turnId":"a", "tokenUsage": {
+                "modelContextWindow":window,
+                "total":{"totalTokens":n*5000},
+                "last":{"totalTokens":n*1000}
+            }}),
+        );
+        p.build_stats("thread", "acp://codex/thread")["contextUsage"].clone()
+    };
+    let resumed = report(&mut p, 1, Value::Null);
+    assert_eq!(resumed["tokens"], 1000);
+    assert!(resumed["percent"].is_null());
+    p.handle_notification("turn/started", &json!({"turn":{"id":"a"}}));
+    let measured = report(&mut p, 2, json!(10000));
+    assert_eq!(measured["percent"].as_f64(), Some(20.0));
+    assert_eq!(report(&mut p, 1, Value::Null), measured);
+    let unlimited = report(&mut p, 3, Value::Null);
+    assert_eq!(unlimited["tokens"], 3000);
+    assert!(unlimited["contextWindow"].is_null());
+    assert!(unlimited["percent"].is_null());
+}

@@ -54,7 +54,11 @@ export function SessionInsightsControl({
 					total: formatContextTokens(contextWindow),
 					percent: `${Math.round(contextPercent)}%`,
 				};
-	const figures = params ? t("insights.contextUsage", params) : t("insights.contextUnknown");
+	const figures = params
+		? t("insights.contextUsage", params)
+		: contextTokens !== null
+			? t("insights.contextCount", { used: contextTokens.toLocaleString("en-US") })
+			: t("insights.contextUnknown");
 	// The meter clamps to a real length; an unknown fill reads as an empty track.
 	const meterPercent = contextPercent === null ? 0 : Math.min(100, Math.max(0, contextPercent));
 

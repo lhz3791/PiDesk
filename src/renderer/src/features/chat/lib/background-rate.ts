@@ -33,7 +33,17 @@ export function measureBackgroundRate(
 		});
 		return;
 	}
-	if (!["message_start", "message_update", "response_usage", "message_end"].includes(event.type)) return;
+	if (
+		![
+			"message_start",
+			"message_update",
+			"response_usage",
+			"session_stats",
+			"message_end",
+			"tool_execution_start",
+		].includes(event.type)
+	)
+		return;
 	let sampler = backgroundSamplers.get(key);
 	if (!sampler) {
 		const stream = snapshot?.streaming;

@@ -43,6 +43,11 @@ const SESSION_TIMEOUT: Duration = Duration::from_secs(20);
 const CONFIG_TIMEOUT: Duration = Duration::from_secs(10);
 const LIST_TIMEOUT: Duration = Duration::from_secs(5);
 
+struct ActiveTurn {
+    started: Instant,
+    steps: Option<mpsc::SyncSender<()>>,
+}
+
 pub struct AcpBackend {
     harness: HarnessId,
     executable: PathBuf,
@@ -56,7 +61,7 @@ pub struct AcpBackend {
     blank_id: Mutex<Option<String>>,
     projector: Arc<Mutex<AcpProjector>>,
     streaming: Arc<AtomicBool>,
-    active_turn: Arc<Mutex<Option<Instant>>>,
+    active_turn: Arc<Mutex<Option<ActiveTurn>>>,
     steering: Mutex<()>,
     pending_permissions: Arc<Mutex<HashMap<String, Value>>>,
     event_tx: mpsc::SyncSender<BridgeItem>,

@@ -1,33 +1,47 @@
 import { useEffect, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
-import { sessionUsageByModel, type SessionUsage } from "@shared/domain/usage";
+import { sessionUsageByModel, sessionUsageWithStats, type SessionUsage } from "@shared/domain/usage";
 
 import { useT } from "../../../i18n";
 import { usePiStore } from "../../../app/store";
+import { useRateReading } from "../../status";
 import { UsageReport } from "./UsageReport";
 
-/**
- * The usage tab of the session-details card.
- *
- * pi's `get_session_stats` answers one total for the session, so a conversation
- * that switched models cannot say which model cost what. The entries behind that
- * total do carry the model and the token split; a live process answers from
- * memory and a stored file is parsed, so background and archived sessions work
- * too. The read starts when the tab mounts, and its answer is dropped once the
- * panel is gone.
- */
+function UsageRate() {
+	const { text, title } = useRateReading();
+	return text ? (
+		<span className="usage-headline-meta" title={title}>
+			{text}
+		</span>
+	) : null;
+}
+
 export function UsagePanel() {
-	const t = useT();
 	const activePath = usePiStore((state) => state.activePath);
-	const [usage, setUsage] = useState<SessionUsage | null>(null);
+	const key = usePiStore((state) => state.activeSessionKey);
+	return <SessionUsagePanel key={JSON.stringify([key, activePath])} activePath={activePath} />;
+}
+
+function SessionUsagePanel({ activePath }: { activePath?: string }) {
+	const t = useT();
+	const stats = usePiStore((state) => state.stats);
+	const running = usePiStore((state) =>
+		Boolean(state.session?.isStreaming || (state.runStartedAt !== undefined && state.runSettledAt === undefined)),
+	);
+	const settledAt = usePiStore((state) => state.runSettledAt);
+	const [entries, setEntries] = useState<SessionUsage | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
+	// Read the per-model breakdown on open and settlement. During a tool loop,
+	// use the smaller session snapshots instead of re-reading the transcript.
 	useEffect(() => {
 		let alive = true;
 		window.pi.sessionUsage(activePath).then(
-			(entries) => {
-				if (alive) setUsage(sessionUsageByModel(entries));
+			(rows) => {
+				if (!alive) return;
+				setEntries(sessionUsageByModel(rows));
+				setError(null);
 			},
 			(cause) => {
 				if (alive) setError(errorMessage(cause));
@@ -36,8 +50,12 @@ export function UsagePanel() {
 		return () => {
 			alive = false;
 		};
-	}, [activePath]);
+	}, [activePath, settledAt]);
 
+	const usage = sessionUsageWithStats(entries, stats?.sessionFile && stats.sessionFile !== activePath ? null : stats);
+	if (usage && (usage.rows.length || usage.totals.tokens > 0)) {
+		return <UsageReport usage={usage} rate={<UsageRate />} />;
+	}
 	if (error) {
 		return (
 			<div className="usage-empty" data-tone="error">
@@ -46,7 +64,10 @@ export function UsagePanel() {
 			</div>
 		);
 	}
-	if (!usage) return <div className="usage-empty">{t("usage.loading")}</div>;
-	if (usage.rows.length === 0) return <div className="usage-empty">{t("usage.empty")}</div>;
-	return <UsageReport usage={usage} />;
+	return (
+		<div className="usage-empty">
+			{t(running ? "usage.waiting" : usage ? "usage.empty" : "usage.loading")}
+			<UsageRate />
+		</div>
+	);
 }

@@ -40,7 +40,12 @@ impl AcpBackend {
             !self.streaming.swap(true, SeqCst),
             "Wait for the current response to finish"
         );
-        *self.active_turn.lock().unwrap() = Some(Instant::now());
+        let opencode = self.opencode.lock().unwrap().clone();
+        let started = Instant::now();
+        *self.active_turn.lock().unwrap() = Some(ActiveTurn {
+            started,
+            steps: opencode.as_ref().map(|api| api.watch_steps(self, started)),
+        });
         let blocks = prompt_blocks(&cmd);
         let start_events = self.projector.lock().unwrap().record_user_prompt(
             cmd["message"].as_str().unwrap_or_default(),
@@ -65,7 +70,7 @@ impl AcpBackend {
             harness: self.harness,
             cwd: self.cwd.clone(),
             created_at: self.created_at.lock().unwrap().clone(),
-            opencode: self.opencode.lock().unwrap().clone(),
+            opencode,
         });
 
         Ok(json!({"disposition": "started"}))
@@ -80,6 +85,8 @@ impl AcpBackend {
             .active_turn
             .lock()
             .unwrap()
+            .as_ref()
+            .map(|turn| turn.started)
             .context("No active ACP turn")?;
         let _serial = self.steering.lock().unwrap();
         let params = json!({"sessionId":self.session_id(), "prompt":prompt_blocks(&cmd)});
@@ -88,7 +95,10 @@ impl AcpBackend {
             // Keep acceptance atomic with settlement, but let the prompt end
             // while waiting for the runtime to register a just-started turn.
             let active = self.active_turn.lock().unwrap();
-            ensure!(*active == Some(turn), "No active ACP turn");
+            ensure!(
+                active.as_ref().is_some_and(|a| a.started == turn),
+                "No active ACP turn"
+            );
             let result = self
                 .rpc
                 .request(STEER, params.clone(), Some(CONFIG_TIMEOUT))?;

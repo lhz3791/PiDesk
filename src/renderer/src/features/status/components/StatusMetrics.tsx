@@ -3,7 +3,8 @@ import { useT } from "../../../i18n";
 import { usePiStore } from "../../../app/store";
 import { Icon } from "../../../shared/ui";
 import { useRunClock } from "../lib/use-run-clock";
-import { currentRate, formatRateValue, formatSeconds } from "../../chat/model";
+import { formatSeconds } from "../../chat/model";
+import { useRateReading } from "../lib/use-rate-reading";
 
 const stopwatch = (
 	<Icon size={14}>
@@ -21,8 +22,7 @@ const speedometer = (
 /** Keep rate changes and clock ticks out of the model and thinking pickers. */
 export const StatusMetrics = memo(function StatusMetrics() {
 	const t = useT();
-	const liveRate = usePiStore((state) => currentRate(state.liveRate, state.rateSample));
-	const details = usePiStore((state) => state.rateDetails);
+	const rate = useRateReading();
 	const ttft = usePiStore((state) => state.ttft);
 	const rateStartedAt = usePiStore((state) => state.rateStartedAt);
 	// A boolean, not the streaming state: subscribing to the object itself would
@@ -34,14 +34,6 @@ export const StatusMetrics = memo(function StatusMetrics() {
 	const waiting = waitingForFirstToken && rateStartedAt !== undefined;
 	const { waitElapsed } = useRunClock(undefined, undefined, waiting ? rateStartedAt : undefined);
 
-	// A new model call can start before the previous rate is cleared.
-	const rate = waiting ? undefined : formatRateValue(liveRate);
-	const rateTitle = details
-		? t("status.rateMeasured", {
-				tokens: details.tokens,
-				seconds: (details.durationMs / 1000).toFixed(3),
-			})
-		: t("status.throughput");
 	const timingMs = waitElapsed ?? ttft;
 	const metrics = [
 		{
@@ -50,7 +42,7 @@ export const StatusMetrics = memo(function StatusMetrics() {
 			text: formatSeconds(timingMs),
 			title: waiting ? t("status.waitingFirstToken") : t("status.ttft"),
 		},
-		{ key: "rate", icon: speedometer, text: rate, title: rateTitle },
+		{ key: "rate", icon: speedometer, ...rate },
 	].filter((metric) => metric.text !== undefined);
 
 	if (!metrics.length) return null;

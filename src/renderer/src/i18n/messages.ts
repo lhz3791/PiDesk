@@ -80,6 +80,8 @@ const en = {
 	"insights.contextUsed": "Used {used}",
 	"insights.contextLimit": "Limit {total}",
 	"insights.contextUnknown": "Context usage unknown until the next reply",
+	"insights.contextCount": "Context used: {used} tokens",
+	"usage.sessionTotals": "Session usage",
 
 	// the context figures inside the header card
 	"context.compact": "Compact",
@@ -796,6 +798,7 @@ const en = {
 	"usage.title": "Model usage",
 	"usage.loading": "Reading the session…",
 	"usage.failed": "Could not read this session's usage",
+	"usage.waiting": "Waiting for the first usage report",
 	"usage.empty": "Nothing has been billed in this session yet",
 	"usage.hint": "Estimated cost based on token usage. Actual charges may differ.",
 	"usage.colModel": "Model",
@@ -888,6 +891,8 @@ const zh: Record<MessageKey, string> = {
 	"insights.contextUsed": "已用 {used}",
 	"insights.contextLimit": "上限 {total}",
 	"insights.contextUnknown": "回复后才能得知上下文用量",
+	"insights.contextCount": "上下文已用 {used} 个 Token",
+	"usage.sessionTotals": "会话累计用量",
 
 	"context.compact": "压缩",
 	"context.compacting": "压缩中",
@@ -1581,6 +1586,7 @@ const zh: Record<MessageKey, string> = {
 	"usage.title": "模型用量",
 	"usage.loading": "正在读取会话…",
 	"usage.failed": "无法读取该会话的用量",
+	"usage.waiting": "等待内核上报用量",
 	"usage.empty": "这个会话还没有产生用量",
 	"usage.hint": "按用量估算，实际费用可能不同。",
 	"usage.colModel": "模型",

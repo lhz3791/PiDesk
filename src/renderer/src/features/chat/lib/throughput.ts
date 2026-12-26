@@ -24,8 +24,8 @@
  * rule keeps a burst out of the rate: a window that no token arrival spanned is not a
  * measurement, so it yields no number at all rather than a division by microseconds.
  *
- * Sparse output needs a full second to distinguish it from a buffered flush.
- * Sustained streams can yield an earlier estimate before a tool ends the response.
+ * Even a burst split into several batches can look like fast generation.
+ * Require a full second of token arrivals for every rate reading.
  *
  * Every sampler state below belongs to one session. Several pi processes may stream
  * at once, and each is measured against its own token arrivals, so a background run
@@ -50,9 +50,8 @@ export interface RateSample {
 	timestamp: number;
 }
 
-/** Keep the regular sampling cadence even when we can show an early estimate. */
+/** Keep in sync with MIN_RATE_WINDOW_MS in acp_project/usage.rs. */
 const MIN_WINDOW_MS = 1000;
-export const STREAM_WINDOW_MS = 300;
 
 export function estimateTokens(chars: number, charsPerToken = DEFAULT_CHARS_PER_TOKEN): number {
 	if (!Number.isFinite(chars) || chars <= 0) return 0;
@@ -139,10 +138,8 @@ export function liveRate(
 	lastRate: number | undefined,
 ): number | undefined {
 	if (!previous || !current) return undefined;
-	const elapsed = (current.timestamp - previous.timestamp) / 1000;
-	if (!Number.isFinite(elapsed) || elapsed <= 0) return lastRate;
-	const rate = (current.tokens - previous.tokens) / elapsed;
-	if (!Number.isFinite(rate) || rate <= 0) return lastRate;
+	const rate = settledRate(current.tokens - previous.tokens, previous.timestamp, current.timestamp);
+	if (rate === undefined) return lastRate;
 	return lastRate ? lastRate * 0.4 + rate * 0.6 : rate;
 }
 
@@ -157,18 +154,16 @@ export function liveRate(
  * buffers its stream delivers the whole message in one burst and ends it
  * milliseconds later, which divided a full message's count by 30 ms and produced
  * 41 333 tok/s. Two observations are the minimum for a measurement, so a burst that
- * was never spanned by token arrivals has no rate and the live estimate stands. The
- * 1 s floor applies unless the live sampler already verified sustained output.
+ * was never spanned by token arrivals has no rate and the live estimate stands.
  */
 export function settledRate(
 	outputTokens: number | undefined,
 	firstTokenAt: number | undefined,
 	lastTokenAt: number | undefined,
-	sustained = false,
 ): number | undefined {
 	if (!outputTokens || firstTokenAt === undefined || lastTokenAt === undefined) return undefined;
 	const elapsed = lastTokenAt - firstTokenAt;
-	if (!Number.isFinite(elapsed) || elapsed < (sustained ? STREAM_WINDOW_MS : MIN_WINDOW_MS)) return undefined;
+	if (!Number.isFinite(elapsed) || elapsed < MIN_WINDOW_MS) return undefined;
 	const rate = outputTokens / (elapsed / 1000);
 	return Number.isFinite(rate) && rate > 0 ? rate : undefined;
 }

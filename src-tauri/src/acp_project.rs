@@ -160,6 +160,7 @@ pub struct AcpProjector {
     refresh_totals: bool,
     usage_epoch: std::sync::Arc<()>,
     context_used: Option<u64>,
+    last_response: Option<Value>,
     context_size: Option<u64>,
     total_input: u64,
     total_output: u64,
@@ -191,6 +192,7 @@ impl AcpProjector {
             refresh_totals: false,
             usage_epoch: Default::default(),
             context_used: None,
+            last_response: None,
             context_size: None,
             total_input: 0,
             total_output: 0,
@@ -199,6 +201,10 @@ impl AcpProjector {
             total_tokens: 0,
             cost_total: 0.0,
         }
+    }
+
+    pub fn harness(&self) -> HarnessId {
+        self.harness
     }
 
     pub fn messages(&self) -> Value {
@@ -372,9 +378,24 @@ impl AcpProjector {
             },
             "cost": self.cost_total,
         });
-        if let Some(window) = self.context_size.filter(|w| *w > 0) {
+        if let Some(last) = &self.last_response {
+            stats["lastResponse"] = last.clone();
+        }
+        if let Some(snapshot) = &self.response.snapshot {
+            for key in ["input", "output", "cacheRead", "cacheWrite"] {
+                stats["tokens"][key] = snapshot["tokens"][key].clone();
+            }
+            stats["tokens"]["total"] = snapshot["tokens"]["totalTokens"].clone();
+            if snapshot["cost"].is_number() {
+                stats["cost"] = snapshot["cost"].clone();
+            }
+        }
+        let window = self.context_size.filter(|w| *w > 0);
+        if window.is_some() || self.context_used.is_some() {
             let tokens = self.context_used;
-            let percent = tokens.map(|t| (t as f64 / window as f64) * 100.0);
+            let percent = tokens
+                .zip(window)
+                .map(|(t, w)| (t as f64 / w as f64) * 100.0);
             stats["contextUsage"] = json!({
                 "tokens": tokens,
                 "contextWindow": window,
@@ -386,6 +407,8 @@ impl AcpProjector {
 
     pub fn record_user_prompt(&mut self, text: &str, images: Option<&Value>) -> Vec<Value> {
         self.refresh_totals = false;
+        self.last_response = None;
+        self.response.reported_context = false;
         self.response.started = now_ms();
         let mut out = vec![json!({"type":"agent_start"}), json!({"type":"turn_start"})];
         self.note_first_message(text);
