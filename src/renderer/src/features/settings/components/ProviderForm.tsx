@@ -112,7 +112,7 @@ export function ProviderForm({
 				catalog.skipped ? `${summary} ${t("provider.fetchedSkipped", { count: catalog.skipped })}` : summary,
 			);
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, harness));
 		} finally {
 			setFetching(false);
 		}
@@ -148,7 +148,7 @@ export function ProviderForm({
 		try {
 			onSaved(await window.pi.saveModelProvider(input, harness));
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, harness));
 		} finally {
 			setBusy(false);
 		}

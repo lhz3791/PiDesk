@@ -148,7 +148,7 @@ fn normalize_settings(value: Value) -> Map<String, Value> {
     out
 }
 
-fn write_atomic(path: &Path, content: &[u8], mode: Option<u32>) -> Result<()> {
+pub(crate) fn write_atomic(path: &Path, content: &[u8], mode: Option<u32>) -> Result<()> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(dir)?;
     let mut tmp = NamedTempFile::new_in(dir)?;

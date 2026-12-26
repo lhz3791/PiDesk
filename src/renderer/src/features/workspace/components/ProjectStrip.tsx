@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 
-import { harnessDisplayName, harnessOfSession } from "@shared/domain/harness";
+import { harnessDisplayName } from "@shared/domain/harness";
 
 import { usePiStore } from "../../../app/store";
+import { openingHarness } from "../../../app/session-harness";
 import { useT } from "../../../i18n";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
 import { CheckIcon, ChevronDownIcon, FolderIcon, HarnessLogo, PlusIcon } from "../../../shared/ui";
@@ -18,9 +19,7 @@ function HarnessChip() {
 
 	const harnesses = usePiStore((state) => state.harnesses);
 	const activeHarness = usePiStore((state) => state.activeHarness);
-	const target = usePiStore(({ opening }) =>
-		opening?.path ? harnessOfSession({ path: opening.path }) : opening?.harnessId,
-	);
+	const target = usePiStore(openingHarness);
 	const switching = target !== undefined && target !== activeHarness;
 	const busy = usePiStore((state) => Boolean(state.session?.isStreaming || state.session?.isCompacting));
 	const hasMessages = usePiStore((state) => Boolean(state.session?.messageCount || state.items.length));
@@ -67,7 +66,7 @@ function HarnessChip() {
 									item.available
 										? item.version
 										: item.missingReason === "desktop-binary-only"
-											? t("harness.desktopOnly")
+											? t("harness.desktopOnly", { name: item.name })
 											: t("harness.unavailable")
 								}
 								onClick={() => {

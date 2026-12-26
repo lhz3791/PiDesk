@@ -43,7 +43,7 @@ describe("composer controls", () => {
 
 	it("lists the available thinking levels and marks the current choice", () => {
 		expect(dialog).toContain('t("picker.searchLevels")');
-		expect(dialog).toContain('role="listbox"');
+		expect(dialog).toContain('role={favorites ? "group" : "listbox"}');
 		expect(dialog).toContain("thinkingLevels.filter");
 		expect(dialog).toContain("data-current={session.thinkingLevel === level}");
 		expect(dialog).toContain("setThinkingLevel(level)");
@@ -66,11 +66,14 @@ describe("composer controls", () => {
 		expect(dialog).not.toContain("{model.provider} · ");
 	});
 
-	it("prints the id beside the name only when it adds information", () => {
-		// A name derived from the id (GLM-5.3-Flash / glm-5.3-flash) printed one
-		// name twice; the detail helper decides, not the row template.
-		expect(dialog).toContain("modelDetail(model)");
-		expect(dialog).not.toContain(": model.id}");
+	it("shows just the model name, including in the button tooltip", () => {
+		const rows = dialog.slice(dialog.indexOf("groups.map((group)"), dialog.indexOf("levels.map((level"));
+		expect(rows).toContain('className="picker-option-label"');
+		expect(rows).not.toContain("picker-option-meta");
+		expect(rows).not.toContain('t("picker.current")');
+		expect(rows).toContain("title={model.name || undefined}");
+		expect(dialog).not.toContain("title={`${model.provider}/${model.id}`}");
+		expect(dialog).toContain('kind === "model" ? label : t("composer.thinkingLevel")');
 	});
 
 	it("does not render the keyboard hint row", () => {

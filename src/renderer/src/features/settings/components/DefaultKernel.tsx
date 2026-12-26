@@ -1,4 +1,3 @@
-import { HARNESS_DISPLAY_NAMES as names } from "@shared/domain/harness";
 import type { KernelUpdate } from "@shared/protocol/types";
 import { useUiStore } from "../../../app/settings-store";
 import { HarnessLogo } from "../../../shared/ui";
@@ -12,13 +11,13 @@ export function formatHarnessVersion(version?: string): string | undefined {
 	return tokens.find((token) => /\d/.test(token)) ?? tokens[tokens.length - 1];
 }
 
-export function DefaultKernel({ row }: { row: KernelUpdate }) {
+export function DefaultKernel({ row, name }: { row: KernelUpdate; name: string }) {
 	const t = useT();
 	const { id } = row;
 	const selected = useUiStore((s) => s.defaultHarness === id);
 	const setDefault = useUiStore((s) => s.setDefaultHarness);
 	const missing = row.status === "missing";
-	const title = t("kernel.setDefault", { name: names[id] });
+	const title = t("kernel.setDefault", { name });
 	return (
 		<label className="kernel-name" data-missing={missing} title={missing ? t("harness.unavailable") : title}>
 			<input
@@ -31,7 +30,7 @@ export function DefaultKernel({ row }: { row: KernelUpdate }) {
 				onChange={() => void setDefault(id)}
 			/>
 			<HarnessLogo harness={id} size={18} />
-			<strong>{names[id]}</strong>
+			<strong>{name}</strong>
 			{selected ? <span className="kernel-default">{t("kernel.default")}</span> : null}
 			{row.current ? <span className="kernel-version">{row.current}</span> : null}
 			{row.status === "available" && row.latest ? (

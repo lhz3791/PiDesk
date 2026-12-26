@@ -85,7 +85,7 @@ impl Agent {
         self.backend.lock().unwrap().is_some()
     }
     pub fn client(&self) -> Result<Arc<Rpc>> {
-        let backend = self.backend().context("pi is not running")?;
+        let backend = self.backend()?;
         backend
             .pi_rpc()
             .cloned()

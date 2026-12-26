@@ -10,7 +10,7 @@ pub(super) fn open_session(
     existing_session_id: Option<&str>,
     caps: &mut Value,
 ) -> Result<(String, Value, Option<opencode::OpenCode>)> {
-    let probe = if harness == HarnessId::OpenCode && caps["loadSession"] == true {
+    let probe = if harness == HarnessId::OpenCode {
         caps["fork"] = json!(false);
         caps["revert"] = json!(false);
         opencode::SchemaProbe::start(executable, cwd, existing_session_id)

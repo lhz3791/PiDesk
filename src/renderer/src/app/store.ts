@@ -1,17 +1,11 @@
-/**
- * Renderer state: pi process status, session metadata and transcript.
- *
- * The transcript is built exclusively from pi's event stream using the pure
- * reducer in lib/transcript.ts. Only the user's own prompt is inserted
- * optimistically, and it is reconciled when pi echoes the user message back.
- */
+/** Session activation and shared renderer state for all kernels. */
 import { create } from "zustand";
 
-import { DEFAULT_PI_CAPABILITIES, harnessOfSession } from "@shared/domain/harness";
-import { THINKING_LEVELS, type PiStatusPayload, type ProjectTrustState } from "@shared/protocol/types";
+import { harnessOfSession } from "@shared/domain/harness";
+import { THINKING_LEVELS, type PiStatusPayload } from "@shared/protocol/types";
 import { errorMessage, stripAnsi } from "@shared/domain/errors";
 
-import { useUiStore } from "./settings-store";
+import { defaultHarness, harnessCapabilities, needsSetup, startupState } from "./session-harness";
 import { t } from "../i18n";
 import type { PiStore } from "./store-types";
 import { createNoticeActions, reportCompaction } from "../features/notifications/state";
@@ -27,11 +21,10 @@ import { DEFAULT_CHARS_PER_TOKEN } from "../features/chat/model";
 import { createKernelSetupActions } from "../features/settings/state";
 import { createChatActions } from "../features/chat/state";
 import { createExtensionActions } from "../features/dialogs/state";
-import { forgetSessionPath, markSessionUsed } from "../features/chat/buffers";
+import { forgetSessionPath, markSessionUsed, restoredPane, savePane } from "../features/chat/buffers";
 import { invalidateDetailsCache, refreshSessionDetails, setCachedDetails } from "./details-cache";
 import {
 	adoptBootstrap,
-	applyModelProvidersConfig,
 	applyStatusUpdate,
 	attachBridgeListeners,
 	commitOpen,
@@ -40,7 +33,6 @@ import {
 	isCodexBlank,
 	missingRuntimePatch,
 	reportOpenFailure,
-	needsSetup,
 	statusFields,
 	wakeDormantSession,
 	workspaceBlank,
@@ -63,6 +55,7 @@ let stateReadSequence = 0;
 
 export const usePiStore = create<PiStore>((set, get) => {
 	const api: StoreApi = { get, set };
+	const initialHarness = defaultHarness();
 	return {
 		...createNoticeActions(api),
 		...createWorkspaceActions(api),
@@ -70,7 +63,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 		...createKernelSetupActions(api),
 		...createExtensionActions(api),
 		...createSessionActions(api, { markSessionUsed, forgetSessionPath }),
-		...createSplitActions(api),
+		...createSplitActions(api, { restoredPane, savePane }),
 		bootstrap: undefined,
 		status: "starting",
 		runtimeMissing: false,
@@ -116,8 +109,8 @@ export const usePiStore = create<PiStore>((set, get) => {
 		// pi's levels are fixed; the first read narrows them to the model's own.
 		thinkingLevels: THINKING_LEVELS,
 		harnesses: [],
-		activeHarness: "pi",
-		activeCapabilities: DEFAULT_PI_CAPABILITIES,
+		activeHarness: initialHarness,
+		activeCapabilities: harnessCapabilities(initialHarness, []),
 		configOptions: [],
 		stats: null,
 		sessions: [],
@@ -156,7 +149,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 				const archivedSessions = bootstrap.archivedSessions ?? [];
 				set({
 					bootstrap,
-					harnesses: bootstrap.harnesses ?? [],
+					...startupState(bootstrap),
 					cwd: bootstrap.cwd,
 					workspaces: viewsOf(list, activeWorkspaceKey, bootstrap.sessions, archivedSessions),
 					workspaceOrder: list.map((entry) => entry.key),
@@ -190,12 +183,14 @@ export const usePiStore = create<PiStore>((set, get) => {
 				// A reloaded view already owns its session and must never replace it.
 				const native = Boolean(tauriCore());
 				if (!get().activeSessionKey) {
-					const startupHarness = bootstrap.defaultHarness ?? useUiStore.getState().defaultHarness ?? "pi";
+					const startupHarness = get().activeHarness;
 					if (needsSetup(bootstrap, startupHarness)) set(missingRuntimePatch(false));
 					else
 						await get().start({
 							cwd: bootstrap.cwd,
-							...(startupHarness !== "pi" ? { harnessId: startupHarness } : { defer: native || undefined }),
+							...(get().activeCapabilities.dormantPreview
+								? { defer: native || undefined }
+								: { harnessId: startupHarness }),
 						});
 				}
 
@@ -232,18 +227,21 @@ export const usePiStore = create<PiStore>((set, get) => {
 			if (isCodexBlank(get(), cwd, options?.sessionPath)) {
 				options = { ...options, sessionPath: undefined, harnessId: "codex" };
 			}
+			const harnessId = options?.sessionPath
+				? harnessOfSession({ path: options.sessionPath })
+				: (options?.harnessId ?? get().activeHarness);
 			const request = ++activationSequence;
-			// Opening a workspace grants trust for this run, so nothing blocks startup.
-			// The answer only feeds a notice, so it is fetched while pi boots instead of
-			// delaying every start by another filesystem round trip.
-			const trust = window.pi.getProjectTrust(cwd).catch(() => null) as Promise<ProjectTrustState | null>;
+			// Only Pi reads .pi project resources. Don't block session startup on the notice.
+			const trust = harnessCapabilities(harnessId, get().harnesses).projectTrust
+				? window.pi.getProjectTrust(cwd).catch(() => null)
+				: undefined;
 			// Show the destination while switching workspaces. A restart stays on
 			// the same view, with a fresh MCP report from the replacement process.
-			if (options?.restart) invalidateDetailsCache(options.harnessId ?? get().activeHarness, cwd);
+			if (options?.restart) invalidateDetailsCache(harnessId, cwd);
 			set({
 				...statusFields({ status: "starting" }),
 				dormant: false,
-				opening: options?.sessionPath && !options.restart ? { path: options.sessionPath } : {},
+				opening: options?.sessionPath && !options.restart ? { path: options.sessionPath } : { harnessId },
 				openingPreview: null,
 				trustNotice: null,
 				mcpProblems: {},
@@ -255,7 +253,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 					sessionPath: options?.sessionPath,
 					restart: options?.restart,
 					defer: options?.defer,
-					...(options?.harnessId ? { harnessId: options.harnessId } : {}),
+					...(!options?.sessionPath && (options?.harnessId || harnessId !== "pi") ? { harnessId } : {}),
 				});
 			} catch (error) {
 				if (request !== activationSequence) return;
@@ -270,8 +268,9 @@ export const usePiStore = create<PiStore>((set, get) => {
 			});
 			// The notice may appear a moment after the screen moved; nothing waits for
 			// it, and an answer from a superseded start is dropped.
-			void trust.then((state) => {
-				if (request === activationSequence) set({ trustNotice: state?.sessionOnly ? state : null });
+			void trust?.then((state) => {
+				if (request === activationSequence && get().activeCapabilities.projectTrust && get().cwd === cwd)
+					set({ trustNotice: state?.sessionOnly ? state : null });
 			});
 		},
 
@@ -308,13 +307,11 @@ export const usePiStore = create<PiStore>((set, get) => {
 		wake: () => wakeDormantSession(api),
 		restartAgent: () => restartAgent(api),
 
-		applyModelProviders: () => applyModelProvidersConfig(api),
-
 		async newSession(options) {
 			const cwd = options?.cwd ?? get().cwd;
 			const sameProject = cwd === get().cwd;
-			const requestedHarness = options?.harnessId ?? useUiStore.getState().defaultHarness ?? "pi";
-			if (get().runtimeMissing && requestedHarness === "pi") return focusSetupGuide(api, options?.cwd);
+			const requestedHarness = options?.harnessId ?? get().activeHarness;
+			if (get().runtimeMissing && requestedHarness === get().activeHarness) return focusSetupGuide(api, options?.cwd);
 			startupRef.resume = undefined;
 			// A Codex blank belongs to its live process. Let the native lookup handle reuse.
 			const state = get();
@@ -419,7 +416,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 			const request = activationSequence;
 			const key = get().activeSessionKey;
 			try {
-				const stats = await window.pi.getSessionStats();
+				const stats = await window.pi.getSessionStats(key);
 				if (request !== activationSequence || key !== get().activeSessionKey) return;
 				// A failed probe is not a reason to blank the gauge; only a real reading lands.
 				if (stats) set({ stats });

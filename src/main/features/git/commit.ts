@@ -2,19 +2,14 @@
  * One-click commit for the git panel: the model writes the message, git records
  * the whole worktree, and the branch is pushed when it has a remote.
  *
- * The model runs as a second, ephemeral pi process rather than the session the
- * user is chatting with. Putting the prompt into the live conversation would
- * show it in the transcript and abort nothing, but it would also answer in the
- * transcript instead of handing the message back to this flow. `--no-session`
- * keeps that process out of the sidebar; `--no-tools` keeps it from touching
- * the files it is only supposed to describe.
+ * Generation is isolated from the live conversation and must succeed before staging.
  */
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { execFile } from "node:child_process";
 import { open, stat } from "node:fs/promises";
 import { promisify } from "node:util";
 
 import { errorMessage } from "@shared/domain/errors";
-import type { GitChange, ModelSummary, PiRuntimeInfo, QuickCommitResult } from "@shared/protocol/types";
+import type { GitChange, QuickCommitResult } from "@shared/protocol/types";
 
 import { gitToplevel, MAX_BUFFER, parseGitStatus, repositoryPath } from "./git";
 import {
@@ -24,11 +19,9 @@ import {
 	type CommitContext,
 	type CommitSample,
 } from "./message";
+import { summarizeLocal, type CommitTarget } from "./summary";
 
 const exec = promisify(execFile);
-
-const SUMMARY_TIMEOUT_MS = 120_000;
-const MAX_STDERR_CHARS = 16_384;
 
 /** The bounds the remote flow shares: both hosts write a commit the same way. */
 export const GIT_TIMEOUT_MS = 120_000;
@@ -132,70 +125,6 @@ async function readSample(root: string, path: string): Promise<CommitSample> {
 	}
 }
 
-/** Non-interactive pi flags shared by the local and remote one-shot calls. */
-const PRINT_ARGS = ["--print", "--no-session", "--no-tools", "--no-mcp", "--no-context-files", "--thinking", "off"];
-
-/**
- * Collects a `pi --print` child's answer. Exported because a remote workspace
- * runs the same command through ssh and only the transport differs.
- */
-export function collectPrintOutput(child: ChildProcessWithoutNullStreams, prompt: string): Promise<string> {
-	return new Promise((resolve, reject) => {
-		let stdout = "";
-		let stderr = "";
-		let settled = false;
-		const finish = (error?: Error) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			if (error) reject(error);
-			else resolve(stdout);
-		};
-		const timer = setTimeout(() => {
-			child.kill("SIGKILL");
-			finish(new Error("The model did not answer in time"));
-		}, SUMMARY_TIMEOUT_MS);
-
-		child.stdout.setEncoding("utf8");
-		child.stderr.setEncoding("utf8");
-		child.stdout.on("data", (chunk: string) => {
-			if (stdout.length < MAX_BUFFER) stdout += chunk;
-		});
-		child.stderr.on("data", (chunk: string) => {
-			stderr = (stderr + chunk).slice(-MAX_STDERR_CHARS);
-		});
-		child.stdin.on("error", () => undefined);
-		child.stdout.on("error", () => undefined);
-		child.stderr.on("error", () => undefined);
-		child.once("error", (error) => finish(new Error(`Could not start pi: ${error.message}`)));
-		// Listen for `close` rather than `exit` so stdout/stderr pipes always finish
-		// flushing before we resolve the generated commit message.
-		child.once("close", (code) => {
-			if (code === 0) finish();
-			else finish(new Error(stderr.trim() || `pi exited with code ${code ?? "unknown"}`));
-		});
-		child.stdin.end(prompt);
-	});
-}
-
-/** Runs the CLI in print mode and returns its final assistant text. */
-function summarizeLocal(runtime: PiRuntimeInfo, cwd: string, prompt: string, model?: ModelSummary): Promise<string> {
-	const args = [
-		runtime.cliPath,
-		...PRINT_ARGS,
-		...(model ? ["--provider", model.provider, "--model", model.id] : []),
-		// The snapshot travels on stdin: a large diff in argv would hit the OS
-		// argument limit, and this keeps the prompt out of the process list.
-		"Write the commit message from the snapshot on stdin.",
-	];
-	const child = spawn(runtime.nodePath, args, {
-		cwd,
-		env: process.env,
-		stdio: ["pipe", "pipe", "pipe"],
-	});
-	return collectPrintOutput(child, prompt);
-}
-
 async function commitAll(root: string, message: string): Promise<void> {
 	// `add -A` is the button's promise: every change in the tree goes into the
 	// commit, including files the run just created. Conflicted trees were turned
@@ -243,11 +172,7 @@ function gitFailure(error: unknown): string {
 }
 
 /** The git panel's commit: summarize, commit everything, then push when possible. */
-export async function runQuickCommitLocal(
-	cwd: string,
-	runtime: PiRuntimeInfo,
-	model?: ModelSummary,
-): Promise<QuickCommitResult> {
+export async function runQuickCommitLocal(cwd: string, target: CommitTarget): Promise<QuickCommitResult> {
 	const root = await gitToplevel(cwd);
 	if (!root) return { ok: false, reason: "notARepository" };
 
@@ -261,7 +186,7 @@ export async function runQuickCommitLocal(
 
 	let message: string | undefined;
 	try {
-		message = parseCommitMessage(await summarizeLocal(runtime, root, buildCommitPrompt(collected.context), model));
+		message = parseCommitMessage(await summarizeLocal(target, cwd, buildCommitPrompt(collected.context)));
 	} catch (error) {
 		return { ok: false, reason: "summaryFailed", error: errorMessage(error) };
 	}

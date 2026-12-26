@@ -44,6 +44,24 @@ function connect(table: DispatchTable) {
 }
 
 describe("Tauri desktop bridge", () => {
+	it("exposes only listing, reading and deleting a skill by id", async () => {
+		const invoke = vi.fn().mockResolvedValue(null);
+		const { bridge } = connect({ invoke, send: vi.fn() });
+		expect(
+			Object.keys(bridge)
+				.filter((name) => /skill/i.test(name))
+				.sort(),
+		).toEqual(["deleteSkill", "listSkills", "readSkill"]);
+		await bridge.listSkills("pi", "/work");
+		await bridge.readSkill("pi", "/work", "id");
+		await bridge.deleteSkill("pi", "/work", "id");
+		expect(invoke.mock.calls).toEqual([
+			["pi:skills-list", ["pi", "/work"]],
+			["pi:skills-read", ["pi", "/work", "id"]],
+			["pi:skills-delete", ["pi", "/work", "id"]],
+		]);
+	});
+
 	it("opens an HTML window independently of ordinary file reads", async () => {
 		const invoke = vi.fn().mockResolvedValue(null);
 		const { bridge } = connect({ invoke, send: vi.fn() });
@@ -169,6 +187,20 @@ describe("Tauri desktop bridge", () => {
 		expect(invoke.mock.calls).toEqual([
 			["pi:git-log", ["/w"]],
 			["pi:git-log", ["/w", search]],
+		]);
+	});
+
+	it("passes only the session, model identity and desired favorite state to native code", async () => {
+		const invoke = vi.fn().mockResolvedValue([]);
+		const { bridge } = connect({ invoke, send: vi.fn() });
+		const model = { provider: "lab", id: "family/name:high" };
+		await bridge.getModelFavorites("oc");
+		await bridge.setModelFavorite("oc", model, true);
+		await bridge.setModelFavorite("oc", model, false);
+		expect(invoke.mock.calls).toEqual([
+			["pi:get-model-favorites", ["oc"]],
+			["pi:set-model-favorite", ["oc", model, true]],
+			["pi:set-model-favorite", ["oc", model, false]],
 		]);
 	});
 

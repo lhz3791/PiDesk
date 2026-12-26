@@ -38,7 +38,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 				}
 			},
 			(cause: unknown) => {
-				if (!cancelled) setError(presentErrorText(cause));
+				if (!cancelled) setError(presentErrorText(cause, activeHarness));
 			},
 		);
 		return () => {
@@ -57,7 +57,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 		try {
 			setConfig(await window.pi.setMcpServerEnabled(server.name, !server.enabled, activeHarness));
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, activeHarness));
 		} finally {
 			setBusy(false);
 		}
@@ -71,7 +71,7 @@ export function McpDialog({ onClose }: { onClose: () => void }) {
 			setConfig(await window.pi.deleteMcpServer(name, activeHarness));
 			setPendingDelete(null);
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, activeHarness));
 		} finally {
 			setBusy(false);
 		}

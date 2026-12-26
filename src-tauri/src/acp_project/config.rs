@@ -1,8 +1,8 @@
 use super::*;
 
 /// Computes effective PiDesk capabilities from ACP `initialize.result.agentCapabilities`.
-pub fn capabilities_from_init(agent_caps: &Value) -> Value {
-    let mut caps = acp_default_capabilities();
+pub fn capabilities_from_init(harness: HarnessId, agent_caps: &Value) -> Value {
+    let mut caps = acp_default_capabilities(harness);
     caps["loadSession"] = json!(agent_caps["loadSession"] == true);
     caps["listSessions"] = json!(true);
     caps["deleteSession"] = json!(true);
@@ -110,7 +110,7 @@ fn model_entry(value: &str, name: &str, harness: HarnessId) -> Value {
         Some((p, rest)) if !p.is_empty() && !rest.is_empty() => (p, rest),
         _ => (harness.as_str(), value),
     };
-    json!({
+    let mut entry = json!({
         "id": id,
         "name": name,
         "provider": provider,
@@ -119,7 +119,20 @@ fn model_entry(value: &str, name: &str, harness: HarnessId) -> Value {
         "input": ["text", "image"],
         "contextWindow": 0,
         "maxTokens": 0,
-    })
+    });
+    // OpenCode prefixes ACP labels with the provider's display name, which
+    // can differ from its ID. Keep it searchable without repeating it in rows.
+    if harness == HarnessId::OpenCode && id != value {
+        if name == value {
+            entry["name"] = json!(id);
+        } else if let Some((prefix, label)) = name.split_once(" / ") {
+            if !prefix.trim().is_empty() && !label.trim().is_empty() {
+                entry["providerName"] = json!(prefix.trim());
+                entry["name"] = json!(label.trim());
+            }
+        }
+    }
+    entry
 }
 
 pub fn find_model_option(config_options: &Value) -> Option<&Value> {

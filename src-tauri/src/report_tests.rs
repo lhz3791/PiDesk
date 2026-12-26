@@ -100,6 +100,12 @@ fn reports_from_messages_builds_linear_tree_and_usage() {
     assert_eq!(reports.leaf, "msg-1");
     assert_eq!(reports.entries.len(), 2);
     assert_eq!(reports.entries[1]["parentId"], "msg-0");
+    assert_eq!(reports.entries[0]["forkable"], false);
+    let bound = super::reports_from_messages(&[
+        json!({"role":"user","entryId":"turn_1","content":"hello"}),
+    ]);
+    assert_eq!(bound.entries[0]["id"], "turn_1");
+    assert_ne!(bound.entries[0]["forkable"], false);
     assert_eq!(reports.usage.len(), 1);
     assert_eq!(reports.usage[0]["message"]["usage"]["totalTokens"], 120);
     let tree = reports.panel("pi:session-tree", Some("acp://codex/thr_1"));

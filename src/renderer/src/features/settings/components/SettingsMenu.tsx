@@ -8,8 +8,9 @@ import { ChevronRightIcon, GearIcon } from "../../../shared/ui";
 import { KernelDialog } from "./KernelDialog";
 import { useKernelUpdates } from "../lib/use-kernel-updates";
 import { AppVersionButton, useAppUpdate } from "./AppVersionButton";
-import { ContrastIcon, GlobeIcon, KernelIcon, McpIcon, MoonIcon, ProviderIcon, SunIcon } from "./icons";
+import { ContrastIcon, GlobeIcon, KernelIcon, McpIcon, MoonIcon, ProviderIcon, SkillsIcon, SunIcon } from "./icons";
 
+const SkillsDialog = lazy(() => import("./SkillsDialog").then((m) => ({ default: m.SkillsDialog })));
 const McpDialog = lazy(() => import("./McpDialog").then((m) => ({ default: m.McpDialog })));
 const ProviderDialog = lazy(() => import("./ProviderDialog").then((m) => ({ default: m.ProviderDialog })));
 
@@ -25,12 +26,16 @@ export function SettingsMenu() {
 	const setTheme = useUiStore((state) => state.setTheme);
 	const appVersion = usePiStore((state) => state.bootstrap?.appVersion);
 	const activeHarness = usePiStore((state) => state.activeHarness);
+	const cwd = usePiStore((state) => state.cwd);
+	const kernel =
+		activeHarness === "pi" || activeHarness === "opencode" || activeHarness === "codex" ? activeHarness : null;
 	const update = useAppUpdate();
 	const [open, setOpen] = useState(false);
 	const [kernelsOpen, setKernelsOpen] = useState(false);
 	const kernels = useKernelUpdates(kernelsOpen);
 	const kernelCount = kernels.state.rows.filter((row) => row.status === "available").length;
 	const indicator = update.available ?? (kernelCount ? t("kernel.count", { count: kernelCount }) : undefined);
+	const [skillsOpen, setSkillsOpen] = useState(false);
 	const [mcpOpen, setMcpOpen] = useState(false);
 	const [providersOpen, setProvidersOpen] = useState(false);
 	const ref = useRef<HTMLDivElement | null>(null);
@@ -50,6 +55,7 @@ export function SettingsMenu() {
 							},
 							{ label: t("app.providers"), icon: <ProviderIcon />, open: setProvidersOpen },
 							{ label: t("app.mcp"), icon: <McpIcon />, open: setMcpOpen },
+							...(kernel ? [{ label: t("app.skills"), icon: <SkillsIcon />, open: setSkillsOpen }] : []),
 						].map((entry) => (
 							<button
 								key={entry.label}
@@ -131,6 +137,11 @@ export function SettingsMenu() {
 				{t("app.settings")}
 			</button>
 			{kernelsOpen ? <KernelDialog updates={kernels} onClose={() => setKernelsOpen(false)} /> : null}
+			{skillsOpen && kernel ? (
+				<Suspense fallback={null}>
+					<SkillsDialog key={`${kernel}:${cwd}`} kernel={kernel} cwd={cwd} onClose={() => setSkillsOpen(false)} />
+				</Suspense>
+			) : null}
 			{mcpOpen ? (
 				<Suspense fallback={null}>
 					<McpDialog key={activeHarness} onClose={() => setMcpOpen(false)} />

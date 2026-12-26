@@ -136,6 +136,122 @@ async function initializeWith(sessions: SessionSummary[]) {
 }
 
 describe("startup session", () => {
+	it.each([
+		["codex", "Codex CLI"],
+		["opencode", "OpenCode"],
+	] as const)("does not show or launch Pi while starting %s", async (id, name) => {
+		Object.assign(window, { __TAURI__: { core: {} } });
+		bridge.getBootstrap.mockResolvedValue({
+			cwd: "/w",
+			sessions: [],
+			platform: "linux",
+			defaultHarness: id,
+			runtimeMissing: true,
+		});
+		bridge.listSessions.mockResolvedValue([]);
+		vi.resetModules();
+		const { usePiStore } = await import("../src/renderer/src/app/store");
+		const { visibleHarnessName } = await import("../src/renderer/src/app/session-harness");
+		const names = new Set([visibleHarnessName(usePiStore.getState())]);
+		expect(names).toEqual(new Set([undefined]));
+		const stop = usePiStore.subscribe((state) => names.add(visibleHarnessName(state)));
+		bridge.start.mockImplementationOnce(async () => {
+			expect(visibleHarnessName(usePiStore.getState())).toBe(name);
+			return { status: "ready", sessionKey: "fresh", state: sessionState(undefined) };
+		});
+		await usePiStore.getState().initialize();
+		stop();
+		expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ cwd: "/w", harnessId: id });
+		expect(names).toEqual(new Set([undefined, name]));
+		expect(bridge.getProjectTrust).not.toHaveBeenCalled();
+		const { canQuickCommit } = await import("../src/renderer/src/app/session-harness");
+		const state = usePiStore.getState();
+		expect(canQuickCommit(state)).toBe(false);
+		const ready = {
+			...state,
+			activeCapabilities: { ...state.activeCapabilities, quickCommit: true },
+			session: {
+				...sessionState(undefined),
+				model: {
+					id: "test",
+					provider: "local",
+					name: "Test",
+					api: id,
+					reasoning: false,
+					input: ["text"],
+					contextWindow: 1000,
+					maxTokens: 100,
+				},
+			},
+		};
+		expect(canQuickCommit(ready)).toBe(true);
+		expect(canQuickCommit({ ...ready, runtimeMissing: true })).toBe(false);
+		expect(canQuickCommit({ ...ready, activeCapabilities: { ...ready.activeCapabilities, quickCommit: false } })).toBe(
+			false,
+		);
+		expect(usePiStore.getState()).toMatchObject({ status: "ready", activeHarness: id, runtimeMissing: false });
+	});
+
+	it("names the requested kernel when the startup error does not name one", async () => {
+		const store = await initializeWith([]);
+		bridge.start.mockRejectedValueOnce(new Error("ACP harness executable missing"));
+		await store.getState().start({ cwd: "/w", harnessId: "codex" });
+		expect(store.getState().statusMessage).toContain("Codex CLI");
+		expect(store.getState().notices.at(-1)?.message).toContain("Codex CLI");
+	});
+
+	it("clears Pi project trust when joining an already running OpenCode session", async () => {
+		const store = await initializeWith([]);
+		store.setState({ trustNotice: { cwd: "/w", saved: null, needsDecision: true, sessionOnly: true } });
+		const sessionPath = "acp://opencode/live";
+		await store.getState().handleSessionOpen({
+			status: "ready",
+			sessionPath,
+			sessionKey: "oc",
+			cwd: "/w",
+			state: sessionState(sessionPath),
+		});
+		expect(store.getState()).toMatchObject({ activeHarness: "opencode", trustNotice: null });
+	});
+
+	it("uses the split pane's own kernel for startup and status errors", async () => {
+		const store = await initializeWith([]);
+		const path = "acp://opencode/split";
+		const failure = {
+			status: "error" as const,
+			message: "executable missing",
+			sessionKey: "oc-split",
+			sessionPath: path,
+		};
+		Object.assign(window.pi, { openBackground: vi.fn(async () => failure), retainSessions: vi.fn(async () => {}) });
+		await store.getState().addSplitPane(path);
+		expect(store.getState().activeHarness).toBe("pi");
+		expect(store.getState().extraPanes[0]?.message).toContain("OpenCode");
+		store.getState().handleSplitStatus({ ...failure, message: "Could not start ACP harness" });
+		expect(store.getState().extraPanes[0]?.message).toContain("OpenCode");
+	});
+
+	it("uses the running session's harness from the first bootstrap update", async () => {
+		const path = "acp://opencode/example";
+		const activeView = { status: "ready", sessionKey: "peer", sessionPath: path, state: sessionState(path) };
+		bridge.getBootstrap.mockResolvedValue({
+			cwd: "/w",
+			sessions: [],
+			platform: "linux",
+			defaultHarness: "codex",
+			activeView,
+		});
+		bridge.listSessions.mockResolvedValue([]);
+		vi.resetModules();
+		const { usePiStore } = await import("../src/renderer/src/app/store");
+		const names = new Set<string>();
+		const stop = usePiStore.subscribe((state) => names.add(state.activeHarness));
+		await usePiStore.getState().initialize();
+		stop();
+		expect(names).toEqual(new Set(["opencode"]));
+		expect(bridge.start).not.toHaveBeenCalled();
+	});
+
 	it("reserves a native blank without pi and resumes interrupted work once after wake", async () => {
 		Object.assign(window, { __TAURI__: { core: {} } });
 		const store = await initializeWith([newest, older]);

@@ -15,8 +15,13 @@ import { HistoryReport } from "./HistoryReport";
  * its answer is dropped instead of writing state into an unmounted panel.
  */
 export function HistoryPanel({ onClose }: { onClose: () => void }) {
-	const t = useT();
 	const activePath = usePiStore((state) => state.activePath);
+	const sessionKey = usePiStore((state) => state.activeSessionKey);
+	return <SessionOutline key={JSON.stringify([sessionKey, activePath])} activePath={activePath} onClose={onClose} />;
+}
+
+function SessionOutline({ activePath, onClose }: { activePath?: string; onClose: () => void }) {
+	const t = useT();
 	const [tree, setTree] = useState<SessionTreePayload | null>(null);
 	const [error, setError] = useState<string | null>(null);
 

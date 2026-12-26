@@ -12,4 +12,6 @@ export {
 	TranscriptToolsContext,
 } from "./components/Transcript";
 export { TranscriptScrollbar } from "./components/TranscriptScrollbar";
+export { EarlierMessages } from "./components/EarlierMessages";
 export { TranscriptView } from "./components/TranscriptView";
+export { useTranscriptTail } from "./components/TranscriptTail";

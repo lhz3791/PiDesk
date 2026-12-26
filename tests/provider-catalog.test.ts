@@ -369,6 +369,26 @@ describe("fetching a catalog from a local endpoint", () => {
 		]);
 	});
 
+	it.each(["codex", "opencode"] as const)(
+		"uses only %s session specs even with a Pi catalog installed",
+		async (harness) => {
+			process.env.PIDESK_CLI = fakePi(piDir, {
+				"openai-completions": { "chat:model-a": spec("model-a", { contextWindow: 111 }) },
+			});
+			const request = { baseUrl: base, api: "openai-completions" as const, providerId: "team", apiKey: "typed" };
+			const plain = await fetchProviderModels(request, harness);
+			expect(plain.catalog).toBe(false);
+			expect(plain.models[0]?.contextWindow).toBeUndefined();
+			const native = await fetchProviderModels(request, harness, [
+				{ provider: "other", id: "model-a", contextWindow: 222 },
+				{ provider: "team", id: "model-a", contextWindow: 333 },
+				{ provider: "team", id: "model-b", contextWindow: 444 },
+			]);
+			expect(native.models[0]).toMatchObject({ contextWindow: 333, source: "catalog" });
+			expect(native.models[1]).toMatchObject({ contextWindow: 64000 });
+		},
+	);
+
 	it("keeps the endpoint's own numbers over the catalog's", async () => {
 		process.env.PIDESK_CLI = fakePi(piDir, {
 			"openai-completions": { "chat:model-b": spec("model-b", { contextWindow: 128000 }) },

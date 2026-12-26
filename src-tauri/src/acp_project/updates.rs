@@ -92,6 +92,7 @@ impl AcpProjector {
                     .filter(|v| v.is_object())
                     .cloned()
                     .unwrap_or_else(|| json!({}));
+                self.note_response(update, "", &mut out);
                 self.ensure_assistant(&mut out);
                 // Break text/thinking accumulation so prose after a tool call starts a fresh block.
                 self.text_idx = None;
@@ -131,9 +132,8 @@ impl AcpProjector {
                         "toolName": name,
                         "args": args,
                     }));
-                    if self.harness == HarnessId::OpenCode {
-                        self.end_tool_response(id, &mut out);
-                    }
+                    // ACP reports prompt totals. Split samples before any tool wait.
+                    self.end_tool_response(id, &mut out);
                 }
             }
             "tool_call_update" => {

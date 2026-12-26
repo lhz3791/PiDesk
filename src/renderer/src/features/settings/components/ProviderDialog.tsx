@@ -101,7 +101,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 				setExpanded(ownerBuiltin?.id ?? ownerCustom?.id ?? next.providers[0]?.id ?? resolvedBuiltins[0]?.id ?? null);
 			},
 			(cause: unknown) => {
-				if (!cancelled) setError(presentErrorText(cause));
+				if (!cancelled) setError(presentErrorText(cause, activeHarness));
 			},
 		);
 		return () => {
@@ -116,9 +116,9 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 	// Keep the dialog open while applying provider changes to the active CLI.
 	const apply = async () => {
 		try {
-			await applyModelProviders();
+			if (usePiStore.getState().activeHarness === activeHarness) await applyModelProviders();
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, activeHarness));
 		}
 	};
 
@@ -140,7 +140,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 			setPendingDelete(null);
 			await apply();
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, activeHarness));
 		} finally {
 			setBusy(false);
 		}
@@ -156,7 +156,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 			setConfig(await window.pi.setDefaultModel(model, activeHarness));
 			if (model) setExpanded(model.provider);
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, activeHarness));
 		} finally {
 			setBusy(false);
 		}
@@ -212,6 +212,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 						<div className="dialog-body">
 							{config ? (
 								<ProviderDefaultCard
+									harness={activeHarness}
 									config={config}
 									builtinProviders={effectiveBuiltins}
 									busy={busy}
@@ -260,8 +261,8 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 									<div className="mcp-empty">
 										{tab === "custom"
 											? t("provider.empty")
-											: activeHarness === "pi" && runtimeMissing
-												? t("provider.builtinMissingPi")
+											: runtimeMissing
+												? t("provider.builtinMissing")
 												: t("provider.builtinEmpty")}
 									</div>
 								)

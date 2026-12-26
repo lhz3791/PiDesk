@@ -160,16 +160,29 @@ mod tests {
                 r#"
 const fs = require("node:fs");
 const send = msg => console.log(JSON.stringify(msg));
+let attempts = 0;
+let turn;
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
-  const {method, id} = JSON.parse(line);
+  const {method, id, params} = JSON.parse(line);
   fs.appendFileSync("calls", method + "\n");
   if (method === "initialize") {
-    return send({id, result: {agentCapabilities: {loadSession: true, sessionCapabilities: {list:{}}}}});
+    const meta = fs.existsSync("missing") ? {} : {_meta:{steering:{supported:true}}};
+    return send({id, result: {agentCapabilities: {loadSession: true, sessionCapabilities: {list:{}}}, ...meta}});
   }
   if (method === "session/list") {
     if (fs.existsSync("dialog")) send({id: 100, method: "session/request_permission", params:{}});
     return send({id, result: {sessions:[]}});
   }
+  if (method === "_session/steering") {
+    if (!params.sessionId) {
+      require("node:assert/strict").deepEqual(params, {});
+      return send({id,error:{code:-32602,message:"Invalid params"}});
+    }
+    if (!attempts++) return send({id,result:{outcome:"promptRequired",reason:"noRunningTurn"}});
+    return send({id,result:{outcome:"injected"}});
+  }
+  if (method === "session/prompt") {turn = id; return;}
+  if (method === "session/cancel") return send({id:turn,result:{stopReason:"cancelled"}});
   if (method === "session/new") return send({id, result: {sessionId:"new"}});
   if (method === "session/load") return send({id, result:{}});
 });
@@ -217,6 +230,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
                 f.index.clone(),
                 Some(&f.standby),
             )?;
+            assert_eq!(backend.capabilities()["directSteering"], true);
             assert_eq!(backend.session_id(), existing.unwrap_or("new"));
             assert!(f.standby.claim(f.cwd(), &f.cli).is_none());
             let op = if existing.is_some() { "load" } else { "new" };
@@ -226,6 +240,41 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
             );
             backend.stop();
         }
+        Ok(())
+    }
+
+    #[test]
+    fn warm_opencode_detects_unadvertised_steering_and_retries_only_non_delivery() -> Result<()> {
+        let f = Fixture::new()?;
+        fs::write(f.dir.path().join("missing"), "")?;
+        f.list(f.standby.reserve())?;
+        let (backend, _rx) = AcpBackend::spawn(
+            HarnessId::OpenCode,
+            &f.cli,
+            f.cwd(),
+            Some("saved"),
+            f.index.clone(),
+            Some(&f.standby),
+        )?;
+        assert_eq!(backend.capabilities()["directSteering"], true);
+        backend.prompt(json!({"message":"first"}))?;
+        assert_eq!(
+            backend.steer(json!({"message":"redirect"}))?["disposition"],
+            "steered"
+        );
+        backend.abort()?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while backend.streaming.load(SeqCst) {
+            ensure!(Instant::now() < deadline, "turn did not settle");
+            thread::sleep(Duration::from_millis(5));
+        }
+        let calls = fs::read_to_string(f.dir.path().join("calls"))?;
+        assert_eq!(calls.matches("session/prompt").count(), 1);
+        assert_eq!(calls.matches("_session/steering").count(), 3);
+        let messages = backend.get_messages()?;
+        assert_eq!(messages["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(messages["messages"][1]["content"], "redirect");
+        backend.stop();
         Ok(())
     }
 

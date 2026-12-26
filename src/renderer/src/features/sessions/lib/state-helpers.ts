@@ -1,3 +1,4 @@
+import { harnessOfSession } from "@shared/domain/harness";
 import type { LiveSession, SessionSummary } from "@shared/protocol/types";
 
 import { useUiStore } from "../../../app/settings-store";
@@ -137,7 +138,7 @@ export async function closeOpenSessionInBatch(api: StoreApi, paths: readonly str
 	const active = store.activePath;
 	if (!active || !paths.includes(active)) return false;
 	const blank = store.blankSessionPath;
-	if (!blank || paths.includes(blank)) {
+	if (!blank || paths.includes(blank) || harnessOfSession({ path: blank }) !== store.activeHarness) {
 		await store.newSession({ force: true });
 		return true;
 	}

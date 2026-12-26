@@ -95,6 +95,20 @@ fn target(args: &Value) -> Result<(HarnessId, bool)> {
 }
 
 impl Service {
+    pub(super) fn skills(&self, channel: &str, args: &Value) -> Result<Value> {
+        let kernel = kernel_id(args)?.as_str();
+        let cwd = self.root(&args[1])?;
+        if channel == "pi:skills-list" {
+            return self.tools.run(channel, json!([kernel, cwd]));
+        }
+        let id = crate::string(&args[2])?;
+        ensure!(
+            id.len() == 64 && id.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid skill id"
+        );
+        self.tools.run(channel, json!([kernel, cwd, id]))
+    }
+
     pub(super) fn list_harnesses(&self) -> Result<Value> {
         let cwd = self.root(&Value::Null)?;
         let runtime = self.tools.run("kernels:runtime", json!([cwd]))?;
@@ -270,6 +284,41 @@ mod tests {
         assert!(config_folder("relative").is_err());
         let actual = config_folder(dir.to_str().unwrap())?;
         assert_eq!(Path::new(&actual).canonicalize()?, dir.canonicalize()?);
+        Ok(())
+    }
+
+    #[test]
+    fn skills_require_an_open_workspace_and_never_forward_file_paths() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let script = temp.path().join("echo.cjs");
+        std::fs::write(
+            &script,
+            "const data=JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(JSON.stringify({data}))",
+        )?;
+        let host = Service::start(script, temp.path().to_owned(), None)?;
+        let cwd = temp.path().to_string_lossy();
+        let id = "a".repeat(64);
+        let args = json!(["pi", cwd, id]);
+        assert!(host.call("pi:skills-delete", &args).is_err());
+        host.set_roots(&json!([{"cwd": cwd}]))?;
+        assert!(host
+            .call("pi:skills-list", &json!(["unknown", cwd]))
+            .is_err());
+        assert!(host
+            .call("pi:skills-delete", &json!(["pi", cwd, "../file"]))
+            .is_err());
+        assert!(host.call("pi:skills-save", &args).is_err());
+        assert_eq!(
+            host.call("pi:skills-list", &args)?["args"],
+            json!(["pi", cwd])
+        );
+        for channel in ["pi:skills-read", "pi:skills-delete"] {
+            assert_eq!(
+                host.call(channel, &args)?,
+                json!({"channel": channel, "args": args})
+            );
+        }
+        host.shutdown();
         Ok(())
     }
 

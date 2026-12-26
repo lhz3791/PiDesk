@@ -160,7 +160,6 @@ export const ProviderRow = memo(function ProviderRow({
 								<div className="provider-model-info">
 									<span className="provider-model-title">{modelLabel(model)}</span>
 									<span className="provider-model-specs">
-										<span className="provider-model-key">{model.id}</span>
 										{model.contextWindow ? (
 											<span>{t("provider.modelContextShort", { count: formatTokenCount(model.contextWindow) })}</span>
 										) : null}

@@ -2,7 +2,7 @@
  * Scoped models: pi's `enabledModels` patterns in settings.json, the pure
  * resolution mirror, and the model picker filtering to that subset.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,10 +20,17 @@ import {
 	resolveEnabledModels,
 	resolveModelScope,
 	scopeModelKey,
+	scopedModelKeys,
 	splitScopePattern,
 } from "../src/shared/domain/model-scope";
-import { listModelProviders, saveModelProvider, setDefaultModel } from "../src/main/features/providers";
-import { initialModelTab, modelsForScope, scopedModelKeys } from "../src/renderer/src/features/models/model";
+import {
+	listModelProviders,
+	piModelFavorites,
+	saveModelProvider,
+	setDefaultModel,
+} from "../src/main/features/providers";
+import { groupModelsByProvider, initialModelTab, modelsForScope } from "../src/renderer/src/features/models/model";
+import { ModelFavorite } from "../src/renderer/src/features/models/components/ModelFavorite";
 import { ModelScopeTabs } from "../src/renderer/src/features/models/components/ModelScopeTabs";
 import type { ModelProviderInput, ModelSummary } from "../src/shared/protocol/types";
 
@@ -153,7 +160,7 @@ describe("model picker scope", () => {
 			createElement(ModelScopeTabs, { tab: "all", panelId: "models", onChange: () => {} }),
 		);
 		expect(markup).toContain('role="tablist"');
-		expect(markup).toMatch(/aria-selected="false"[^>]*>已启用/);
+		expect(markup).toMatch(/aria-selected="false"[^>]*>常用模型/);
 		expect(markup).toMatch(/aria-selected="true"[^>]*>全部模型/);
 	});
 
@@ -194,6 +201,54 @@ describe("scoped models on disk", () => {
 	afterEach(() => {
 		rmSync(agentDir, { recursive: true, force: true });
 		delete process.env.PI_AGENT_DIR;
+	});
+
+	it("writes and clears Pi stars, including the first and last favorite", async () => {
+		const edit = { provider: "openai", id: "gpt-5", enabled: true };
+		expect(await piModelFavorites(models)).toEqual([]);
+		expect(await piModelFavorites(models, edit)).toEqual(["openai/gpt-5"]);
+		expect(await piModelFavorites(models, edit)).toEqual(["openai/gpt-5"]);
+		expect(readSettings()).toEqual({ enabledModels: ["openai/gpt-5"] });
+		expect(await piModelFavorites(models)).toEqual(["openai/gpt-5"]);
+		expect(await piModelFavorites(models, { ...edit, enabled: false })).toEqual([]);
+		expect((await listModelProviders()).enabledModels).toBeUndefined();
+	});
+
+	it("removes a Pi star covered by overlapping rules without losing other matches or effort", async () => {
+		const available = [...models, model("openai", "other")];
+		const raw = { theme: "dark", defaultProvider: "anthropic", defaultModel: "claude-sonnet" };
+		writeFileSync(
+			join(agentDir, "settings.json"),
+			JSON.stringify({
+				...raw,
+				enabledModels: ["unavailable/*", "gpt-5", "openai/*:high", "anthropic/*:low"],
+			}),
+		);
+		const result = await piModelFavorites(available, { provider: "openai", id: "gpt-5", enabled: false });
+		expect(result).toEqual(["openai/other", "anthropic/claude-sonnet"]);
+		expect(readSettings()).toEqual({
+			...raw,
+			enabledModels: ["unavailable/*", "openai/other:high", "anthropic/*:low"],
+		});
+	});
+
+	it("leaves malformed Pi scopes and unknown targets untouched", async () => {
+		const edit = { provider: "invalid", id: "other", enabled: true };
+		for (const enabledModels of [[], {}, ["a", 7]]) {
+			writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enabledModels }));
+			await expect(piModelFavorites(models, edit)).rejects.toThrow();
+			expect(readSettings()).toEqual({ enabledModels });
+		}
+	});
+
+	it.skipIf(process.platform === "win32")("keeps a linked Pi settings file linked", async () => {
+		const path = join(agentDir, "settings.json");
+		const target = join(agentDir, "shared.json");
+		writeFileSync(target, "{}");
+		symlinkSync(target, path);
+		await piModelFavorites(models, { provider: "openai", id: "gpt-5", enabled: true });
+		expect(lstatSync(path).isSymbolicLink()).toBe(true);
+		expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ enabledModels: ["openai/gpt-5"] });
 	});
 
 	it("keeps a new custom default selectable after reopening a scoped configuration", async () => {
@@ -262,5 +317,48 @@ describe("scoped models on disk", () => {
 		const saved = await saveModelProvider({ ...provider, previousId: "acme", name: "Acme" });
 		expect(saved.enabledModels).toEqual(["acme/one"]);
 		expect(JSON.stringify(readSettings())).toBe(before);
+	});
+});
+
+describe("OpenCode favorites", () => {
+	it("uses the same preferred models tab with a separate, accessible toggle for each model", () => {
+		const tabs = renderToStaticMarkup(
+			createElement(ModelScopeTabs, { tab: "scoped", panelId: "models", onChange: () => {} }),
+		);
+		expect(tabs).toMatch(/aria-selected="true"[^>]*>常用模型/);
+		expect(tabs).toContain("全部模型");
+		for (const selected of [true, false]) {
+			const button = renderToStaticMarkup(
+				createElement(ModelFavorite, {
+					name: "Family Model",
+					selected,
+					saving: false,
+					onToggle: () => {},
+				}),
+			);
+			expect(button).toContain(`aria-pressed="${selected}"`);
+			const label = selected ? "从常用模型中移除" : "加入常用模型";
+			expect(button).toContain(`aria-label="${label} · Family Model"`);
+			expect(button).toContain(`title="${label}"`);
+		}
+	});
+
+	it("groups interleaved favorites once per provider without changing native order or qualified IDs", () => {
+		const all = [
+			model("a", "family/model:high"),
+			model("b", "family/model:high"),
+			model("a", "other"),
+			model("c", "unused"),
+		];
+		const keys = ["a/other", "b/family/model:high", "a/family/model:high"];
+		const rows = modelsForScope(all, keys);
+		expect(groupModelsByProvider(rows).map(([provider, group]) => [provider, group.map(scopeModelKey)])).toEqual([
+			["a", ["a/other", "a/family/model:high"]],
+			["b", ["b/family/model:high"]],
+		]);
+		expect(rows.map(scopeModelKey)).toEqual(keys);
+		expect(initialModelTab(keys, all[1])).toBe("scoped");
+		expect(initialModelTab(keys, all[3])).toBe("all");
+		expect(modelsForScope(all, keys, "all")).toEqual(all);
 	});
 });

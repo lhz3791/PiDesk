@@ -59,7 +59,7 @@ export function fieldsOf(view: WorkspaceView): WorkspaceFields {
 export function captureView(state: PiStore): WorkspaceView | undefined {
 	const view = state.workspaces[state.activeWorkspaceKey];
 	if (!view) return undefined;
-	return { ...view, ...viewFields(state), activePath: state.activePath };
+	return { ...view, ...viewFields(state), activePath: state.activePath, activeHarness: state.activeHarness };
 }
 
 /** A view map for a bootstrap; nothing of the previous host survives. */

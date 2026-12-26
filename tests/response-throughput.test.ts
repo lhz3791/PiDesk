@@ -23,10 +23,11 @@ const message: AssistantMessage = {
 	stopReason: "stop",
 };
 
-function samples(start = message) {
+function samples(start = message, sessionPath?: string) {
 	let state = { ...usePiStore.getInitialState(), rateStartedAt: 1000 };
 	let pane = viewFromTranscript([], "zh");
 	function send(event: AgentEvent, now: number) {
+		if (sessionPath) event = { ...event, sessionPath };
 		const reduction = reduceEvent(event, state.streaming);
 		const streaming = reduction.streaming === undefined ? state.streaming : reduction.streaming;
 		state = { ...state, ...foldTimingEvent(event, state, streaming, now), streaming };
@@ -74,19 +75,6 @@ describe("Per-response throughput", () => {
 		run.send({ type: "message_end", message }, 45000);
 		run.check(80);
 		expect(run.state().charsPerToken).toBeCloseTo(3.5);
-	});
-
-	it("preserves the OpenCode estimate when only the combined prompt count is available", () => {
-		const run = samples();
-		run.text(3900, 0, 35);
-		run.text(5900, 0, 350);
-		run.send({ type: "response_usage" }, 5900);
-		run.check(50);
-		run.text(35900, 2, 35);
-		run.check(50);
-		run.text(37900, 2, 350);
-		run.send({ type: "message_end", message: { ...message, api: "acp" } }, 40000);
-		run.check(50);
 	});
 
 	it("keeps the last measurable speed when a later response arrives in one burst", () => {
@@ -287,7 +275,7 @@ describe("OpenCode per-call calibration", () => {
 		);
 		run.send({ type: "message_end", message: { ...message, api: "acp" } }, 50501);
 		run.check(75);
-		expect(run.state().rateDetails).toEqual({ tokens: 150, durationMs: 2000, native: true, calls: 2 });
+		expect(run.state().rateDetails).toEqual({ tokens: 150, durationMs: 2000 });
 		expect(run.state().sessionRates["acp://opencode/ses_a"]).toBe(75);
 		expect(run.state().charsPerToken).toBeCloseTo(3.8);
 	});
@@ -301,7 +289,7 @@ describe("OpenCode per-call calibration", () => {
 		run.text(50000, 2, 35);
 		run.send({ type: "response_usage", steps: [{ back: 2, streamedOutput: 180 }] }, 53000);
 		run.check(90);
-		expect(run.state().rateDetails).toEqual({ tokens: 180, durationMs: 2000, native: false, calls: 1 });
+		expect(run.state().rateDetails).toEqual({ tokens: 180, durationMs: 2000 });
 	});
 
 	it("accepts native timing for a tool-only call without training on just the tool name", () => {
@@ -329,5 +317,37 @@ describe("OpenCode per-call calibration", () => {
 		run.text(6100, 0, 40);
 		run.send({ type: "response_usage", steps: [{ back: 1, streamedOutput: 100, durationMs: 2000 }] }, 6200);
 		expect(run.state().liveRate).toBeUndefined();
+	});
+});
+
+describe("Shared throughput rules", () => {
+	it.each(["/w/a.jsonl", "acp://opencode/a", "acp://claude/a", "acp://gemini/a", "acp://codex/a"])(
+		"samples and settles %s in either column",
+		(path) => {
+			const reply = { ...message, api: "acp", usage: { ...message.usage, output: 120, reasoning: 20 } };
+			const run = samples(reply, path);
+			run.text(3900, 0, 35);
+			run.text(5900, 0, 245);
+			run.check(35);
+			run.send({ type: "message_end", message: reply }, 9000);
+			run.check(50);
+			expect(run.state().sessionRates[path]).toBe(50);
+			expect(run.state().rateDetails).toEqual({ tokens: 100, durationMs: 2000 });
+		},
+	);
+
+	it("keeps the first wait across steering and never charges a tool pause to ACP output", () => {
+		const reply = { ...message, api: "acp" };
+		const run = samples(reply, "acp://opencode/a");
+		run.text(3900, 0, 35);
+		run.text(4900, 0, 175);
+		run.send({ type: "response_usage" }, 5000);
+		run.send({ type: "message_end", message: reply }, 5100);
+		run.send({ type: "message_start", message: reply }, 30000);
+		run.text(30000, 0, 35);
+		run.check(50);
+		run.send({ type: "response_usage", steps: [] }, 31000);
+		run.send({ type: "message_end", message: reply }, 32000);
+		run.check(50);
 	});
 });

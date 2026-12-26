@@ -132,6 +132,7 @@ describe("multi-harness UI affordances", () => {
 		expect(piHtml).toContain("harness-logo");
 		expect(piHtml.indexOf("session-harness-badge")).toBeLessThan(piHtml.indexOf("session-item-title"));
 
+		mockPiState.harnesses = [{ id: "opencode", name: "OpenCode Test" }];
 		const ocHtml = renderToStaticMarkup(
 			createElement(SessionRowText, {
 				entry: { ...base, path: "acp://opencode/ses_1", harnessId: "opencode" },
@@ -142,6 +143,7 @@ describe("multi-harness UI affordances", () => {
 		expect(ocHtml).toContain('class="session-harness-badge"');
 		expect(ocHtml).toContain('data-harness="opencode"');
 		expect(ocHtml).toContain("harness-logo");
+		expect(ocHtml).toContain('title="OpenCode Test"');
 		expect(ocHtml.indexOf("session-harness-badge")).toBeLessThan(ocHtml.indexOf("session-item-title"));
 
 		const runningHtml = renderToStaticMarkup(

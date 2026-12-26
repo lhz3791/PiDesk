@@ -1,5 +1,6 @@
 import type { HarnessInfo, KernelId, KernelUpdate } from "@shared/protocol/types";
 import type { StoreApi } from "../../app/store-api";
+import { invalidateDetailsCache } from "../../app/details-cache";
 import { useUiStore } from "../../app/settings-store";
 import { t } from "../../i18n";
 
@@ -15,13 +16,27 @@ export function createKernelSetupActions({ get, set }: StoreApi) {
 						bootstrap: {
 							...bootstrap,
 							harnesses,
-							runtimeMissing: !harnesses.some((h) => h.id === "pi" && h.available),
+							// The legacy field only describes Pi. Other kernels use the registry.
+							runtimeMissing: harnesses.find((h) => h.id === "pi")?.available === false,
 						},
 					}
 				: {}),
 		});
 	}
 	return {
+		async applyModelProviders(): Promise<void> {
+			const state = get();
+			invalidateDetailsCache(state.activeHarness);
+			if (state.runtimeMissing) {
+				state.pushNotice("info", t("provider.savedOffline"));
+				return;
+			}
+			if (state.opening || state.session?.isStreaming || Object.values(state.runningSessions).some(Boolean)) {
+				state.pushNotice("warning", t("provider.applyBusy"));
+				return;
+			}
+			await state.start({ cwd: state.cwd, sessionPath: state.activePath, restart: true });
+		},
 		async addKernel(id: KernelId): Promise<KernelUpdate | undefined> {
 			if (get().addingKernel || get().checkingRuntime) return;
 			set({ addingKernel: id, kernelAddError: undefined, runtimeCheckFailed: false });

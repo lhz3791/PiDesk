@@ -528,7 +528,8 @@ describe("starting a new session in split view", () => {
 		expect(state.extraPanes.map((pane) => pane.path)).toEqual(["/w/a.jsonl"]);
 		expect(state.splitOrder).toEqual(["/w/new.jsonl", "/w/a.jsonl"]);
 		// The session on screen keeps running in its own pane, in its own folder.
-		expect(bridge.openBackground).toHaveBeenCalledWith("/w/a.jsonl", "/w");
+		expect(bridge.openBackground).not.toHaveBeenCalled();
+		expect(bridge.retainSessions).toHaveBeenCalledWith(["k-a"]);
 	});
 
 	it("leaves the column alone when the open does not move it", async () => {

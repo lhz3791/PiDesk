@@ -488,6 +488,7 @@ export interface PiStore {
 	handleSplitStatus(payload: PiStatusPayload): void;
 	/** Re-reads one pane's session state through its own process. */
 	refreshSplitPane(path: string): Promise<void>;
+	refreshSplitStats(path: string): Promise<void>;
 	/** Sends the live pane processes to the main process's retention pin. */
 	syncSplitRetention(): void;
 	/**
@@ -532,7 +533,7 @@ export interface PiStore {
 	/** Re-reads only the statistics (context, tokens, cost) the header and status bar show. */
 	refreshStats(): Promise<void>;
 	loadTranscript(range?: "all" | "tail"): Promise<void>;
-	loadEarlierMessages(limit?: number): Promise<boolean>;
+	loadEarlierMessages(limit?: number, panePath?: string): Promise<boolean>;
 	/** Scroll the transcript to one of its items and mark it for a moment. */
 	focusTranscriptItem(id: string): void;
 	/** Opens the transcript's find bar and focuses its input. */

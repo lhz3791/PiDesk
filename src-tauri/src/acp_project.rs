@@ -149,6 +149,7 @@ pub struct AcpProjector {
     messages: Vec<Value>,
     pending_user: Option<String>,
     pending_user_id: Option<String>,
+    steer_echoes: Vec<Value>,
     assistant_open: bool,
     assistant_ts: i64,
     blocks: Vec<Value>,
@@ -157,6 +158,7 @@ pub struct AcpProjector {
     tool_names: HashMap<String, String>,
     response: usage::Response,
     refresh_totals: bool,
+    usage_epoch: std::sync::Arc<()>,
     context_used: Option<u64>,
     context_size: Option<u64>,
     total_input: u64,
@@ -178,6 +180,7 @@ impl AcpProjector {
             messages: Vec::new(),
             pending_user: None,
             pending_user_id: None,
+            steer_echoes: Vec::new(),
             assistant_open: false,
             assistant_ts: 0,
             blocks: Vec::new(),
@@ -186,6 +189,7 @@ impl AcpProjector {
             tool_names: HashMap::new(),
             response: usage::Response::default(),
             refresh_totals: false,
+            usage_epoch: Default::default(),
             context_used: None,
             context_size: None,
             total_input: 0,
@@ -382,7 +386,35 @@ impl AcpProjector {
     pub fn record_user_prompt(&mut self, text: &str, images: Option<&Value>) -> Vec<Value> {
         self.refresh_totals = false;
         self.response.started = now_ms();
+        let mut out = vec![json!({"type":"agent_start"}), json!({"type":"turn_start"})];
         self.note_first_message(text);
+        self.echo_user(Self::user_message(text, images), &mut out);
+        out
+    }
+
+    pub fn awaiting_first_response(&self) -> bool {
+        !self.assistant_open && self.response.steers == 0
+    }
+
+    // OpenCode does not echo steers live. It can still stream the rest of
+    // the same assistant message after accepting one. Hold only the display
+    // copy until the next response, preserving the order seen on replay.
+    pub fn record_steer(&mut self, text: &str, images: Option<&Value>) {
+        self.response.steers += 1;
+        self.steer_echoes.push(Self::user_message(text, images));
+    }
+
+    fn flush_steers(&mut self, out: &mut Vec<Value>) {
+        if self.steer_echoes.is_empty() {
+            return;
+        }
+        self.flush_assistant("stop", None, None, out);
+        for msg in std::mem::take(&mut self.steer_echoes) {
+            self.echo_user(msg, out);
+        }
+    }
+
+    fn user_message(text: &str, images: Option<&Value>) -> Value {
         let content = match images.and_then(Value::as_array).filter(|a| !a.is_empty()) {
             Some(imgs) => {
                 let mut blocks = vec![json!({"type": "text", "text": text})];
@@ -391,18 +423,13 @@ impl AcpProjector {
             }
             None => Value::String(text.to_owned()),
         };
-        let msg = json!({
-            "role": "user",
-            "content": content,
-            "timestamp": now_ms(),
-        });
+        json!({"role":"user", "content":content, "timestamp":now_ms()})
+    }
+
+    fn echo_user(&mut self, msg: Value, out: &mut Vec<Value>) {
         self.messages.push(msg.clone());
-        vec![
-            json!({"type": "agent_start"}),
-            json!({"type": "turn_start"}),
-            json!({"type": "message_start", "message": msg}),
-            json!({"type": "message_end", "message": msg}),
-        ]
+        out.push(json!({"type":"message_start","message":msg}));
+        out.push(json!({"type":"message_end","message":msg}));
     }
 
     pub fn finish_turn(
@@ -426,6 +453,7 @@ impl AcpProjector {
         self.tool_names.clear();
         let usage = self.finish_usage(raw_usage, &mut out);
         self.flush_assistant(stop_reason, error, usage.as_ref(), &mut out);
+        self.flush_steers(&mut out);
         out.push(json!({"type": "agent_settled", "aborted": aborted}));
         out
     }

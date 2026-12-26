@@ -347,3 +347,58 @@ export function applyToolPatches(tools: Record<string, ToolRun>, patches: ToolPa
 	}
 	return next;
 }
+
+interface TranscriptState {
+	items: TranscriptItem[];
+	tools: Record<string, ToolRun>;
+	streaming: StreamingState | null;
+}
+
+/** Unconfirmed sends stay below the response that is still streaming. */
+export function pendingUserStart(items: TranscriptItem[]): number {
+	let start = items.length;
+	while (start && items[start - 1]?.kind === "user" && items[start - 1]?.streaming) start--;
+	return start;
+}
+
+function appendBeforePending(items: TranscriptItem[], rows: TranscriptItem[]): TranscriptItem[] {
+	const start = pendingUserStart(items);
+	if (start === items.length) return [...items, ...rows];
+	return [...items.slice(0, start), ...rows, ...items.slice(start)];
+}
+
+/** Both columns reconcile optimistic rows, attachments and tool results identically. */
+export function transcriptPatch(state: TranscriptState, event: AgentEvent): Partial<TranscriptState> {
+	const reduction = reduceEvent(event, state.streaming);
+	const patch: Partial<TranscriptState> = {};
+	if (reduction.streaming !== undefined) patch.streaming = reduction.streaming;
+
+	if (reduction.append?.length) {
+		patch.items = appendBeforePending(state.items, reduction.append);
+	}
+
+	if (reduction.userEcho) {
+		const echo = reduction.userEcho;
+		// Prefer a pending row with the same text. Falling back to the first pending
+		// row keeps extension-transformed echoes working, without letting a stale row
+		// from a handled prompt consume this message's echo.
+		const matching = state.items.findIndex((item) => item.kind === "user" && item.streaming && item.text === echo.text);
+		const index = matching !== -1 ? matching : state.items.findIndex((item) => item.kind === "user" && item.streaming);
+		const current = state.items[index];
+		const row: TranscriptItem = {
+			id: current?.id ?? nextId("user"),
+			kind: "user",
+			...echo,
+			images: echo.displayKey || echo.images?.length ? echo.images : current?.images,
+			streaming: false,
+		};
+		const rest = current ? state.items.filter((_, i) => i !== index) : state.items;
+		patch.items = appendBeforePending(rest, [row]);
+	}
+
+	if (reduction.toolPatches?.length) {
+		patch.tools = applyToolPatches(state.tools, reduction.toolPatches);
+	}
+
+	return patch;
+}

@@ -2,15 +2,21 @@
  * Session activation, bootstrap adoption, and workspace-view switching helpers
  * shared by `app/store.ts`.
  */
-import { DEFAULT_PI_CAPABILITIES, harnessOfSession } from "@shared/domain/harness";
+import { harnessOfSession, type HarnessId } from "@shared/domain/harness";
 import { errorMessage } from "@shared/domain/errors";
-import { isPiMissingError } from "@shared/domain/runtime";
 import type { BootstrapPayload, PiStatusPayload } from "@shared/protocol/types";
 
 import { t } from "../i18n";
-import { clearDetailsCache, invalidateDetailsCache } from "./details-cache";
+import { clearDetailsCache } from "./details-cache";
 import { beginPreviewRead } from "./preview-sequence";
-import { useUiStore } from "./settings-store";
+import {
+	harnessCapabilities,
+	missingCli,
+	needsSetup,
+	sessionHarness,
+	startupState,
+	targetHarness,
+} from "./session-harness";
 import type { StoreApi } from "./store-api";
 import type { PiStore } from "./store-types";
 import { emptyWorkspaceView, keyForCwd } from "../features/workspace/model";
@@ -18,8 +24,7 @@ import { captureView, fieldsOf, viewsOf } from "../features/workspace/lib/views"
 import { presentError } from "../shared/lib/error-display";
 import { lastPathSegment } from "../shared/lib/path";
 import { runningSessionsFrom, withoutFinished } from "../features/sessions/state";
-import { timingFields } from "../features/chat/model";
-import { splitOrderAfterOpen, viewFromActive } from "../features/split/model";
+import { activePaneFields, ownsSession, splitOrderAfterOpen, viewFromActive } from "../features/split/model";
 import { latestSessionPath } from "../features/sessions/model";
 import {
 	applyStoredTranscript,
@@ -29,6 +34,7 @@ import {
 	forgetSessionKey,
 	getPathSnapshot,
 	markSessionUsed,
+	savePane,
 } from "../features/chat/buffers";
 
 /** The status fields of a payload, as a store patch. */
@@ -66,10 +72,24 @@ const CLOSED_PREVIEW: Pick<
 };
 
 /** Switches the active workspace without starting pi so files, git and history remain browsable offline. */
-export function adoptOfflineWorkspace(api: StoreApi, cwd: string): void {
+export function adoptOfflineWorkspace(api: StoreApi, cwd: string, activeHarness: HarnessId): void {
 	const { get, set } = api;
 	beginPreviewRead();
-	set({ ...adoptWorkspaceState(get(), cwd), ...missingRuntimePatch(false), cwd, ...CLOSED_PREVIEW });
+	captureSession(get().activeSessionKey);
+	get().resetTranscript();
+	set({
+		...adoptWorkspaceState(get(), cwd),
+		...missingRuntimePatch(false),
+		cwd,
+		activeHarness,
+		activeCapabilities: harnessCapabilities(activeHarness, get().harnesses),
+		activePath: undefined,
+		activeSessionKey: undefined,
+		session: null,
+		models: [],
+		configOptions: [],
+		...CLOSED_PREVIEW,
+	});
 }
 
 /** Brings the onboarding guide back to the foreground without spawning a doomed pi start. */
@@ -89,11 +109,11 @@ export async function focusSetupGuide(api: StoreApi, cwd?: string): Promise<void
 /** Handles a rejected `pi:start` call, routing missing-CLI errors to onboarding instead of raw toasts. */
 export function handleStartFailure(api: StoreApi, error: unknown): void {
 	const raw = errorMessage(error);
-	if (isPiMissingError(raw)) {
+	if (missingCli(raw, targetHarness(api.get()))) {
 		api.set(missingRuntimePatch(api.get().checkingRuntime));
 		return;
 	}
-	const presented = presentError(raw);
+	const presented = presentError(raw, undefined, targetHarness(api.get()));
 	if (!presented) {
 		api.set({ opening: null, openingPreview: null });
 		return;
@@ -117,33 +137,6 @@ export async function wakeDormantSession(api: StoreApi): Promise<void> {
 	} catch (error) {
 		api.get().pushNotice("error", t("store.wakeFailed"), errorMessage(error));
 	}
-}
-
-export function needsSetup(bootstrap: BootstrapPayload, id: NonNullable<BootstrapPayload["defaultHarness"]>) {
-	return (
-		(id === "pi" && bootstrap.runtimeMissing) || bootstrap.harnesses?.find((h) => h.id === id)?.available === false
-	);
-}
-
-/** Applies updated model-provider files, restarting pi only when a runtime is installed. */
-export async function applyModelProvidersConfig(api: StoreApi): Promise<void> {
-	const { get } = api;
-	const harnessId = get().activeHarness;
-	if (harnessId === "pi" && get().runtimeMissing) {
-		get().pushNotice("info", t("provider.savedOffline"));
-		return;
-	}
-	if (get().session?.isStreaming || Object.values(get().runningSessions).some(Boolean)) {
-		get().pushNotice("warning", t("provider.applyBusy"));
-		return;
-	}
-	invalidateDetailsCache();
-	await get().start({
-		cwd: get().cwd,
-		sessionPath: get().activePath,
-		restart: true,
-		...(harnessId !== "pi" ? { harnessId } : {}),
-	});
 }
 
 export function workspaceBlank(state: PiStore, cwd: string): string | undefined {
@@ -190,7 +183,7 @@ export async function adoptBootstrap(
 	const archivedSessions = bootstrap.archivedSessions ?? [];
 	set({
 		bootstrap,
-		harnesses: bootstrap.harnesses ?? [],
+		...startupState(bootstrap),
 		cwd: bootstrap.cwd,
 		workspaces: viewsOf(list, activeWorkspaceKey, bootstrap.sessions, archivedSessions),
 		workspaceOrder: list.map((entry) => entry.key),
@@ -221,7 +214,7 @@ export async function adoptBootstrap(
 		status: "starting",
 		statusMessage: undefined,
 		statusStderr: undefined,
-		runtimeMissing: Boolean(bootstrap.runtimeMissing),
+		runtimeMissing: false,
 		checkingRuntime: false,
 		runtimeCheckFailed: false,
 		dormant: false,
@@ -229,16 +222,19 @@ export async function adoptBootstrap(
 	});
 	get().resetTranscript();
 	get().syncSplitRetention();
-	const startupHarness = bootstrap.defaultHarness ?? useUiStore.getState().defaultHarness ?? "pi";
+	if (bootstrap.activeView?.sessionKey && bootstrap.activeView.status !== "error") {
+		return get().handleSessionOpen(bootstrap.activeView);
+	}
+	const startupHarness = get().activeHarness;
 	if (needsSetup(bootstrap, startupHarness)) {
 		set(missingRuntimePatch(false));
 		return;
 	}
-	if (startupHarness !== "pi") {
+	if (!get().activeCapabilities.dormantPreview) {
 		await get().start({ cwd: bootstrap.cwd, harnessId: startupHarness });
 		return;
 	}
-	const resume = latestSessionPath(bootstrap.sessions);
+	const resume = latestSessionPath(bootstrap.sessions.filter((s) => harnessOfSession(s) === startupHarness));
 	await get().start({
 		cwd: bootstrap.cwd,
 		...(resume ? { sessionPath: resume, defer: true } : {}),
@@ -265,11 +261,11 @@ export async function commitOpen(
 	const { get, set } = api;
 	const store = get();
 	if (answer.status === "error") {
-		if (isPiMissingError(answer.message)) {
+		if (missingCli(answer.message, sessionHarness(answer, targetHarness(store)))) {
 			set(missingRuntimePatch(store.checkingRuntime));
 			return;
 		}
-		const presented = presentError(answer.message, answer.stderr);
+		const presented = presentError(answer.message, answer.stderr, sessionHarness(answer, targetHarness(store)));
 		if (!presented) {
 			set({ opening: null, openingPreview: null });
 			return;
@@ -284,13 +280,14 @@ export async function commitOpen(
 		store.pushNotice("error", presented.message, presented.detail, "sessionOpen");
 		return;
 	}
-	const promoted = store.extraPanes.find((pane) => pane.path === answer.sessionPath)?.view;
-	const promotedView =
-		promoted && (promoted.session || promoted.items.length > 0 || promoted.streaming) ? promoted : undefined;
+	const promoted = store.extraPanes.find((pane) => pane.path === answer.sessionPath && ownsSession(pane, answer));
+	// A ready status or a stream delta can arrive before the first history page.
+	const promotedView = promoted?.view.historyReady ? promoted.view : undefined;
+	if (promoted) savePane(promoted);
 	captureSession(store.activeSessionKey);
 	beginPreviewRead();
 	const fresh = !options.requestedPath ? answer.sessionPath : undefined;
-	const nextHarness = answer.harnessId ?? "pi";
+	const nextHarness = sessionHarness(answer, targetHarness(store));
 	const harnessChanged = nextHarness !== store.activeHarness;
 	set({
 		...statusFields(answer),
@@ -303,9 +300,10 @@ export async function commitOpen(
 		activePath: answer.sessionPath,
 		activeSessionKey: answer.sessionKey,
 		activeHarness: nextHarness,
-		activeCapabilities: answer.capabilities ?? DEFAULT_PI_CAPABILITIES,
+		trustNotice: nextHarness === store.activeHarness && !options.workspaceChanged ? store.trustNotice : null,
+		activeCapabilities: answer.capabilities ?? harnessCapabilities(nextHarness, store.harnesses),
 		configOptions: answer.configOptions ?? answer.state?.configOptions ?? [],
-		...(harnessChanged ? { models: [], stats: null, mcpProblems: {} } : {}),
+		...(harnessChanged ? { models: [], thinkingLevels: [], stats: null, mcpProblems: {} } : {}),
 		session: answer.state ?? null,
 		opening: answer.status === "ready" ? null : store.opening,
 		openingPreview: null,
@@ -314,9 +312,7 @@ export async function commitOpen(
 		extraPanes: store.extraPanes
 			.filter((pane) => pane.path !== answer.sessionPath)
 			.map((pane) =>
-				options.fromSplit && pane.sessionKey && pane.sessionKey === store.activeSessionKey
-					? { ...pane, view: viewFromActive(store) }
-					: pane,
+				pane.sessionKey && pane.sessionKey === store.activeSessionKey ? { ...pane, view: viewFromActive(store) } : pane,
 			),
 		splitOrder: splitOrderAfterOpen(
 			get().splitOrder,
@@ -334,11 +330,7 @@ export async function commitOpen(
 		discardSessionReplay(answer.sessionKey);
 		set({
 			...(answer.state || promotedView.session ? { session: answer.state ?? promotedView.session } : {}),
-			items: promotedView.items,
-			tools: promotedView.tools,
-			streaming: promotedView.streaming,
-			liveRate: promotedView.rate,
-			...timingFields(promotedView),
+			...activePaneFields(promotedView),
 		});
 	} else if (answer.transcript) {
 		applyStoredTranscript(answer.transcript, needsLoad, {
@@ -357,7 +349,7 @@ export async function commitOpen(
 				loadingEarlier: false,
 			});
 		}
-		void get().loadTranscript(cached && nextHarness === "pi" ? "tail" : "all");
+		void get().loadTranscript(cached && get().activeCapabilities.dormantPreview ? "tail" : "all");
 	}
 	if (answer.status === "ready") {
 		const needsSessions =
@@ -371,7 +363,7 @@ export async function commitOpen(
 
 /** A rejected open: nothing moved, so only the banner presents it. */
 export function reportOpenFailure(api: StoreApi, message: string, detail?: string): void {
-	const presented = presentError(message, detail);
+	const presented = presentError(message, detail, targetHarness(api.get()));
 	if (presented) api.get().pushNotice("error", presented.message, presented.detail, "sessionOpen");
 	api.set({ opening: null, openingPreview: null });
 }
@@ -445,11 +437,14 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 	}
 	const recovering = get().status === "reconnecting";
 	const opening = get().opening;
-	if (payload.status === "error" && isPiMissingError(payload.message)) {
+	if (payload.status === "error" && missingCli(payload.message, sessionHarness(payload, get().activeHarness))) {
 		set({ ...missingRuntimePatch(get().checkingRuntime), autoContinue: null });
 		return;
 	}
-	const presentedError = payload.status === "error" ? presentError(payload.message, payload.stderr) : undefined;
+	const presentedError =
+		payload.status === "error"
+			? presentError(payload.message, payload.stderr, sessionHarness(payload, get().activeHarness))
+			: undefined;
 	if (payload.status === "error" && !presentedError) {
 		set({ opening: null, openingPreview: null });
 		return;

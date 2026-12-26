@@ -33,7 +33,7 @@ export function ModelScopeTabs({
 						document.getElementById(`${panelId}-${next}`)?.focus();
 					}}
 				>
-					{value === "scoped" ? t("picker.scoped") : t("picker.all")}
+					{value === "scoped" ? t("picker.preferred") : t("picker.all")}
 				</button>
 			))}
 		</div>

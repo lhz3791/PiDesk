@@ -1,15 +1,16 @@
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-
-import { harnessDisplayName } from "@shared/domain/harness";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 
 import { useT } from "../../../i18n";
 import { Icon } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
+import { visibleHarnessName } from "../../../app/session-harness";
 import { activeBlock, type TranscriptItem } from "../lib/transcript";
 import { useStickToBottom } from "../lib/use-stick-to-bottom";
 import { PiSetupGuide } from "./PiSetupGuide";
 import { SearchBar } from "./SearchBar";
 import { StreamingItem, TranscriptList, TranscriptReadOnlyContext, TranscriptToolsContext } from "./Transcript";
+import { useTranscriptTail } from "./TranscriptTail";
+import { EarlierMessages } from "./EarlierMessages";
 import { TranscriptScrollbar } from "./TranscriptScrollbar";
 
 function JumpToBottomIcon() {
@@ -37,7 +38,6 @@ function TranscriptSurface({ pending }: { pending: boolean }) {
 	const openingPreview = usePiStore((state) => (pending ? state.openingPreview : null));
 	const transcriptOffset = usePiStore((state) => state.transcriptOffset);
 	const loadingEarlier = usePiStore((state) => state.loadingEarlier);
-	const loadEarlierMessages = usePiStore((state) => state.loadEarlierMessages);
 	// Only StreamingItem needs the deltas. ResizeObserver follows the rendered
 	// content, so the scroller need not measure layout for every incoming token.
 	const streaming = usePiStore((state) => !pending && state.streaming !== null);
@@ -56,58 +56,10 @@ function TranscriptSurface({ pending }: { pending: boolean }) {
 	const { ref, atBottom, scrollToBottom, scrollToElement, setScrollTop, beginScrollbarDrag } =
 		useStickToBottom<HTMLDivElement>([displayItems, displayStreaming]);
 
-	const topSentinelRef = useRef<HTMLDivElement | null>(null);
-	const prependAnchorRef = useRef<{ offset: number; height: number } | null>(null);
-
-	useLayoutEffect(() => {
-		const el = ref.current;
-		const anchor = prependAnchorRef.current;
-		if (!el || !anchor) return;
-		if (transcriptOffset < anchor.offset) {
-			const delta = el.scrollHeight - anchor.height;
-			if (delta > 0) el.scrollTop += delta;
-			prependAnchorRef.current = null;
-		} else if (!loadingEarlier) {
-			prependAnchorRef.current = null;
-		}
-	}, [items.length, transcriptOffset, loadingEarlier, ref]);
-
-	const handleLoadEarlier = () => {
-		const el = ref.current;
-		if (el && transcriptOffset > 0 && !loadingEarlier) {
-			prependAnchorRef.current = { offset: transcriptOffset, height: el.scrollHeight };
-		}
-		void loadEarlierMessages();
-	};
-
-	useEffect(() => {
-		const root = ref.current;
-		const sentinel = topSentinelRef.current;
-		if (!root || !sentinel || displayOffset <= 0 || openingPreview || typeof IntersectionObserver === "undefined") {
-			return;
-		}
-		const observer = new IntersectionObserver(
-			(entries) => {
-				if (entries.some((entry) => entry.isIntersecting)) {
-					const el = ref.current;
-					if (el && !prependAnchorRef.current) {
-						prependAnchorRef.current = { offset: transcriptOffset, height: el.scrollHeight };
-					}
-					void loadEarlierMessages();
-				}
-			},
-			{ root, rootMargin: "300px 0px 0px 0px" },
-		);
-		observer.observe(sentinel);
-		return () => observer.disconnect();
-	}, [ref, displayOffset, openingPreview, transcriptOffset, loadEarlierMessages]);
-
 	const widgetLines = useMemo(() => Object.values(widgets).flat(), [widgets]);
 	const dormant = usePiStore((state) => state.dormant);
 	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
-	const activeHarness = usePiStore((state) => state.activeHarness);
-	const harnesses = usePiStore((state) => state.harnesses);
-	const harnessName = harnessDisplayName(activeHarness, harnesses);
+	const harnessName = usePiStore(visibleHarnessName);
 	// Keep the first-run setup guide anchored at the top instead of letting
 	// stick-to-bottom scroll past its heading on shorter windows.
 	useEffect(() => {
@@ -119,9 +71,10 @@ function TranscriptSurface({ pending }: { pending: boolean }) {
 	const settledActive = useMemo(() => activeBlock(displayItems), [displayItems]);
 	const active = displayStreaming ? undefined : settledActive;
 
+	const { history, tail } = useTranscriptTail(displayItems, displayStreaming);
 	const listElement = (
 		<TranscriptList
-			items={displayItems}
+			items={history}
 			active={active}
 			containerRef={ref}
 			focus={pending ? undefined : focus}
@@ -138,20 +91,7 @@ function TranscriptSurface({ pending }: { pending: boolean }) {
 			{pending ? null : <SearchBar container={ref} />}
 			<div className="transcript" ref={ref} data-entering={entering || undefined} aria-busy={!!opening || waiting}>
 				<div className="transcript-inner">
-					{displayOffset > 0 && !openingPreview ? (
-						<div className="transcript-load-earlier" ref={topSentinelRef}>
-							<button
-								type="button"
-								className="transcript-load-earlier-btn"
-								onClick={handleLoadEarlier}
-								disabled={loadingEarlier}
-							>
-								{loadingEarlier
-									? t("transcript.loadingEarlier")
-									: t("transcript.loadEarlier", { count: displayOffset })}
-							</button>
-						</div>
-					) : null}
+					<EarlierMessages container={ref} offset={displayOffset} loading={loadingEarlier} />
 					{waiting ? (
 						<div className="transcript-opening" role="status">
 							{t("transcript.opening")}
@@ -159,7 +99,11 @@ function TranscriptSurface({ pending }: { pending: boolean }) {
 					) : displayItems.length === 0 && !displayStreaming ? (
 						runtimeMissing ? (
 							<PiSetupGuide />
-						) : opening && !dormant ? (
+						) : !harnessName ? (
+							<div className="empty-state" role="status">
+								<h2>{t("status.starting")}</h2>
+							</div>
+						) : opening && !dormant && (opening.path || status !== "starting") ? (
 							<div className="empty-state">
 								<p>{t("transcript.opening")}</p>
 							</div>
@@ -185,6 +129,7 @@ function TranscriptSurface({ pending }: { pending: boolean }) {
 						</TranscriptReadOnlyContext.Provider>
 					)}
 					{pending || waiting ? null : <StreamingItem following={atBottom} />}
+					{tail}
 					{!pending && !waiting && widgetLines.length > 0 ? (
 						<div className="tool-chip">
 							<div className="tool-chip-body">

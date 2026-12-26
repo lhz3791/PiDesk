@@ -13,6 +13,7 @@ import {
 	savePathSnapshot,
 	type CachedTranscript,
 } from "./lib/path-cache";
+import { activePaneFields, foldPaneEvent, viewFromActive, type SplitPane } from "../split/model";
 import { snapshotCost } from "./lib/snapshot-cost";
 
 export { deletePathSnapshot, forgetBackgroundSampler, getPathSnapshot, savePathSnapshot, type CachedTranscript };
@@ -29,12 +30,7 @@ export function bindBuffers(api: StoreApi): void {
 	bound = api;
 }
 
-/**
- * The per-session view fields a snapshot carries: exactly what
- * `resetTranscript` clears belongs to the session, so restoring them is
- * restoring the view. One key list keeps the write side (`captureView`) and the
- * read side (`pickView`) from drifting apart as fields are added.
- */
+/** The fields resetTranscript clears are captured and restored together. */
 const VIEW_KEYS = [
 	"session",
 	"transcriptRead",
@@ -67,11 +63,6 @@ const VIEW_KEYS = [
 
 type ViewFields = Pick<PiStore, (typeof VIEW_KEYS)[number]>;
 
-/**
- * A session's complete view, captured when the UI moves to another session.
- * pi keeps the process alive, so restoring this snapshot and replaying the events
- * buffered in the meantime is enough to show exactly what happened while away.
- */
 type SessionSnapshot = ViewFields & {
 	sessionPath?: string;
 	title?: string;
@@ -113,6 +104,7 @@ function captureView(state: PiStore): SessionSnapshot {
 
 function persistPathSnapshot(view: SessionSnapshot): void {
 	if (!view.sessionPath || view.transcriptRead !== undefined || view.streaming || view.items.length === 0) return;
+	if (view.items.at(-1)?.streaming) return;
 	savePathSnapshot({
 		path: view.sessionPath,
 		items: view.items,
@@ -326,6 +318,26 @@ function snapshotFor(key: string | undefined): SessionSnapshot | undefined {
 	return key ? sessionSnapshots.get(key) : undefined;
 }
 
+/** Recover deltas that arrived before a warm session became a pane. */
+export function restoredPane(key: string) {
+	const snap = snapshotFor(key);
+	if (!snap || snap.transcriptRead || overflowingSessions.has(key)) return;
+	let view = viewFromActive({ ...snap, loadingEarlier: false });
+	for (const { event, at } of replayGroups(sessionBuffers.get(key) ?? [])) view = foldPaneEvent(view, event, at);
+	return view;
+}
+
+/** A pane consumes events directly. Returning via the sidebar must not replay an older snapshot. */
+export function savePane({ sessionKey: key, view }: SplitPane) {
+	const snapshot = snapshotFor(key);
+	if (!key || !snapshot || !view.historyReady) return;
+	const updated = { ...snapshot, ...activePaneFields(view), session: view.session, transcriptRead: undefined };
+	sessionSnapshots.set(key, updated);
+	sessionBuffers.delete(key);
+	overflowingSessions.delete(key);
+	persistPathSnapshot(updated);
+}
+
 export function forgetSessionPath(path: string): void {
 	const keys = [...sessionSnapshots].filter(([, snapshot]) => snapshot.sessionPath === path).map(([key]) => key);
 	for (const key of keys) forgetSessionKey(key);
@@ -362,18 +374,10 @@ export function forgetAllSessions(): void {
 }
 
 export function measureBackgroundRate(event: AgentEvent, now: number): void {
-	sampleBackgroundRate(bound, event, now);
+	sampleBackgroundRate(bound, event, now, snapshotFor(event.sessionKey));
 }
 
-/**
- * Drops a pending replay of one session's buffered events.
- *
- * A promoted split pane already holds that session's live view, so the events
- * buffered before the pane opened describe turns the pane has since shown. The
- * promotion's restore can start replaying them behind the pane's view; a slice
- * that lands later would append those older turns after the newest ones, which
- * is the transcript reading backwards after a click.
- */
+/** Drop a replay superseded by a newer transcript. */
 export function discardSessionReplay(key: string | undefined): void {
 	if (!key || replayKey !== key) return;
 	stopReplay();
@@ -406,7 +410,7 @@ export function restoreSession(api: StoreApi, key: string | undefined): boolean 
 	if (snapshot && !overflowed) {
 		// A read interrupted by a switch must be issued again, even when the
 		// same session key is restored before the first reply arrives.
-		set({ ...pickView(snapshot), transcriptRead: undefined });
+		set({ ...pickView(snapshot), transcriptRead: undefined, loadingEarlier: false });
 		if (typeof document !== "undefined") document.title = snapshot.title ?? "";
 		if (snapshot.transcriptRead !== undefined) {
 			// Full history reload will supersede buffered events; avoid replaying them on top.
@@ -472,11 +476,7 @@ export function applyStoredTranscript(
 	});
 }
 
-/**
- * Puts a user message on screen before pi echoes it back; the echo replaces the
- * row by its `streaming` mark (see `handleEvent`). A rejected or handled send
- * rolls back by id, so a prompt pi never echoed does not linger.
- */
+/** The echo replaces the optimistic row by its streaming mark. */
 export function pushOptimisticUser(text: string, images: ImageContent[] | undefined): string {
 	const id = nextId("user");
 	bound.set((state) => ({
@@ -485,7 +485,15 @@ export function pushOptimisticUser(text: string, images: ImageContent[] | undefi
 	return id;
 }
 
-/** Drops one optimistic row whose prompt pi reported as handled or rejected. */
-export function removeOptimisticUser(id: string): void {
-	bound.set((state) => ({ items: state.items.filter((item) => item.id !== id) }));
+/** The send may finish after the user has moved its session to another column. */
+export function removeOptimisticUser(id: string, key: string): void {
+	const remove = (items: PiStore["items"]) => items.filter((item) => item.id !== id || !item.streaming);
+	const snapshot = sessionSnapshots.get(key);
+	if (snapshot) snapshot.items = remove(snapshot.items);
+	bound.set((state) => ({
+		...((state.activeSessionKey ?? "") === key ? { items: remove(state.items) } : {}),
+		extraPanes: state.extraPanes.map((pane) =>
+			pane.sessionKey === key ? { ...pane, view: { ...pane.view, items: remove(pane.view.items) } } : pane,
+		),
+	}));
 }

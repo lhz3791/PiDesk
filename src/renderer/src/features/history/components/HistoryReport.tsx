@@ -8,23 +8,15 @@ import { transcriptTargetForRow, transcriptTargetsForRows } from "../lib/jump";
 import { useOutlinePages } from "../lib/outline-pages";
 import { HistoryRowView } from "./HistoryRow";
 
-/**
- * The stored session as an outline, including branches the transcript no longer
- * shows, inside the card its header button opens.
- *
- * pi's RPC can read the tree but cannot move its leaf, so the only action a row
- * offers is pi's own fork: it starts a new session at that prompt. Everything else
- * here is history — which branch is active, where the leaf is, what was compacted
- * and what a branch abandoned.
- */
+/** The outline may include prompts outside the currently loaded transcript page. */
 export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onClose: () => void }) {
 	const t = useT();
 	const forkFromEntry = usePiStore((state) => state.forkFromEntry);
 	const focusTranscriptItem = usePiStore((state) => state.focusTranscriptItem);
 	const previewSession = usePiStore((state) => state.previewSession);
-	const activeHarness = usePiStore((state) => state.activeHarness);
-	// ACP outline ids are display positions, not native message ids.
-	const canFork = usePiStore((state) => state.activeHarness === "pi" && state.activeCapabilities.fork);
+	const canPreview = usePiStore((state) => state.activeCapabilities.dormantPreview);
+	const canFork = usePiStore((state) => state.activeCapabilities.fork);
+	const sessionKey = usePiStore((state) => state.activeSessionKey);
 	const summary = usePiStore((state) => state.sessions.find((session) => session.path === state.activePath));
 	const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(() => new Set());
 	const listRef = useRef<HTMLDivElement | null>(null);
@@ -33,7 +25,8 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 	const pages = useOutlinePages(listRef, tree);
 	// Saved rows always have a disk fallback. Resolve only the clicked row
 	// there, so streaming updates do not re-index an entire conversation.
-	const items = usePiStore((state) => (summary ? undefined : state.items));
+	const paged = usePiStore((state) => state.transcriptOffset > 0);
+	const items = usePiStore((state) => (summary || paged ? undefined : state.items));
 	const targets = useMemo(() => items && transcriptTargetsForRows(items, rows), [items, rows]);
 
 	// A long session starts at its live end, where the user came from; opening at
@@ -59,15 +52,24 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 	}, []);
 
 	const jump = useCallback(
-		(entryId: string) => {
+		async (entryId: string) => {
 			onClose();
-			const row = summary && rows.find((candidate) => candidate.id === entryId);
-			const target = row ? transcriptTargetForRow(usePiStore.getState().items, row) : targets?.get(entryId);
+			const state = usePiStore.getState();
+			if (state.activeSessionKey !== sessionKey || state.opening) return;
+			const row = rows.find((candidate) => candidate.id === entryId);
+			if (!row) return;
+			let target = targets?.get(entryId) ?? transcriptTargetForRow(state.items, row);
+			if (!target && state.transcriptOffset > 0 && !canPreview) {
+				await state.loadEarlierMessages(state.transcriptOffset);
+				const current = usePiStore.getState();
+				if (current.activeSessionKey !== sessionKey || current.opening) return;
+				target = transcriptTargetForRow(current.items, row);
+			}
 			if (target) focusTranscriptItem(target);
-			// Compaction and branching can leave a saved message outside pi's live context.
-			else if (summary && activeHarness === "pi") void previewSession(summary, entryId);
+			else if (summary && canPreview) void previewSession(summary, entryId);
+			else state.pushNotice("info", t("history.unavailable"));
 		},
-		[activeHarness, focusTranscriptItem, onClose, previewSession, rows, summary, targets],
+		[canPreview, focusTranscriptItem, onClose, previewSession, rows, sessionKey, summary, t, targets],
 	);
 
 	const fork = useCallback(
@@ -75,9 +77,9 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 			// Close first: the transcript this card describes is about to be replaced
 			// by the fork, and the composer carries the prompt from there.
 			onClose();
-			void forkFromEntry(row.id);
+			if (usePiStore.getState().activeSessionKey === sessionKey) void forkFromEntry(row.id);
 		},
-		[forkFromEntry, onClose],
+		[forkFromEntry, onClose, sessionKey],
 	);
 
 	// A branch point is where the history actually forks; a linear session has none,
@@ -109,7 +111,7 @@ export function HistoryReport({ tree, onClose }: { tree: SessionTreePayload; onC
 						<div key={page.start} data-outline-page={page.start} aria-hidden="true" style={{ height: page.height }} />
 					) : (
 						rows.slice(page.start, page.end).map((row) => {
-							const jumpable = Boolean(summary) || targets?.has(row.id);
+							const jumpable = Boolean(summary) || paged || targets?.has(row.id);
 							return (
 								<HistoryRowView
 									key={row.id}

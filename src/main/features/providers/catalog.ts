@@ -4,7 +4,7 @@
  * The key is resolved here — typed in the form, stored in `auth.json`, or
  * configured as `$NAME`/`!command` in `models.json`, in that order — and never
  * returned: the form gets model metadata only. What the listing leaves out is
- * filled from pi's own catalog.
+ * filled from the selected CLI only.
  */
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
@@ -19,7 +19,7 @@ import {
 	type CatalogRequest,
 } from "@shared/domain/model-catalog";
 import { MODEL_APIS } from "@shared/domain/model-providers";
-import { enrichModel, findKnownModel, isChatModel } from "@shared/domain/model-specs";
+import { enrichModel, findKnownModel, isChatModel, readKnownModelSpec } from "@shared/domain/model-specs";
 import type { ProviderCatalog, ProviderCatalogInput, ProviderModelSummary } from "@shared/protocol/types";
 
 import { storedApiKey } from "./auth";
@@ -150,6 +150,7 @@ async function localGet(url: string, headers: Record<string, string>): Promise<C
 export async function fetchProviderModels(
 	input: ProviderCatalogInput,
 	harness: HarnessId = "pi",
+	sessionModels: readonly unknown[] = [],
 ): Promise<ProviderCatalog> {
 	const baseUrl = input.baseUrl?.trim() ?? "";
 	if (!/^https?:\/\//i.test(baseUrl)) throw new Error("Enter an http:// or https:// base URL for a model provider");
@@ -201,11 +202,19 @@ export async function fetchProviderModels(
 	}
 	if (!models.size) throw new Error("The endpoint returned no models");
 
-	const specs = await knownModels();
+	// Only Pi owns the on-disk catalog. Match other kernels by exact ID
+	// and provider so that two endpoints can use different token limits.
+	const specs = harness === "pi" ? await knownModels() : undefined;
+	const native = new Map<string, ReturnType<typeof readKnownModelSpec>>();
+	for (const raw of sessionModels) {
+		const model = readKnownModelSpec(raw);
+		if (!model || (input.providerId && model.provider !== input.providerId)) continue;
+		native.set(model.id, native.has(model.id) ? undefined : model);
+	}
 	const chat: ProviderModelSummary[] = [];
 	let skipped = 0;
 	for (const model of models.values()) {
-		const spec = findKnownModel(specs, model.id, { baseUrl, api: input.api });
+		const spec = specs ? findKnownModel(specs, model.id, { baseUrl, api: input.api }) : native.get(model.id);
 		if (!isChatModel(model.id, spec)) {
 			skipped++;
 			continue;
@@ -213,5 +222,5 @@ export async function fetchProviderModels(
 		chat.push(enrichModel(model, spec));
 	}
 	if (!chat.length) throw new Error("The endpoint listed no chat models");
-	return { models: chat, skipped, catalog: specs.size > 0 };
+	return { models: chat, skipped, catalog: specs ? specs.size > 0 : chat.some((model) => model.source === "catalog") };
 }

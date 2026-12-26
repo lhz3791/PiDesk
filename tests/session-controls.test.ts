@@ -63,7 +63,7 @@ describe("session controls", () => {
 		expect(usePiStore.getState().liveRate).toBeUndefined();
 	});
 
-	it("preserves OpenCode calibration across a response boundary during a pane switch", async () => {
+	it("preserves OpenCode turn throughput during a pane switch", async () => {
 		const other = { status: "ready", sessionKey: "b", sessionPath: "/b.jsonl", state: sessionState("/b.jsonl") };
 		vi.stubGlobal("window", {
 			pi: {
@@ -92,13 +92,12 @@ describe("session controls", () => {
 			1500,
 		);
 		const switching = focusSplitPane("/b.jsonl");
-		handleEvent({ ...target, type: "response_usage" }, 3500);
 		await switching;
 		handleEvent(
 			{
 				...target,
 				type: "response_usage",
-				steps: [{ back: 1, streamedOutput: 120, durationMs: 2000 }],
+				steps: [{ back: 0, streamedOutput: 120, durationMs: 2000 }],
 			},
 			4000,
 		);
@@ -109,7 +108,7 @@ describe("session controls", () => {
 		expect(state.ttft).toBe(500);
 		expect(state.liveRate).toBe(60);
 		expect(state.charsPerToken).toBeCloseTo(3.8);
-		expect(state.rateDetails).toEqual({ tokens: 120, durationMs: 2000, native: true, calls: 1 });
+		expect(state.rateDetails).toEqual({ tokens: 120, durationMs: 2000 });
 	});
 
 	it("keeps the run clock through compaction, drops it at idle and starts fresh", () => {
@@ -191,17 +190,18 @@ describe("session controls", () => {
 	});
 });
 
-it("marks OpenCode estimates and explains the calibrated output count and clock", () => {
-	const metrics = () => renderToStaticMarkup(createElement(StatusMetrics));
-	usePiStore.setState({ activeHarness: "opencode", liveRate: 42 });
-	expect(metrics()).toContain("≈42 tok/s");
-	const details = { tokens: 120, durationMs: 2000, native: true, calls: 2 };
-	usePiStore.setState({ liveRate: 60, rateDetails: details });
-	expect(metrics()).toContain(">60 tok/s<");
-	expect(metrics()).toMatch(/OpenCode.*120.*2\.000/);
-	usePiStore.setState({ rateDetails: { ...details, native: false } });
-	expect(metrics()).toMatch(/PiDesk.*120.*2\.000/);
-	usePiStore.getState().handleEvent({ type: "agent_start" });
-	expect(usePiStore.getState().rateDetails).toBeUndefined();
-	expect(metrics()).not.toContain("≈");
-});
+it.each(["pi", "opencode", "claude", "gemini", "codex"] as const)(
+	"formats live and corrected %s speeds consistently",
+	(activeHarness) => {
+		const metrics = () => renderToStaticMarkup(createElement(StatusMetrics));
+		usePiStore.setState({ activeHarness, liveRate: 42 });
+		expect(metrics()).toContain(">42 tok/s<");
+		expect(metrics()).not.toContain("≈");
+		usePiStore.setState({ liveRate: 60.5, rateDetails: { tokens: 121, durationMs: 2000 } });
+		expect(metrics()).toContain(">61 tok/s<");
+		expect(metrics()).toContain("2.000");
+		usePiStore.getState().handleEvent({ type: "agent_start" });
+		expect(usePiStore.getState().rateDetails).toBeUndefined();
+		expect(metrics()).toContain(">0 tok/s<");
+	},
+);

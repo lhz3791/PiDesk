@@ -69,7 +69,7 @@ export async function refreshSessionDetails({ get, set }: StoreApi): Promise<voi
 			models: cached.models,
 			...(cached.thinkingLevels.length ? { thinkingLevels: cached.thinkingLevels } : {}),
 		});
-		const stats = await window.pi.getSessionStats().catch(() => undefined);
+		const stats = await window.pi.getSessionStats(key).catch(() => undefined);
 		if (get().activeSessionKey !== key) return;
 		if (stats) set({ stats });
 		return;
@@ -77,7 +77,7 @@ export async function refreshSessionDetails({ get, set }: StoreApi): Promise<voi
 	const [models, thinkingLevels, stats] = await Promise.all([
 		window.pi.getAvailableModels().catch(() => undefined),
 		window.pi.getAvailableThinkingLevels().catch(() => undefined),
-		window.pi.getSessionStats().catch(() => undefined),
+		window.pi.getSessionStats(key).catch(() => undefined),
 	]);
 	if (get().activeSessionKey !== key) return;
 	setCachedDetails(harness, cwd, { models, thinkingLevels });

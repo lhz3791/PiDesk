@@ -1,6 +1,7 @@
 //! OpenCode sends a prompt total over ACP even when it made several model calls.
 use super::*;
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 const MAX_STEPS: usize = 64;
 
@@ -53,6 +54,7 @@ fn stream_duration(time: &Value) -> Option<u64> {
 #[derive(Default)]
 pub(super) struct Response {
     pub(super) started: i64,
+    pub(super) steers: usize,
     closed: VecDeque<Step>,
     current: Step,
     usage: Option<Value>,
@@ -113,7 +115,13 @@ fn acp_usage_object(usage: &Value, harness: HarnessId) -> Value {
 
 impl AcpProjector {
     pub(super) fn note_response(&mut self, update: &Value, delta: &str, out: &mut Vec<Value>) {
-        if self.replaying || self.harness != HarnessId::OpenCode {
+        if self.replaying {
+            return;
+        }
+        if update["sessionUpdate"] == "tool_call" {
+            if self.tool_names.is_empty() && !self.response.closed.is_empty() {
+                self.flush_steers(out);
+            }
             return;
         }
         let thought = update["sessionUpdate"] == "agent_thought_chunk";
@@ -128,6 +136,12 @@ impl AcpProjector {
                 .is_some_and(|prev| prev != id)
             {
                 self.end_response(out);
+            }
+            if self.assistant_open
+                && self.response.current.id.is_none()
+                && !self.response.closed.is_empty()
+            {
+                self.flush_steers(out);
             }
             self.response
                 .current
@@ -153,9 +167,13 @@ impl AcpProjector {
         self.end_response(out);
     }
 
-    pub fn response_limit(&self) -> usize {
+    pub fn response_query(&self) -> (usize, i64) {
         let r = &self.response;
-        (r.closed.len() + usize::from(r.current.id.is_some())).min(MAX_STEPS)
+        // Include the prompt, steering and idle markers in the first API read.
+        (
+            (r.closed.len() + usize::from(r.current.id.is_some()) + r.steers + 4).min(100),
+            r.started,
+        )
     }
 
     pub fn match_responses(&mut self, rows: &[Value]) {
@@ -181,6 +199,9 @@ impl AcpProjector {
             if matches.next().is_some()
                 || (step.id.is_none() && explicit.contains(id))
                 || !seen.insert(id)
+                || row["time"]["created"]
+                    .as_i64()
+                    .is_some_and(|at| at < r.started)
                 || !row["error"].is_null()
                 || !row["tokens"]["output"].is_u64()
             {
@@ -217,22 +238,23 @@ impl AcpProjector {
             .saturating_add(u["totalTokens"].as_u64().unwrap_or(0));
     }
 
-    pub fn take_totals_refresh(&mut self) -> Option<usize> {
-        std::mem::take(&mut self.refresh_totals).then_some(self.message_count())
+    pub fn take_totals_refresh(&mut self) -> Option<(Arc<()>, usize)> {
+        std::mem::take(&mut self.refresh_totals)
+            .then(|| (self.usage_epoch.clone(), self.message_count()))
     }
 
-    pub fn restore_usage(&mut self, session: &Value, count: usize) {
-        // Never overwrite newer local usage with an earlier session read.
-        if self.message_count() != count {
-            return;
+    pub fn restore_usage(&mut self, session: &Value, (epoch, count): (Arc<()>, usize)) -> bool {
+        // An idle child may already hold another session with the same row count.
+        if !Arc::ptr_eq(&epoch, &self.usage_epoch) || self.message_count() != count {
+            return false;
         }
         let tokens = &session["tokens"];
         if !tokens["input"].is_u64() || !tokens["output"].is_u64() {
-            return;
+            return false;
         }
         let usage = acp_usage_object(tokens, self.harness);
         if usage["totalTokens"].as_u64().unwrap_or(0) < self.total_tokens {
-            return;
+            return false;
         }
         self.total_input = usage["input"].as_u64().unwrap_or(0);
         self.total_output = usage["output"].as_u64().unwrap_or(0);
@@ -242,11 +264,12 @@ impl AcpProjector {
         if let Some(cost) = session["cost"].as_f64().filter(|c| *c >= 0.0) {
             self.cost_total = cost;
         }
+        true
     }
 
     pub(super) fn note_usage(&mut self, raw: &Value) {
         let usage = acp_usage_object(raw, self.harness);
-        if self.harness == HarnessId::OpenCode && !self.replaying {
+        if !self.replaying {
             // A prompt result takes precedence over an interim snapshot.
             self.response.usage = Some(usage);
         } else {
@@ -267,15 +290,12 @@ impl AcpProjector {
         if let Some(u) = &usage {
             self.add_usage(u);
         }
-        if self.harness == HarnessId::OpenCode && self.assistant_open {
-            if !response.samples.is_empty() {
-                out.push(json!({"type":"response_usage","steps":response.samples}));
-            } else if response.closed.is_empty() {
-                if let Some(tokens) = usage.as_ref() {
-                    let output = streamed_output(tokens, response.current.thinking);
-                    out.push(json!({"type":"response_usage","streamedOutput":output}));
-                }
-            }
+        if self.assistant_open && !response.samples.is_empty() {
+            out.push(json!({"type":"response_usage","steps":response.samples}));
+        } else if self.assistant_open && response.steers > 0 && !response.closed.is_empty() {
+            // A steer can start a fresh display message without starting a new
+            // prompt. Never apply a combined usage total to that last segment.
+            out.push(json!({"type":"response_usage","steps":[]}));
         }
         usage
     }

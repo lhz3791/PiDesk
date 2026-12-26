@@ -55,12 +55,14 @@ impl Tools {
                     | "pi:restore-sessions"
                     | "pi:delete-sessions"
                     | "pi:rename-session"
+                    | "pi:skills-delete"
                     | "pi:mcp-save"
                     | "pi:mcp-delete"
                     | "pi:mcp-set-enabled"
                     | "pi:model-provider-save"
                     | "pi:model-provider-delete"
                     | "pi:model-provider-default"
+                    | "pi-favorites"
                     | "remember"
                     | "repair"
                     | "cut"
@@ -75,6 +77,7 @@ impl Tools {
                     | "kernels:install"
                     | "update:check"
                     | "update:prepare"
+                    | "pi:git-quick-commit"
                     | "pi:model-provider-catalog"
             )
         );

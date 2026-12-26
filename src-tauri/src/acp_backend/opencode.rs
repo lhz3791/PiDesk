@@ -116,8 +116,8 @@ impl SchemaProbe {
             return None;
         }
         let probe = self.read(Path::new(cwd))?;
-        caps["fork"] = json!(probe.fork);
-        if probe.edit {
+        caps["fork"] = json!(probe.fork && caps["loadSession"] == true);
+        if probe.edit && caps["loadSession"] == true {
             caps["revert"] = json!("chat-only");
         }
         Some(OpenCode {
@@ -135,10 +135,12 @@ impl OpenCode {
         let operation = |suffix: &str, method: &str| {
             &paths[format!("/api/session/{{sessionID}}/{suffix}")][method]
         };
-        if operation("message", "get")["operationId"] != "session.message.list"
-            || operation("message/{messageID}", "get")["operationId"] != "session.message.get"
-        {
+        if operation("message", "get")["operationId"] != "session.message.list" {
             return None;
+        }
+        // Timing needs only message.list. Fetching a draft is specific to branching.
+        if operation("message/{messageID}", "get")["operationId"] != "session.message.get" {
+            return Some((false, false));
         }
         let supports = |op: &Value, field: &str| {
             op["requestBody"]["content"]["application/json"]["schema"]["properties"][field]
@@ -223,7 +225,7 @@ impl OpenCode {
         if !self.session_get {
             return;
         }
-        let Some(count) = projector.lock().unwrap().take_totals_refresh() else {
+        let Some(ticket) = projector.lock().unwrap().take_totals_refresh() else {
             return;
         };
         let api = self.clone();
@@ -236,7 +238,9 @@ impl OpenCode {
                 if reply["data"]["id"] == api.session {
                     let stats = {
                         let mut p = projector.lock().unwrap();
-                        p.restore_usage(&reply["data"], count);
+                        if !p.restore_usage(&reply["data"], ticket) {
+                            return;
+                        }
                         p.build_stats(&session_id, &session_ref)
                     };
                     let _ = event_tx.send(super::BridgeItem::Event(json!({
@@ -248,32 +252,50 @@ impl OpenCode {
         });
     }
 
-    // One bounded local read per prompt. Keep provider data in the native
-    // process and never hold the projector during the CLI round trip.
+    // Usually one local read. Long turns can cross a page, so follow
+    // opaque cursors within the same deadline, outside the projector lock.
     pub fn response_rows(&self, projector: &Mutex<AcpProjector>) -> Option<Vec<Value>> {
-        let limit = projector.lock().unwrap().response_limit();
-        if limit == 0 {
-            return None;
+        let (limit, started) = projector.lock().unwrap().response_query();
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        let sid = format!("sessionID={}", self.session);
+        let limit_param = format!("limit={limit}");
+        let mut order = "order=desc".to_owned();
+        let mut rows = Vec::new();
+        let mut assistant = false;
+        loop {
+            let mut reply = self
+                .run_with_timeout(
+                    &[
+                        "session.message.list",
+                        "--param", &sid,
+                        "--param", &order,
+                        "--param", &limit_param,
+                    ],
+                    deadline.checked_duration_since(Instant::now())?,
+                )
+                .ok()?;
+            let page = reply["data"].as_array_mut()?;
+            let full = page.len() >= limit;
+            for row in page.drain(..) {
+                if row["time"]["created"].as_i64().is_some_and(|t| t < started) {
+                    return Some(rows);
+                }
+                if assistant && row["type"] == "idle" {
+                    rows.push(row);
+                    return Some(rows);
+                }
+                assistant |= row["type"] == "assistant";
+                rows.push(row);
+            }
+            let Some(cursor) = reply["cursor"]["next"].as_str().filter(|_| full) else {
+                return Some(rows);
+            };
+            let next = format!("cursor={cursor}");
+            if next == order {
+                return None;
+            }
+            order = next;
         }
-        let mut reply = self
-            .run_with_timeout(
-                &[
-                    "session.message.list",
-                    "--param",
-                    &format!("sessionID={}", self.session),
-                    "--param",
-                    "type=assistant",
-                    "--param",
-                    "order=desc",
-                    "--param",
-                    &format!("limit={limit}"),
-                ],
-                Duration::from_millis(1500),
-            )
-            .ok()?;
-        let mut rows = std::mem::take(reply["data"].as_array_mut()?);
-        rows.truncate(limit);
-        Some(rows)
     }
 
     pub fn points(&self, projector: &Mutex<AcpProjector>) -> Result<Value> {

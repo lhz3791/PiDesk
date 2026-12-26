@@ -240,3 +240,13 @@ export function resolveEnabledModels<M extends ScopeCandidate>(
 		allEnabled: enabledKeys.length === models.length && resolution.unmatched.length === 0,
 	};
 }
+
+/** Without a matching explicit scope, the picker shows all models and no stars. */
+export function scopedModelKeys(
+	patterns: readonly string[] | undefined,
+	models: readonly ScopeCandidate[],
+): string[] | null {
+	if (!patterns?.length) return null;
+	const keys = resolveModelScope(patterns, models).models.map(({ model }) => scopeModelKey(model));
+	return keys.length ? keys : null;
+}

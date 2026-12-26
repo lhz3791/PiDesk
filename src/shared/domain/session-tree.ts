@@ -36,6 +36,8 @@ interface SessionTreeStep {
  * than trusting a cast at the boundary.
  */
 export interface SessionTreeEntry {
+	/** A projected row without a native message ID cannot be a branch point. */
+	forkable?: boolean;
 	id: string;
 	parentId?: string | null;
 	type: string;
@@ -298,7 +300,7 @@ function rowOf(
 		...(typeof entry.timestamp === "string" ? { timestamp: entry.timestamp } : {}),
 		...(label ? { label } : {}),
 		active,
-		forkable: kind === "user",
+		forkable: kind === "user" && entry.forkable !== false,
 		children,
 		steps: steps?.items ?? [],
 		stepsTotal: steps?.total ?? 0,

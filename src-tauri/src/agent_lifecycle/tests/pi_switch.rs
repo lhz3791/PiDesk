@@ -50,6 +50,25 @@ if (process.argv.includes("--mode")) {
     assert_eq!(page["offset"], 20);
     assert_eq!(page["messages"][0]["content"], json!(a));
     assert_eq!(fs::read_to_string(dir.path().join("reads"))?, "xxx");
+    // A pane can page and read its own usage while all actions stay on A.
+    let pane = agents.open(cwd, &json!({"sessionPath":b}), true)?;
+    let key = &pane["sessionKey"];
+    let args = json!([key, 20, 10]);
+    assert!(agents.action("pi:get-messages-page", &args).is_err());
+    agents.retain(&json!([key]));
+    let page = agents.action("pi:get-messages-page", &args)?;
+    assert_eq!(page["offset"], 10);
+    assert_eq!(page["messages"][0]["content"], json!(b));
+    assert_eq!(
+        agents.action("pi:get-stats", &json!([key]))?["sessionFile"],
+        json!(b)
+    );
+    assert_eq!(
+        agents.action("pi:get-stats", &json!([]))?["sessionFile"],
+        json!(a)
+    );
+    agents.retain(&json!([]));
+    assert!(agents.action("pi:get-stats", &json!([key])).is_err());
     agents.shutdown();
     Ok(())
 }

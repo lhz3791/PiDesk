@@ -9,11 +9,12 @@
  */
 import { type CSSProperties, type DragEvent, type ReactNode, memo, useCallback, useRef, useState } from "react";
 
-import { HARNESS_DISPLAY_NAMES, harnessOfSession } from "@shared/domain/harness";
+import { harnessDisplayName, harnessOfSession } from "@shared/domain/harness";
 import type { Locale } from "@shared/domain/settings";
 import type { SessionSummary } from "@shared/protocol/types";
 
 import { formatRelativeTime, useT } from "../../../i18n";
+import { canArchive } from "../../../app/session-harness";
 import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
@@ -95,7 +96,8 @@ export function SessionRowText({
 	mark?: RowMark;
 }) {
 	const harness = harnessOfSession(entry);
-	const harnessLabel = HARNESS_DISPLAY_NAMES[harness];
+	const harnesses = usePiStore((state) => state.harnesses);
+	const harnessLabel = harnessDisplayName(harness, harnesses);
 	return (
 		<span className="session-row-text">
 			<span
@@ -303,6 +305,7 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 	const openWorkspaceSession = usePiStore((state) => state.openWorkspaceSession);
 	const toggleSelection = usePiStore((state) => state.toggleSelection);
 	const renameSession = usePiStore((state) => state.renameSession);
+	const archivable = usePiStore((state) => canArchive(state, entry.path));
 	const archiveOne = usePiStore((state) => state.archiveOne);
 	const deleteOne = usePiStore((state) => state.deleteOne);
 	const forkIndent = Math.min(depth, 3) * 10;
@@ -384,7 +387,7 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 				onTogglePin={() => void togglePinnedSession(entry.path)}
 				pinned={pinned}
 				onRename={canRename ? startRename : undefined}
-				onArchive={harness === "pi" ? () => void archiveOne(entry.path) : undefined}
+				onArchive={archivable ? () => void archiveOne(entry.path) : undefined}
 				onDelete={() => void deleteOne(entry.path)}
 				disabled={!ready}
 			/>

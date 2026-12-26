@@ -88,7 +88,7 @@ impl Agents {
         let mut cwd_changed = false;
         if !background {
             let _switch = self.switch.lock().unwrap();
-            ensure!(!self.draining.load(SeqCst), "pi is stopping");
+            ensure!(!self.draining.load(SeqCst), "agent is stopping");
             ensure!(!is_stale(seq), "Session switch superseded");
             cwd_changed = self.commit_active_locked(&a, previous, cwd);
         }
@@ -146,7 +146,7 @@ impl Agents {
         }
         let plan = {
             let _switch = self.switch.lock().unwrap();
-            ensure!(!self.draining.load(SeqCst), "pi is stopping");
+            ensure!(!self.draining.load(SeqCst), "agent is stopping");
             ensure!(!is_stale(seq), "Session switch superseded");
             let previous = self.active();
             let mut existing = file.and_then(|f| self.find(Some(f)));
@@ -315,7 +315,7 @@ impl Agents {
         };
 
         // Phase 2: prepare and boot the new agent without holding `self.switch`.
-        ensure!(!self.draining.load(SeqCst), "pi is stopping");
+        ensure!(!self.draining.load(SeqCst), "agent is stopping");
         ensure!(!is_stale(seq), "Session switch superseded");
         if requested_harness == HarnessId::Codex {
             if let Some(path) = file {
@@ -371,7 +371,7 @@ impl Agents {
             let _switch = self.switch.lock().unwrap();
             if self.draining.load(SeqCst) || is_stale(seq) {
                 let msg = if self.draining.load(SeqCst) {
-                    "pi is stopping"
+                    "agent is stopping"
                 } else {
                     "Session switch superseded"
                 };

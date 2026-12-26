@@ -58,27 +58,3 @@ describe("model grouping", () => {
 		expect(new Set(flattened)).toEqual(new Set(input));
 	});
 });
-
-describe("picker row detail", () => {
-	async function detail(): Promise<(model: ModelSummary) => string | null> {
-		const source = await import("../src/renderer/src/features/models/model");
-		return source.modelDetail;
-	}
-
-	it("drops the id when it only respells the display name", async () => {
-		// Providers derive the name from the id, so printing both said one name
-		// twice; case and space-vs-dash spelling are the same word.
-		const modelDetail = await detail();
-		expect(modelDetail(model("bigmodel", "glm-5.3-flash", "GLM-5.3-Flash"))).toBeNull();
-		expect(modelDetail(model("p", "deepseek-v4", "DeepSeek V4"))).toBeNull();
-		expect(modelDetail(model("p", "glm-5.3-flash"))).toBeNull();
-	});
-
-	it("keeps an id that says something the name doesn't", async () => {
-		// The dated revision is what set_model and the config files answer to.
-		const modelDetail = await detail();
-		expect(modelDetail(model("bailian", "deepseek-v4.1-flash-1017", "DeepSeek V4.1 Flash"))).toBe(
-			"deepseek-v4.1-flash-1017",
-		);
-	});
-});

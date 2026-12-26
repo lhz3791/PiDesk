@@ -194,6 +194,10 @@ export function createTauriBridge(
 		installAppUpdate: invoke("pi:app-update-install"),
 		restartForUpdate: invoke("pi:app-update-restart"),
 
+		listSkills: invoke("pi:skills-list"),
+		readSkill: invoke("pi:skills-read"),
+		deleteSkill: invoke("pi:skills-delete"),
+
 		listMcpServers: invoke("pi:mcp-list"),
 		saveMcpServer: invoke("pi:mcp-save"),
 		deleteMcpServer: invoke("pi:mcp-delete"),
@@ -216,6 +220,8 @@ export function createTauriBridge(
 		getMessages: invoke("pi:get-messages"),
 		getMessagesPage: invoke("pi:get-messages-page"),
 		getAvailableModels: invoke("pi:get-models"),
+		getModelFavorites: invoke("pi:get-model-favorites"),
+		setModelFavorite: invoke("pi:set-model-favorite"),
 		setModel: invoke("pi:set-model"),
 		cycleModel: invoke("pi:cycle-model"),
 		getAvailableThinkingLevels: invoke("pi:get-thinking-levels"),

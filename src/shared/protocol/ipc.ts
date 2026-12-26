@@ -51,6 +51,8 @@ import type {
 	SessionState,
 	SessionStats,
 	SessionSummary,
+	SkillPreview,
+	SkillSummary,
 	StartOptions,
 	SystemNotification,
 	ThinkingLevel,
@@ -89,6 +91,10 @@ export interface PiInvokeMap {
 	"pi:app-update-install": { args: []; result: AppUpdateInstallResult };
 	"pi:app-update-restart": { args: []; result: void };
 
+	"pi:skills-list": { args: [kernel: KernelId, cwd: string]; result: SkillSummary[] };
+	"pi:skills-read": { args: [kernel: KernelId, cwd: string, id: string]; result: SkillPreview };
+	"pi:skills-delete": { args: [kernel: KernelId, cwd: string, id: string]; result: void };
+
 	"pi:mcp-list": { args: [harnessId?: HarnessId]; result: McpConfig };
 	"pi:mcp-save": { args: [input: McpServerInput, harnessId?: HarnessId]; result: McpConfig };
 	"pi:mcp-delete": { args: [name: string, harnessId?: HarnessId]; result: McpConfig };
@@ -117,6 +123,8 @@ export interface PiInvokeMap {
 	"pi:get-messages": { args: [sessionKey: string]; result: TranscriptMessage[] };
 	"pi:get-messages-page": { args: [sessionKey: string, before: number, limit?: number]; result: TranscriptPage };
 	"pi:get-models": { args: []; result: ModelSummary[] };
+	"pi:get-model-favorites": { args: [sessionKey: string]; result: string[] };
+	"pi:set-model-favorite": { args: [sessionKey: string, model: DefaultModel, enabled: boolean]; result: string[] };
 	"pi:set-model": { args: [provider: string, modelId: string]; result: void };
 	"pi:cycle-model": { args: []; result: { provider: string; id: string } | null };
 	"pi:get-thinking-levels": { args: []; result: ThinkingLevel[] };
@@ -137,7 +145,7 @@ export interface PiInvokeMap {
 	"pi:live-session": { args: []; result: LiveSession | undefined };
 	"pi:live-sessions": { args: []; result: LiveSession[] };
 	"pi:delete-sessions": { args: [paths: string[]]; result: DeleteSessionsResult };
-	"pi:get-stats": { args: []; result: SessionStats };
+	"pi:get-stats": { args: [sessionKey?: string]; result: SessionStats };
 	"pi:rename-session": { args: [path: string, name: string]; result: void };
 	"pi:compact": { args: [instructions?: string]; result: CompactOutcome };
 	"pi:get-fork-messages": { args: []; result: ForkMessage[] };
@@ -165,7 +173,7 @@ export interface PiInvokeMap {
 	"pi:git-commit-files": { args: [cwd: string, hash: string]; result: GitChange[] | null };
 	"pi:git-branches": { args: [cwd: string]; result: GitBranches | null };
 	"pi:git-checkout": { args: [cwd: string, branch: string]; result: BranchCheckoutResult };
-	"pi:git-quick-commit": { args: [cwd: string]; result: QuickCommitResult };
+	"pi:git-quick-commit": { args: [cwd: string, sessionKey: string]; result: QuickCommitResult };
 
 	/** Puts text on the desktop clipboard; the renderer has no other way to do it. */
 	"app:copy-text": { args: [text: string]; result: void };

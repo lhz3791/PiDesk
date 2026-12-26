@@ -4,9 +4,10 @@ import { applyDocumentTitle } from "../../app/document-title";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
-import { applyToolPatches, interruptedItem, nextId, reduceEvent } from "./model";
+import { interruptedItem, timingFields, transcriptPatch } from "./model";
 import {
 	bufferSessionEvent,
+	restoredPane,
 	forgetBackgroundSampler,
 	isReplayingBufferedEvents,
 	markSessionUsed,
@@ -16,7 +17,7 @@ import {
 import { notifyRunComplete } from "./notifications";
 import { handleSessionProgress } from "./progress";
 import { foldTimingEvent } from "./timing";
-import { foldPaneEvent } from "../split/model";
+import { foldPaneEvent, ownsSession } from "../split/model";
 import { alignQueueKind } from "./lib/queue";
 
 /** Holds the repeated reads one turn triggers to one per window. */
@@ -76,12 +77,23 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 		// A pane is on screen just like the active column: its run finishing needs no
 		// green dot and no banner, because the user watched it happen.
 		const isBackground = event.sessionKey !== undefined && event.sessionKey !== state.activeSessionKey;
-		const paneEntry = state.extraPanes.find(
-			(entry) =>
-				(event.sessionKey !== undefined && entry.sessionKey === event.sessionKey) ||
-				(event.sessionPath !== undefined && entry.path === event.sessionPath),
-		);
+		const paneEntry = state.extraPanes.find((entry) => ownsSession(entry, event));
 		const shownInPane = paneEntry !== undefined;
+		// A retired child's late events still carry the same file path.
+		if (
+			isBackground &&
+			event.sessionPath &&
+			!paneEntry &&
+			(state.activePath === event.sessionPath || state.extraPanes.some((pane) => pane.path === event.sessionPath))
+		)
+			return;
+		if (
+			event.type === "session_stats" &&
+			event.stats.sessionFile &&
+			event.sessionPath &&
+			event.stats.sessionFile !== event.sessionPath
+		)
+			return;
 
 		// A replay of this session's buffered events is still folding; handling a
 		// live event now would fold it ahead of older ones. It joins the queue and
@@ -166,20 +178,34 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 
 			// A background run still fills its row's dot, so its deltas are measured here;
 			// the transcript itself stays buffered below.
-			measureBackgroundRate(event, now);
+			if (!paneEntry) measureBackgroundRate(event, now);
 
 			// A split pane is a second live transcript: it folds its own process's events
 			// instead of buffering them, so every pane streams while the main column
 			// keeps the session the user is typing into.
 			if (paneEntry) {
-				const view = foldPaneEvent(paneEntry.view, event, now);
+				const previous =
+					!paneEntry.sessionKey && event.sessionKey
+						? (restoredPane(event.sessionKey) ?? paneEntry.view)
+						: paneEntry.view;
+				const view = foldPaneEvent(previous, event, now);
 				set((prev) => ({
+					...(view.rate !== undefined && view.rate !== previous.rate
+						? { sessionRates: { ...prev.sessionRates, [paneEntry.path]: view.rate } }
+						: {}),
 					extraPanes: prev.extraPanes.map((entry) =>
 						entry.path === paneEntry.path
 							? { ...entry, sessionKey: entry.sessionKey ?? event.sessionKey, view }
 							: entry,
 					),
 				}));
+				if (
+					event.type === "agent_settled" ||
+					event.type === "compaction_end" ||
+					(event.type === "message_end" && event.message.role === "assistant") ||
+					(event.type === "response_usage" && event.streamedOutput !== undefined)
+				)
+					void get().refreshSplitStats(paneEntry.path);
 				return;
 			}
 
@@ -292,12 +318,8 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 				// The wait was for the turn that is now starting.
 				autoContinue: prev.autoContinue?.sessionKey === event.sessionKey ? null : prev.autoContinue,
 				liveRate: undefined,
-				rateDetails: undefined,
-				rateSample: undefined,
-				rateStartedAt: undefined,
-				firstTokenAt: undefined,
-				lastTokenAt: undefined,
-				ttft: undefined,
+				...timingFields(),
+				charsPerToken: prev.charsPerToken,
 				// A new run restarts the task timer; the previous run's length is gone
 				// because the bar describes the work on screen.
 				runStartedAt: now,
@@ -343,58 +365,10 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 			return;
 		}
 
-		const reduction = reduceEvent(event, state.streaming);
-
-		// One store write per event. Every field below is computed from the state
-		// captured on entry (the handler is synchronous), and folding them together
-		// keeps a streamed delta from notifying subscribers several times over.
-		const nextStreaming = reduction.streaming === undefined ? state.streaming : reduction.streaming;
-		const patch: Partial<PiStore> = foldTimingEvent(event, state, nextStreaming, now);
-
-		if (reduction.streaming !== undefined) patch.streaming = reduction.streaming;
-
-		if (reduction.append?.length) {
-			patch.items = [...state.items, ...reduction.append];
-		}
-
-		if (reduction.userEcho) {
-			const echo = reduction.userEcho;
-			// Prefer a pending row with the same text. Falling back to the first pending
-			// row keeps extension-transformed echoes working, without letting a stale row
-			// from a handled prompt consume this message's echo.
-			const matching = state.items.findIndex(
-				(item) => item.kind === "user" && item.streaming && item.text === echo.text,
-			);
-			const index =
-				matching !== -1 ? matching : state.items.findIndex((item) => item.kind === "user" && item.streaming);
-			if (index === -1) {
-				// A user message we did not originate (extension or resumed run).
-				patch.items = [
-					...state.items,
-					{
-						id: nextId("user"),
-						kind: "user" as const,
-						...echo,
-					},
-				];
-			} else {
-				const items = [...state.items];
-				const current = items[index]!;
-				items[index] = {
-					...current,
-					...echo,
-					displayKey: echo.displayKey,
-					images: echo.displayKey || echo.images?.length ? echo.images : current.images,
-					streaming: false,
-				};
-				patch.items = items;
-			}
-		}
-
-		if (reduction.toolPatches?.length) {
-			patch.tools = applyToolPatches(state.tools, reduction.toolPatches);
-		}
-
+		// Publish the transcript and timing together so a delta costs one store write.
+		const patch = transcriptPatch(state, event);
+		const stream = patch.streaming === undefined ? state.streaming : patch.streaming;
+		Object.assign(patch, foldTimingEvent(event, state, stream, now));
 		if (Object.keys(patch).length > 0) set(patch);
 	};
 }

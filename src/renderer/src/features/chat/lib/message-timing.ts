@@ -1,4 +1,4 @@
-import type { AgentEvent } from "@shared/protocol/types";
+import type { AgentEvent, SessionState } from "@shared/protocol/types";
 import { assistantChars, type StreamingState } from "./transcript";
 import {
 	DEFAULT_CHARS_PER_TOKEN,
@@ -10,7 +10,6 @@ import {
 } from "./throughput";
 import {
 	emptyRateWindow,
-	finishRate,
 	matchingOutput,
 	observeRate,
 	reconcileResponses,
@@ -57,7 +56,8 @@ export function foldMessageTiming(
 	// own message) starts the wait here instead; a reading still on screen belongs
 	// to the finished turn, so this message begins a new wait.
 	if (event.type === "message_start" && event.message.role === "assistant") {
-		const freshWait = state.ttft !== undefined || state.rateStartedAt === undefined;
+		// ACP can split an assistant message to echo steering within one turn.
+		const freshWait = state.rateStartedAt === undefined || (state.ttft !== undefined && event.message.api !== "acp");
 		return {
 			rateSample: emptyRateWindow(now),
 			...(freshWait ? { rateStartedAt: now, ttft: undefined } : {}),
@@ -120,7 +120,7 @@ export function foldMessageTiming(
 		const hasOutput = chars > 0 || (event.message.usage?.output ?? 0) > 0;
 		return {
 			...settleFirstTokenWait(state.rateStartedAt, state.ttft, now, hasOutput, event.message.stopReason),
-			...finishSample(state, chars, output),
+			...finishSample(state, chars, output, now),
 		};
 	}
 
@@ -137,12 +137,49 @@ export function foldMessageTiming(
 	return {};
 }
 
-function finishSample(state: MessageTiming, chars: number, output: number | undefined): TimingPatch {
-	const rate = finishRate(state.rateSample, output, state.firstTokenAt, state.lastTokenAt);
+function finishSample(state: MessageTiming, chars: number, output: number | undefined, now: number): TimingPatch {
+	const { rate, details } = reconcileResponses(
+		{ type: "response_usage", streamedOutput: output },
+		state.rateSample,
+		state.firstTokenAt,
+		state.lastTokenAt,
+		now,
+	);
+	// Pi can also deliver complete non-streaming messages suitable for calibration.
 	const charsPerToken = calibrateCharsPerToken(state.charsPerToken, chars, matchingOutput(output, chars));
-
 	return {
-		...(rate ? { rate, rateDetails: undefined } : {}),
+		...(rate ? { rate, rateDetails: details } : {}),
 		...(charsPerToken !== undefined && charsPerToken !== state.charsPerToken ? { charsPerToken } : {}),
 	};
+}
+
+interface ProgressState {
+	session: SessionState | null;
+	runStartedAt?: number;
+	runSettledAt?: number;
+	ttft?: number;
+	rateStartedAt?: number;
+}
+
+/** Time neither compaction nor retry backoff as a wait for provider output. */
+export function progressPatch(state: ProgressState, event: AgentEvent, now: number): Partial<ProgressState> {
+	const patch: Partial<ProgressState> = {};
+	if (event.type === "compaction_start" || event.type === "compaction_end") {
+		if (state.session) patch.session = { ...state.session, isCompacting: event.type === "compaction_start" };
+	}
+	if (state.ttft !== undefined) return patch;
+	if (event.type === "auto_retry_start" || event.type === "compaction_start") {
+		if (state.rateStartedAt !== undefined) patch.rateStartedAt = undefined;
+	} else if (event.type === "compaction_end") {
+		const inRun = state.session?.isStreaming || (state.runStartedAt !== undefined && state.runSettledAt === undefined);
+		if (
+			inRun &&
+			event.reason === "threshold" &&
+			!event.aborted &&
+			!event.errorMessage &&
+			state.rateStartedAt === undefined
+		)
+			patch.rateStartedAt = now;
+	}
+	return patch;
 }

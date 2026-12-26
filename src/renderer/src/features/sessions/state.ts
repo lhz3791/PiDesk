@@ -1,5 +1,6 @@
 import { errorMessage } from "@shared/domain/errors";
 
+import { canArchive } from "../../app/session-harness";
 import { useUiStore } from "../../app/settings-store";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
@@ -155,7 +156,7 @@ export function createSessionActions(
 		},
 
 		async archiveSessions(paths) {
-			if (paths.length === 0) return;
+			if (!paths.length || !paths.every((path) => canArchive(get(), path))) return;
 			const owners = projectKeysFor(get(), paths);
 			set({ archivingSessions: true });
 			try {

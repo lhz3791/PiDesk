@@ -40,6 +40,15 @@ export function McpIcon() {
 	);
 }
 
+export function SkillsIcon() {
+	return (
+		<Icon>
+			<path className="icon-surface" d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1Z" />
+			<path d="M12 6v14M5 9l4 1m6 0 4-1" />
+		</Icon>
+	);
+}
+
 export function GlobeIcon() {
 	return (
 		<Icon>

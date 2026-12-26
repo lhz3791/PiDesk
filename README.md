@@ -89,13 +89,13 @@ Review an inline diff alongside the Git file tree and commit history. Drag anoth
 
 | Shortcut | Action |
 | --- | --- |
-| `Enter` | Send prompt (steers immediately when a run is active) |
+| `Enter` | Send a prompt or steer an active reply when supported |
 | `Shift+Enter` | Insert newline |
 | `Esc` | Abort active run / close menu or dialog / exit selection mode |
-| `Cmd/Ctrl+N` | New session |
+| `Cmd/Ctrl+N` | Start a session with the active CLI |
 | `Cmd/Ctrl+O` | Open workspace folder |
 | `Cmd/Ctrl+F` | Search inside the current transcript |
-| `Cmd/Ctrl+P` | Cycle scoped models |
+| `Cmd/Ctrl+P` | Cycle models in the active CLI (Pi and OpenCode use favorites when set) |
 | `Cmd/Ctrl+1..9` | Jump to an open workspace folder |
 | `Cmd/Ctrl+S` | Save the open file in edit mode |
 | `Cmd/Ctrl+A` | Select all sessions (in selection mode) |

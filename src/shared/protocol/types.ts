@@ -72,6 +72,7 @@ export interface ModelSummary {
 	id: string;
 	name: string;
 	provider: string;
+	providerName?: string;
 	api: string;
 	reasoning: boolean;
 	input: string[];
@@ -710,7 +711,7 @@ export interface RevertOutcome {
 }
 
 export interface PromptAccepted {
-	disposition: "started" | "queued" | "handled";
+	disposition: "started" | "queued" | "handled" | "steered";
 }
 
 export interface ProjectTrustState {
@@ -817,6 +818,21 @@ export interface BootstrapPayload {
 	harnesses?: HarnessInfo[];
 	/** Persisted default harness selected by the user. */
 	defaultHarness?: HarnessId;
+}
+
+/** A discovered local installation. Only its opaque id is accepted for reads and deletion. */
+export interface SkillSummary {
+	id: string;
+	name: string;
+	description: string;
+	path: string;
+	scope: "user" | "shared" | "project";
+	kind: "directory" | "file" | "link";
+}
+
+export interface SkillPreview {
+	content: string;
+	truncated: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1280,6 +1296,10 @@ export interface PiBridge {
 	/** Relaunches the installed PiDesk build after an update was installed. */
 	restartForUpdate(): Promise<void>;
 
+	listSkills(kernel: KernelId, cwd: string): Promise<SkillSummary[]>;
+	readSkill(kernel: KernelId, cwd: string, id: string): Promise<SkillPreview>;
+	deleteSkill(kernel: KernelId, cwd: string, id: string): Promise<void>;
+
 	/** User-level MCP servers of the active or selected agent. */
 	listMcpServers(harnessId?: HarnessId): Promise<McpConfig>;
 	/** Adds an MCP server, or updates and optionally renames one. */
@@ -1318,6 +1338,8 @@ export interface PiBridge {
 	getMessages(sessionKey: string): Promise<TranscriptMessage[]>;
 	getMessagesPage?(sessionKey: string, before: number, limit?: number): Promise<TranscriptPage>;
 	getAvailableModels(): Promise<ModelSummary[]>;
+	getModelFavorites(sessionKey: string): Promise<string[]>;
+	setModelFavorite(sessionKey: string, model: DefaultModel, enabled: boolean): Promise<string[]>;
 	setModel(provider: string, modelId: string): Promise<void>;
 	cycleModel(): Promise<{ provider: string; id: string } | null>;
 	getAvailableThinkingLevels(): Promise<ThinkingLevel[]>;
@@ -1356,7 +1378,7 @@ export interface PiBridge {
 	/** Every session with a live pi process, including background runs. */
 	getLiveSessions(): Promise<LiveSession[]>;
 	deleteSessions(paths: string[]): Promise<DeleteSessionsResult>;
-	getSessionStats(): Promise<SessionStats>;
+	getSessionStats(sessionKey?: string): Promise<SessionStats>;
 	renameSession(path: string, name: string): Promise<void>;
 	compact(customInstructions?: string): Promise<CompactOutcome>;
 	/** User messages the active session can be forked from. */
@@ -1406,7 +1428,7 @@ export interface PiBridge {
 	/** Checks out a local branch; the failure reason travels as data. */
 	gitCheckout(cwd: string, branch: string): Promise<BranchCheckoutResult>;
 	/** AI-summarizes the worktree, commits every change and pushes when a remote exists. */
-	gitQuickCommit(cwd: string): Promise<QuickCommitResult>;
+	gitQuickCommit(cwd: string, sessionKey: string): Promise<QuickCommitResult>;
 
 	/**
 	 * Copies text through the main process.

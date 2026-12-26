@@ -13,7 +13,7 @@ export function SessionHeaderActions({
 	showStatus = true,
 	beforeAction,
 	ready,
-	contextKnown = true,
+	panePath,
 }: {
 	/** The selected pane already names its own state, so only the topbar shows the pill. */
 	showStatus?: boolean;
@@ -24,19 +24,14 @@ export function SessionHeaderActions({
 	beforeAction?: () => Promise<boolean>;
 	/** Override the global readiness for a pane whose process is starting or dead. */
 	ready?: boolean;
-	/** A background pane has no per-session stats; hide the active session's numbers. */
-	contextKnown?: boolean;
+	panePath?: string;
 }) {
 	const storeStatus = usePiStore((state) => state.status);
 	const compact = usePiStore((state) => state.compact);
-	// Primitives, not `stats.contextUsage`: the gauge sits in the header, and the object
-	// changes identity on every stats refresh, which would re-render every subscriber.
-	const storeTokens = usePiStore((state) => state.stats?.contextUsage?.tokens ?? null);
-	const storeWindow = usePiStore((state) => state.stats?.contextUsage?.contextWindow ?? null);
-	const storePercent = usePiStore((state) => state.stats?.contextUsage?.percent ?? null);
-	const contextTokens = contextKnown ? storeTokens : null;
-	const contextWindow = contextKnown ? storeWindow : null;
-	const contextPercent = contextKnown ? storePercent : null;
+	const context = usePiStore(
+		(state) =>
+			(panePath ? state.extraPanes.find((pane) => pane.path === panePath)?.view.stats : state.stats)?.contextUsage,
+	);
 	const enabled = ready ?? storeStatus === "ready";
 
 	return (
@@ -46,9 +41,9 @@ export function SessionHeaderActions({
 			    holds and costs, the outline for what it contains. A background pane
 			    focuses itself before either card reads its data. */}
 			<SessionInsightsControl
-				contextTokens={contextTokens}
-				contextWindow={contextWindow}
-				contextPercent={contextPercent}
+				contextTokens={context?.tokens ?? null}
+				contextWindow={context?.contextWindow ?? null}
+				contextPercent={context?.percent ?? null}
 				enabled={enabled}
 				onCompact={() => void compact()}
 				beforeAction={beforeAction}

@@ -6,9 +6,7 @@ use std::path::{Path, PathBuf};
 
 mod cli;
 pub(crate) use cli::invalidate_version;
-use cli::{
-    classify_opencode_version_output, find_on_path, opencode_candidates, run_version_probe,
-};
+use cli::{classify_opencode_version_output, find_on_path, opencode_candidates, run_version_probe};
 
 const ACP_PREFIX: &str = "acp://";
 
@@ -82,7 +80,6 @@ impl HarnessId {
         }
     }
 
-    #[cfg(test)]
     pub fn protocol(self) -> HarnessProtocol {
         match self {
             HarnessId::Pi => HarnessProtocol::PiRpc,
@@ -165,7 +162,7 @@ pub fn pi_capabilities() -> Value {
     })
 }
 
-pub fn acp_default_capabilities() -> Value {
+pub fn acp_default_capabilities(id: HarnessId) -> Value {
     json!({
         "listSessions": true,
         "loadSession": true,
@@ -183,33 +180,30 @@ pub fn acp_default_capabilities() -> Value {
         "providerSettings": true,
         "mcpSettings": true,
         "projectTrust": false,
-        "quickCommit": false,
+        "quickCommit": id == HarnessId::OpenCode,
         "configOptions": true,
     })
 }
 
 pub fn codex_capabilities() -> Value {
-    let mut caps = acp_default_capabilities();
+    let mut caps = acp_default_capabilities(HarnessId::Codex);
+    caps["quickCommit"] = json!(true);
     caps["directSteering"] = json!(true);
     caps["renameSession"] = json!(true);
     caps["compact"] = json!(true);
     caps
 }
 
-pub fn capabilities_for_protocol(protocol: HarnessProtocol) -> Value {
+pub fn capabilities_for_protocol(id: HarnessId, protocol: HarnessProtocol) -> Value {
     match protocol {
         HarnessProtocol::PiRpc => pi_capabilities(),
         HarnessProtocol::CodexAppServer => codex_capabilities(),
-        HarnessProtocol::Acp => acp_default_capabilities(),
+        HarnessProtocol::Acp => acp_default_capabilities(id),
     }
 }
 
 pub fn capabilities_for(id: HarnessId) -> Value {
-    match id {
-        HarnessId::Pi => pi_capabilities(),
-        HarnessId::Codex => codex_capabilities(),
-        _ => acp_default_capabilities(),
-    }
+    capabilities_for_protocol(id, id.protocol())
 }
 
 #[derive(Debug, Clone)]
@@ -230,7 +224,7 @@ impl ProbedHarness {
             "shortLabel": self.id.short_label(),
             "protocol": self.protocol.as_str(),
             "available": self.available,
-            "capabilities": capabilities_for_protocol(self.protocol),
+            "capabilities": capabilities_for_protocol(self.id, self.protocol),
         });
         if let Some(version) = &self.version {
             v["version"] = Value::String(version.clone());
@@ -426,6 +420,19 @@ mod tests {
         assert!(spawn_spec(HarnessId::Claude, exe).unwrap().1.is_empty());
         assert!(spawn_spec(HarnessId::Codex, exe).unwrap().1.is_empty());
         assert!(spawn_spec(HarnessId::Pi, exe).is_err());
+    }
+
+    #[test]
+    fn quick_commit_requires_a_native_one_shot_command() {
+        for id in HarnessId::VISIBLE {
+            assert_eq!(capabilities_for(id)["quickCommit"], true);
+        }
+        for id in [HarnessId::Codex, HarnessId::Gemini, HarnessId::Claude] {
+            assert_eq!(
+                capabilities_for_protocol(id, HarnessProtocol::Acp)["quickCommit"],
+                false
+            );
+        }
     }
 
     #[test]

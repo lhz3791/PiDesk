@@ -34,6 +34,7 @@ describe("settings popover", () => {
 		expect(settings).not.toContain("setDefaultHarness");
 		expect(settings).toContain("setProvidersOpen");
 		expect(settings).toContain("setMcpOpen");
+		expect(settings).toContain("setSkillsOpen");
 		expect(settings).not.toContain("ResourcesDialog");
 		expect(settings).not.toContain("EnvironmentDialog");
 		expect(settings).not.toContain("WebAccessMenu");

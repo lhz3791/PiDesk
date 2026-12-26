@@ -157,8 +157,8 @@ impl Agents {
         prepare_acp: impl FnOnce(crate::harness::HarnessId, &str, Option<&str>) -> Result<Arc<Agent>>,
     ) -> Result<Value> {
         let _guard = self.switch.lock().unwrap();
-        ensure!(!self.draining.load(SeqCst), "pi is stopping");
-        let old = self.active().context("pi is not running")?;
+        ensure!(!self.draining.load(SeqCst), "agent is stopping");
+        let old = self.active().context("agent is not running")?;
         ensure!(old.key() == key, "Session changed");
         ensure!(!old.busy(), "Session is busy");
         let state = if old.ready.load(SeqCst) {

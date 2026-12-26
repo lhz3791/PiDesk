@@ -7,6 +7,7 @@
  */
 import { errorMessage, stripAnsi } from "@shared/domain/errors";
 
+import { harnessDisplayName, isHarnessId, type HarnessId } from "@shared/domain/harness";
 import { t } from "../../i18n";
 
 export interface PresentedError {
@@ -36,15 +37,25 @@ function isBenignInternalError(text?: string): boolean {
 	return Boolean(text && BENIGN_INTERNAL.test(text));
 }
 
-function detectCliName(text: string): string {
-	if (/opencode/i.test(text)) return "OpenCode";
-	if (/codex/i.test(text)) return "Codex CLI";
-	if (/claude/i.test(text)) return "Claude Code";
-	if (/gemini/i.test(text)) return "Gemini CLI";
-	return "pi";
+function missingCli(text: string, harness?: HarnessId): PresentedError {
+	// Prefer the session owner. A directory named "pi" is not an executable name.
+	const words = text
+		.toLowerCase()
+		.split(/\s+/)
+		.map((word) => word.split(/[\\/]/).at(-1) ?? "");
+	const id =
+		harness ??
+		words
+			.join(" ")
+			.split(/[^a-z0-9]+/)
+			.find(isHarnessId);
+	return {
+		message: id ? t("error.cliMissing", { name: harnessDisplayName(id) }) : t("error.unknownKernel"),
+		detail: t("error.cliMissingHint"),
+	};
 }
 
-function classifyKnownError(text: string): PresentedError | null {
+function classifyKnownError(text: string, harness?: HarnessId): PresentedError | null {
 	if (/kernel update in progress/i.test(text)) return { message: t("kernel.busy") };
 	if (text === "Codex thread retained by PiDesk") {
 		return { message: t("error.codexThreadRetained"), detail: t("error.codexThreadRetainedHint") };
@@ -60,8 +71,7 @@ function classifyKnownError(text: string): PresentedError | null {
 			text,
 		)
 	) {
-		const name = detectCliName(text);
-		return { message: t("error.cliMissing", { name }), detail: t("error.cliMissingHint", { name }) };
+		return missingCli(text, harness);
 	}
 	if (
 		/process is not running|app-server is not running|process exited|is not running|is stopping|no process owns/i.test(
@@ -126,7 +136,7 @@ function isRawTechnicalError(text: string): boolean {
  * Formats an error for display in notices, banners, and status bars.
  * Returns `null` when a benign internal cancellation should stay silent.
  */
-export function presentError(message?: string, detail?: string): PresentedError | null {
+export function presentError(message?: string, detail?: string, harness?: HarnessId): PresentedError | null {
 	const cleanMsg = sanitize(message);
 	const cleanDetail = sanitize(detail);
 	if (isBenignInternalError(cleanMsg) || isBenignInternalError(cleanDetail)) return null;
@@ -135,11 +145,11 @@ export function presentError(message?: string, detail?: string): PresentedError 
 	}
 	const isUpstreamStderr = cleanMsg === t("store.upstreamError");
 	if (cleanMsg) {
-		const known = classifyKnownError(cleanMsg);
+		const known = classifyKnownError(cleanMsg, harness);
 		if (known) return known;
 	}
 	if (cleanDetail && !isUpstreamStderr) {
-		const known = classifyKnownError(cleanDetail);
+		const known = classifyKnownError(cleanDetail, harness);
 		if (known) {
 			if (cleanMsg && !isRawTechnicalError(cleanMsg)) {
 				return {
@@ -160,8 +170,8 @@ export function presentError(message?: string, detail?: string): PresentedError 
 }
 
 /** Formats a caught error as a single readable string for inline dialog banners. */
-export function presentErrorText(error: unknown): string {
-	const presented = presentError(errorMessage(error));
+export function presentErrorText(error: unknown, harness?: HarnessId): string {
+	const presented = presentError(errorMessage(error), undefined, harness);
 	if (!presented) return "";
 	return presented.detail ? `${presented.message} — ${presented.detail}` : presented.message;
 }

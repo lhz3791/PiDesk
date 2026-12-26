@@ -22,7 +22,21 @@ use std::{
 
 pub(crate) const FRAME_LIMIT_ERROR: &str = "ACP response exceeded the RPC frame limit";
 
-type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<std::result::Result<Value, String>>>>>;
+type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Result<Value>>>>>;
+
+#[derive(Debug)]
+pub(crate) struct RpcError {
+    pub code: Option<i64>,
+    message: String,
+}
+
+impl std::fmt::Display for RpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for RpcError {}
 
 pub enum AcpIncoming {
     Notification {
@@ -126,7 +140,7 @@ impl AcpRpc {
                 if overflow {
                     if let Some(id) = overflow_jsonrpc_id(&buf) {
                         if let Some(sender) = replies.lock().unwrap().remove(&id) {
-                            let _ = sender.send(Err(FRAME_LIMIT_ERROR.to_owned()));
+                            let _ = sender.send(Err(anyhow::anyhow!(FRAME_LIMIT_ERROR)));
                         }
                     }
                     continue;
@@ -174,7 +188,11 @@ impl AcpRpc {
                             .as_str()
                             .unwrap_or("RPC request failed")
                             .to_owned();
-                        Err(msg)
+                        Err(RpcError {
+                            code: err["code"].as_i64(),
+                            message: msg,
+                        }
+                        .into())
                     } else {
                         Ok(frame
                             .get_mut("result")
@@ -235,7 +253,7 @@ impl AcpRpc {
                 anyhow::anyhow!("ACP process exited during {method}")
             })?,
         };
-        received.map_err(|msg| anyhow::anyhow!("{msg}"))
+        received
     }
 
     pub fn notify(&self, method: &str, params: Value) -> Result<()> {

@@ -108,14 +108,22 @@ describe("new session limit", () => {
 		store.getState().handleEvent(userMessage("oc", path));
 
 		bridge.newSession.mockResolvedValueOnce({ ...ready("oc2", "acp://opencode/next"), harnessId: "opencode" });
-		await store.getState().newSession({ harnessId: store.getState().activeHarness });
+		await store.getState().newSession();
 		expect(bridge.newSession).toHaveBeenNthCalledWith(2, "/w", "opencode");
 		expect(store.getState().activeHarness).toBe("opencode");
 		expect(useUiStore.getState()).toMatchObject({ defaultHarness: "pi", dirty: false });
 
-		await store.getState().newSession();
+		await store.getState().newSession({ harnessId: "pi" });
 		expect(bridge.newSession).toHaveBeenLastCalledWith("/w");
 		expect(store.getState().activeHarness).toBe("pi");
+	});
+
+	it("rejects mixed archive selections before replacing the active chat", async () => {
+		const store = await freshStore();
+		store.setState({ activePath: "/s/a.jsonl" });
+		await store.getState().archiveSessions(["/s/a.jsonl", "acp://opencode/other"]);
+		expect(bridge.newSession).not.toHaveBeenCalled();
+		expect(store.getState().activePath).toBe("/s/a.jsonl");
 	});
 
 	it("drops a failed resume's writer warning on a successful new chat but keeps other errors", async () => {

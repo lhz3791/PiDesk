@@ -9,12 +9,13 @@
 import type { PiStatusPayload } from "@shared/protocol/types";
 import { errorMessage } from "@shared/domain/errors";
 
+import { unavailable, harnessCapabilities } from "../../app/session-harness";
 import { useUiStore } from "../../app/settings-store";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
 import { presentError } from "../../shared/lib/error-display";
-import { timingFields } from "../chat/model";
+import { harnessOfSession } from "@shared/domain/harness";
 import { keyForCwd } from "../workspace/model";
 import {
 	emptyPaneView,
@@ -22,7 +23,8 @@ import {
 	moveSplitOrder,
 	splitPaths,
 	viewFromActive,
-	viewFromTranscript,
+	ownsSession,
+	mergePaneHistory,
 	type SplitPane as SplitPaneState,
 } from "./model";
 
@@ -31,12 +33,12 @@ function retention(panes: readonly SplitPaneState[]): string[] {
 	return panes.map((pane) => pane.sessionKey).filter((key): key is string => Boolean(key));
 }
 
-function syncRetention(panes: readonly SplitPaneState[]): void {
+async function syncRetention(panes: readonly SplitPaneState[]): Promise<void> {
 	// Older test bridges and a browser tab on an old desktop may not expose the
 	// retention call; a missing pin only costs the background grace period.
 	const bridge = window.pi as { retainSessions?: (keys: string[]) => Promise<void> };
 	if (typeof bridge.retainSessions !== "function") return;
-	void bridge.retainSessions(retention(panes)).catch(() => undefined);
+	await bridge.retainSessions(retention(panes)).catch(() => undefined);
 }
 
 function replacePane(
@@ -51,6 +53,7 @@ function replacePane(
 function captureActivePane(state: PiStore): SplitPaneState | undefined {
 	if (!state.activePath || !state.activeSessionKey) return undefined;
 	return {
+		openId: Symbol(),
 		path: state.activePath,
 		sessionKey: state.activeSessionKey,
 		cwd: state.cwd,
@@ -64,6 +67,13 @@ function captureActivePane(state: PiStore): SplitPaneState | undefined {
 /** Split view state and the session opens it performs. */
 export function createSplitActions(
 	api: StoreApi,
+	{
+		restoredPane,
+		savePane,
+	}: {
+		restoredPane: (key: string) => SplitPaneState["view"] | undefined;
+		savePane: (pane: SplitPaneState) => void;
+	},
 ): Pick<
 	PiStore,
 	| "extraPanes"
@@ -77,12 +87,43 @@ export function createSplitActions(
 	| "reorderSplitPanes"
 	| "forgetSplitPanes"
 	| "refreshSplitPane"
+	| "refreshSplitStats"
 	| "syncSplitRetention"
 > {
 	const { get, set } = api;
 
+	const opening = new Map<symbol, Promise<void>>();
+	const statsReads = new Map<string, symbol>();
+	let focusRequest = 0;
+	// Avoid opening a second child for a pane still loading its first page.
+	const waitForPane = async (pane: SplitPaneState) => {
+		const request = ++focusRequest;
+		const active = get().activeSessionKey;
+		await opening.get(pane.openId);
+		return (
+			request === focusRequest &&
+			get().activeSessionKey === active &&
+			get().extraPanes.some((entry) => entry.openId === pane.openId)
+		);
+	};
 	const update = (path: string, change: (pane: SplitPaneState) => SplitPaneState): void => {
 		set((state) => ({ extraPanes: replacePane(state.extraPanes, path, change) }));
+	};
+
+	const hydrate = async (pane: SplitPaneState) => {
+		const { path, sessionKey: key, openId } = pane;
+		if (!key || pane.status !== "ready") return;
+		void get().refreshSplitStats(path);
+		if (pane.view.historyReady || !window.pi.getMessagesPage) return;
+		const page = await window.pi.getMessagesPage(key, Number.MAX_SAFE_INTEGER);
+		update(path, (entry) =>
+			entry.openId === openId && entry.sessionKey === key && !entry.view.historyReady
+				? {
+						...entry,
+						view: mergePaneHistory(entry.view, page.messages, useUiStore.getState().locale, page.offset, page.total),
+					}
+				: entry,
+		);
 	};
 
 	return {
@@ -92,14 +133,14 @@ export function createSplitActions(
 		handleSplitStatus(payload: PiStatusPayload) {
 			if (!payload.sessionKey && !payload.sessionPath) return;
 			const key = payload.sessionKey;
-			const path = payload.sessionPath;
-			const pane = get().extraPanes.find(
-				(entry) => (key !== undefined && entry.sessionKey === key) || (path !== undefined && entry.path === path),
-			);
+			const pane = get().extraPanes.find((entry) => ownsSession(entry, payload));
 			if (!pane) return;
 			const ended = payload.status === "stopped" || payload.status === "error";
 			const paneMessage =
-				payload.status === "error" ? presentError(payload.message, payload.stderr)?.message : payload.message;
+				payload.status === "error"
+					? presentError(payload.message, payload.stderr, payload.harnessId ?? harnessOfSession({ path: pane.path }))
+							?.message
+					: payload.message;
 			update(pane.path, (entry) => ({
 				...entry,
 				sessionKey: key ?? entry.sessionKey,
@@ -114,16 +155,20 @@ export function createSplitActions(
 							: entry.view.session,
 				},
 			}));
-			syncRetention(get().extraPanes);
-			if (payload.status === "ready" && !payload.state && payload.sessionPath) {
-				void get().refreshSplitPane(payload.sessionPath);
-			}
+			void syncRetention(get().extraPanes)
+				.then(async () => {
+					const current = get().extraPanes.find((entry) => entry.openId === pane.openId);
+					if (!current || current.status !== "ready" || opening.has(current.openId)) return;
+					if (!payload.state) void get().refreshSplitPane(current.path);
+					await hydrate(current);
+				})
+				.catch(() => undefined);
 		},
 
 		async addSplitPane(path, cwd) {
 			if (!path) return;
 			const state = get();
-			if (state.runtimeMissing) {
+			if (unavailable(state, harnessOfSession({ path }))) {
 				const workspaceKey = keyForCwd(state.workspaces, cwd ?? state.cwd) ?? state.activeWorkspaceKey;
 				await get().openWorkspaceSession(workspaceKey, path);
 				return;
@@ -143,15 +188,22 @@ export function createSplitActions(
 			// action), so the default would pin it to the wrong one.
 			const target = cwd ?? state.cwd;
 			const workspaceKey = keyForCwd(state.workspaces, target) ?? state.activeWorkspaceKey;
+			const openId = Symbol();
+			let finished!: () => void;
+			opening.set(
+				openId,
+				new Promise((resolve) => {
+					finished = resolve;
+				}),
+			);
 			const pane: SplitPaneState = {
+				openId,
 				path,
 				cwd: target,
 				workspaceKey,
 				status: "starting",
 				view: emptyPaneView(),
 			};
-			// The pane appears at once and fills from the stored transcript; a remote
-			// read or a cold boot must not leave the grid waiting on an empty cell.
 			// Splitting is a chat action, so an open viewer hands the column back.
 			set((prev) => {
 				// The active column is the first cell of an empty order; a pane appended
@@ -169,64 +221,75 @@ export function createSplitActions(
 					sessionPreview: null,
 				};
 			});
-			const messages = await window.pi.readSessionMessages(path).catch(() => []);
-			if (messages.length > 0) {
-				// Events for an already-running process can fold while the file is being
-				// read; their view is newer than the stored transcript and must win.
-				update(path, (entry) =>
-					entry.view.items.length === 0 && entry.view.streaming === null
-						? { ...entry, view: viewFromTranscript(messages, useUiStore.getState().locale, entry.view.session) }
-						: entry,
-				);
-			}
-
+			const current = () => get().extraPanes.find((entry) => entry.openId === openId);
 			try {
-				// A populated pane would discard pi's full get_messages response.
-				// Keep the fallback for empty files, failed reads and hidden entries.
-				const current = get().extraPanes.find((entry) => entry.path === path);
-				if (!current) return;
-				const answer = current.view.items.length
+				// Native pages follow the live branch. Only older Pi bridges need a disk preview.
+				const legacy =
+					!window.pi.getMessagesPage && harnessCapabilities(harnessOfSession({ path }), state.harnesses).dormantPreview;
+				const disk = legacy ? await window.pi.readSessionMessages(path).catch(() => []) : [];
+				if (!current()) return;
+				const answer = disk.length
 					? await window.pi.openBackground(path, target, true)
 					: await window.pi.openBackground(path, target);
-				const presentedErr = answer.status === "error" ? presentError(answer.message, answer.stderr) : undefined;
+				if (!current()) return;
+				const presentedErr =
+					answer.status === "error"
+						? presentError(answer.message, answer.stderr, answer.harnessId ?? harnessOfSession({ path }))
+						: undefined;
 				update(path, (entry) => {
-					// Events can already have folded into the pane while the open was
-					// answering; only an empty pane takes the answer's transcript.
-					const transcript =
-						entry.view.items.length === 0 && answer.transcript
-							? viewFromTranscript(answer.transcript, useUiStore.getState().locale, answer.state ?? entry.view.session)
-							: undefined;
-					// A fast boot can announce `ready` while the open's cold answer is still
-					// on its way; that answer says `starting` and must not move the pane back.
+					const key = answer.sessionKey ?? entry.sessionKey;
 					const status = answer.status === "starting" && entry.status !== "starting" ? entry.status : answer.status;
+					const base = entry.sessionKey && key !== entry.sessionKey ? emptyPaneView() : entry.view;
+					const snapshot = !legacy && !entry.sessionKey && key && !answer.transcript ? restoredPane(key) : undefined;
+					const view = snapshot ?? base;
+					const messages = answer.transcript ?? (disk.length ? disk : undefined);
 					return {
 						...entry,
-						sessionKey: answer.sessionKey ?? entry.sessionKey,
+						sessionKey: key,
 						status,
 						message: status === entry.status ? entry.message : presentedErr ? presentedErr.message : answer.message,
-						view: transcript
-							? { ...transcript, ...timingFields(entry.view), rate: entry.view.rate, streaming: entry.view.streaming }
-							: answer.state
-								? { ...entry.view, session: answer.state }
-								: entry.view,
+						view: {
+							...(messages
+								? mergePaneHistory(
+										view,
+										messages,
+										useUiStore.getState().locale,
+										answer.transcriptOffset,
+										answer.transcriptTotal,
+									)
+								: view),
+							historyReady: !!messages || view.historyReady || !window.pi.getMessagesPage,
+							session: base.session ?? answer.state ?? view.session,
+						},
 					};
 				});
 				if (answer.status === "error") {
 					if (presentedErr) get().pushNotice("error", presentedErr.message, presentedErr.detail);
 					return;
 				}
-				syncRetention(get().extraPanes);
-				if (answer.status !== "ready") {
+				await syncRetention(get().extraPanes);
+				const opened = current();
+				if (!opened) return;
+				if (opened.status === "ready") {
+					await hydrate(opened);
+				} else {
 					// The boot's ready status can beat this answer into the renderer, and a
 					// pane that did not exist yet would have dropped it. A ready process is
 					// visible in the live listing, so read its state back instead of waiting.
 					const live = await window.pi.getLiveSessions().catch(() => []);
-					if (live.some((session) => session.sessionFile === path)) await get().refreshSplitPane(path);
+					if (current() && live.some((session) => session.sessionKey === opened.sessionKey))
+						await get().refreshSplitPane(path);
+					const ready = current();
+					if (ready) await hydrate(ready);
 				}
 			} catch (error) {
-				const presented = presentError(t("split.openFailed"), errorMessage(error));
+				if (!current()) return;
+				const presented = presentError(t("split.openFailed"), errorMessage(error), harnessOfSession({ path }));
 				update(path, (entry) => ({ ...entry, status: "error", message: presented?.message }));
 				if (presented) get().pushNotice("error", presented.message, presented.detail);
+			} finally {
+				opening.delete(openId);
+				finished();
 			}
 		},
 
@@ -243,33 +306,53 @@ export function createSplitActions(
 				get().pushNotice("warning", t("split.limit", { count: MAX_SPLIT_EXTRAS + 1 }));
 				return;
 			}
+			const captured = captureActivePane(before);
+			if (!captured || before.blankSessionPath === previous.path || before.dormant) {
+				await before.newSession({ cwd });
+				if (get().activePath !== previous.path && before.blankSessionPath !== previous.path)
+					await get().addSplitPane(previous.path, previous.cwd);
+				return;
+			}
+			// Pin before newSession can claim the idle child for a different session.
+			set({ extraPanes: [...before.extraPanes, captured] });
+			await syncRetention(get().extraPanes);
 			await before.newSession({ cwd });
-			// The press is a focus of the untouched blank (or a failed boot) when the
-			// column did not move; the session on screen then has no second pane. An
-			// untouched blank the open left behind is skipped too: it has nothing to
-			// read, and its process is the one the new session took over.
-			if (get().activePath === previous.path || before.blankSessionPath === previous.path) return;
-			await get().addSplitPane(previous.path, previous.cwd);
+			if (get().activePath === previous.path) {
+				set((state) => ({ extraPanes: state.extraPanes.filter((entry) => entry.path !== previous.path) }));
+				void syncRetention(get().extraPanes);
+			} else {
+				set((state) => ({
+					splitOrder: splitPaths(
+						state.activePath,
+						state.extraPanes.map((entry) => entry.path),
+						state.splitOrder,
+					),
+				}));
+			}
 		},
 
 		async focusSplitPane(path) {
+			const target = get().extraPanes.find((pane) => pane.path === path);
+			if (!target || path === get().activePath || !(await waitForPane(target))) return;
 			const before = get();
-			const target = before.extraPanes.find((pane) => pane.path === path);
-			if (!target || path === before.activePath) return;
 			const captured = captureActivePane(before);
 			const added = Boolean(captured && !before.extraPanes.some((pane) => pane.path === captured.path));
 			// Put the outgoing column in the grid before the switch. While it is still
 			// active the order renders it as the active cell, so the duplicate entry is
 			// invisible; after `commitOpen` removes the selected pane, the outgoing one
 			// is already in place and no cell blinks empty. The order itself never moves.
-			if (captured && added) set((state) => ({ extraPanes: [...state.extraPanes, captured] }));
+			if (captured && added) {
+				set((state) => ({ extraPanes: [...state.extraPanes, captured] }));
+				void syncRetention(get().extraPanes);
+			}
 			// `fromSplit` keeps switchSession from routing back into this action; the
 			// pane's folder rides along, because promoting a column of another project
 			// moves the view to that project.
 			await before.switchSession(path, { fromSplit: true, cwd: target.cwd });
 			if (get().activePath !== path) {
-				if (captured && added) {
+				if (captured && added && get().activePath === captured.path) {
 					set((state) => ({ extraPanes: state.extraPanes.filter((pane) => pane.path !== captured.path) }));
+					void syncRetention(get().extraPanes);
 				}
 				return;
 			}
@@ -295,13 +378,16 @@ export function createSplitActions(
 				before.extraPanes[0]?.path;
 			if (!next) return;
 			const nextPane = before.extraPanes.find((pane) => pane.path === next);
+			if (!nextPane || !(await waitForPane(nextPane))) return;
 			// `closeActive` tells commitOpen to drop the closed path from the order in
 			// the same update that promotes the next pane.
-			await before.switchSession(next, { fromSplit: true, closeActive: true, cwd: nextPane?.cwd });
+			await before.switchSession(next, { fromSplit: true, closeActive: true, cwd: nextPane.cwd });
 			syncRetention(get().extraPanes);
 		},
 
 		closeSplitPane(path) {
+			const pane = get().extraPanes.find((entry) => entry.path === path);
+			if (pane) savePane(pane);
 			set((state) => ({
 				extraPanes: state.extraPanes.filter((pane) => pane.path !== path),
 				splitOrder: state.splitOrder.filter((entry) => entry !== path),
@@ -328,13 +414,41 @@ export function createSplitActions(
 			syncRetention(get().extraPanes);
 		},
 
+		async refreshSplitStats(path) {
+			const pane = get().extraPanes.find((entry) => entry.path === path);
+			if (!pane?.sessionKey || pane.status !== "ready") return;
+			const read = Symbol();
+			statsReads.set(path, read);
+			try {
+				const stats = await window.pi.getSessionStats(pane.sessionKey);
+				if (statsReads.get(path) !== read) return;
+				if (!stats || (stats.sessionFile && stats.sessionFile !== path)) return;
+				update(path, (entry) =>
+					entry.sessionKey === pane.sessionKey && entry.openId === pane.openId && entry.view.stats === pane.view.stats
+						? { ...entry, view: { ...entry.view, stats } }
+						: entry,
+				);
+			} catch {
+				// Keep the last reading when a process is switching or lacks statistics.
+			} finally {
+				if (statsReads.get(path) === read) statsReads.delete(path);
+			}
+		},
+
 		async refreshSplitPane(path) {
-			if (!get().extraPanes.some((pane) => pane.path === path)) return;
+			const pane = get().extraPanes.find((entry) => entry.path === path);
+			if (!pane) return;
 			try {
 				// A read during a load answers for the session pi is leaving, so this is
 				// only safe once the process reported ready; the caller checks that.
 				const state = await window.pi.getState(path);
-				update(path, (entry) => ({ ...entry, view: { ...entry.view, session: state } }));
+				update(path, (entry) =>
+					entry.openId === pane.openId &&
+					entry.sessionKey === pane.sessionKey &&
+					entry.view.session === pane.view.session
+						? { ...entry, status: "ready", view: { ...entry.view, session: state } }
+						: entry,
+				);
 			} catch {
 				// Advisory: the pane keeps the state its own status carried.
 			}

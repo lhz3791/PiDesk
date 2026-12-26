@@ -1,4 +1,4 @@
-import { HARNESS_DISPLAY_NAMES as names } from "@shared/domain/harness";
+import { harnessDisplayName } from "@shared/domain/harness";
 import type { KernelUpdate } from "@shared/protocol/types";
 import { useState } from "react";
 import { usePiStore } from "../../../app/store";
@@ -17,6 +17,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 	const t = useT();
 	const [folder, setFolder] = useState<"idle" | "opening" | "failed">("idle");
 	const { id } = row;
+	const name = usePiStore((s) => harnessDisplayName(id, s.harnesses));
 	const { state, manager } = updates;
 	const adding = usePiStore((s) => s.addingKernel === id);
 	const add = usePiStore((s) => s.addKernel);
@@ -26,7 +27,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 	const failed = state.failed.includes(id);
 	const updated = state.installed.includes(id);
 	const available = row.status === "available";
-	const configLabel = t("kernel.openConfigFolder", { name: names[id] });
+	const configLabel = t("kernel.openConfigFolder", { name });
 	const openConfigFolder = async () => {
 		setFolder("opening");
 		try {
@@ -50,7 +51,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 				<button
 					className="text-button"
 					disabled={busy}
-					aria-label={t("kernel.add", { name: names[id] })}
+					aria-label={t("kernel.add", { name })}
 					onClick={() => void install()}
 				>
 					{t("kernel.install")}
@@ -61,7 +62,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 				<button
 					className="text-button"
 					disabled={busy}
-					aria-label={t("kernel.update", { name: names[id] })}
+					aria-label={t("kernel.update", { name })}
 					onClick={() => void manager.install(id)}
 				>
 					{t("kernel.updateNow")}
@@ -80,7 +81,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 	return (
 		<div className="kernel-row">
 			<div className="kernel-heading">
-				<DefaultKernel row={row} />
+				<DefaultKernel row={row} name={name} />
 				{row.status !== "missing" ? (
 					<button
 						className="kernel-config"

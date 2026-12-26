@@ -5,6 +5,7 @@ import type { PiStatusPayload } from "@shared/protocol/types";
 import { getPathSnapshot } from "../features/chat/buffers";
 import { t } from "../i18n";
 import type { StoreApi } from "./store-api";
+import { harnessCapabilities, unavailable } from "./session-harness";
 import { commitOpen, reportOpenFailure } from "./store-lifecycle";
 import type { PiStore } from "./store-types";
 
@@ -13,7 +14,12 @@ export async function openWorkspaceSession({ get }: StoreApi, key: string, path:
 	const view = state.workspaces[key];
 	if (!view) return;
 	const sameProject = key === state.activeWorkspaceKey;
-	if (state.runtimeMissing && harnessOfSession({ path }) === "pi") {
+	const owner = harnessOfSession({ path });
+	if (unavailable(state, owner)) {
+		if (!harnessCapabilities(owner, state.harnesses).dormantPreview) {
+			state.pushNotice("info", t("harness.unavailable"));
+			return;
+		}
 		if (!sameProject) await state.focusWorkspace(key);
 		const latest = get();
 		const list = key === latest.activeWorkspaceKey ? latest.sessions : (latest.workspaces[key]?.sessions ?? []);
@@ -62,8 +68,10 @@ export async function switchSavedSession(
 			if (!settled && current() && api.get().opening?.path === path) api.set({ openingPreview });
 		});
 	}
-	const cachedPi =
-		openingPreview && harnessOfSession({ path }) === "pi" && typeof window.pi.getMessagesPage === "function";
+	const cachedPreview =
+		openingPreview &&
+		harnessCapabilities(harnessOfSession({ path }), api.get().harnesses).dormantPreview &&
+		typeof window.pi.getMessagesPage === "function";
 	// A quick A → B → A immediately shows A again. Its native key may still
 	// be moving to B, so let that handoff finish before asking for A.
 	if (path === api.get().activePath && inFlight.size) {
@@ -73,7 +81,7 @@ export async function switchSavedSession(
 	let answer: PiStatusPayload;
 	let request: Promise<PiStatusPayload> | undefined;
 	try {
-		request = cachedPi ? window.pi.switchSession(path, cwd, true) : window.pi.switchSession(path, cwd);
+		request = cachedPreview ? window.pi.switchSession(path, cwd, true) : window.pi.switchSession(path, cwd);
 		inFlight.add(request);
 		answer = await request;
 	} catch (error) {

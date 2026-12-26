@@ -224,6 +224,7 @@ if (cmd === "api") {
 require("node:readline").createInterface({input: process.stdin}).on("line", line => {
   const {method, id} = JSON.parse(line);
   if (method === "initialize") return send({id, result:{agentCapabilities:{loadSession:true}}});
+  if (method === "_session/steering") return send({id,error:{code:-32601,message:"Unknown method"}});
   assert.equal(method, "session/load");
   for (const {text} of fs.existsSync("edited") ? [first] : rows) {
     for (const sessionUpdate of ["user_message_chunk", "agent_message_chunk"]) {
@@ -295,8 +296,7 @@ if (cmd === "api") {
   const root = "/api/session/{sessionID}";
   if (op === "GET") return send({paths:{
     [root]:{get:{operationId:"session.get"}},
-    [root+"/message"]:{get:{operationId:"session.message.list"}},
-    [root+"/message/{messageID}"]:{get:{operationId:"session.message.get"}}
+    [root+"/message"]:{get:{operationId:"session.message.list"}}
   }});
   assert.equal(args[1],"sessionID="+sessionId);
   if (op === "session.get" && require("node:fs").existsSync("prompt")) {
@@ -307,11 +307,15 @@ if (cmd === "api") {
   if (op === "session.get") return send({data:{id:sessionId,cost:0.25,
     tokens:{input:100,output:30,reasoning:10,cache:{read:50,write:10}}}});
   assert.equal(op,"session.message.list");
-  assert.deepEqual(args.slice(2), ["--param","type=assistant","--param","order=desc","--param","limit=2"]);
+  assert.deepEqual(args.slice(2), ["--param","order=desc","--param","limit=6"]);
+  const t = Date.now();
   return send({data:[
-    {id:"msg_final",type:"assistant",tokens:{output:60,reasoning:20}},
+    {type:"idle",time:{created:t+45000}},
+    {id:"msg_final",type:"assistant",tokens:{output:60,reasoning:20},
+      time:{created:t+44000,firstToken:t+44500,streamed:t+45000}},
     {id:"msg_plan",type:"assistant",tokens:{output:100,reasoning:20},
-      time:{firstToken:3000,streamed:5000,completed:45000}}
+      time:{created:t,firstToken:t+3000,streamed:t+5000,completed:t+44000}},
+    {type:"user",time:{created:t}}
   ]});
 }
 const update = (sessionUpdate, fields) =>
@@ -320,6 +324,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
   const {method,id} = JSON.parse(line);
   if (method === "initialize") return send({id,result:{agentCapabilities:{loadSession:true}}});
   if (method === "session/load") return send({id,result:{}});
+  if (method === "_session/steering") return send({id,error:{code:-32601,message:"Unknown method"}});
   assert.equal(method,"session/prompt");
   require("node:fs").writeFileSync("prompt","sent");
   update("agent_message_chunk",{messageId:"msg_plan",content:{type:"text",text:"plan"}});
@@ -352,6 +357,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
             anyhow::bail!("Expected initial session_stats event");
         }
     };
+    assert_ne!(backend.capabilities()["directSteering"], true);
+    assert!(backend.steer(json!({"message":"unsupported"})).is_err());
     assert_eq!(initial["cost"], 0.25);
     assert_eq!(initial["tokens"]["total"], 200);
     backend.prompt(json!({"message":"go"}))?;
@@ -369,10 +376,13 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
         .filter(|v| v["type"] == "response_usage")
         .collect();
     assert_eq!(samples.len(), 2);
-    assert!(samples[0].get("streamedOutput").is_none());
+    assert_eq!(samples[0], &json!({"type":"response_usage"}));
     assert_eq!(
         samples[1]["steps"],
-        json!([{"back":0,"streamedOutput":60},{"back":1,"streamedOutput":100,"durationMs":2000}])
+        json!([
+            {"back":0,"streamedOutput":60,"durationMs":500},
+            {"back":1,"streamedOutput":100,"durationMs":2000}
+        ])
     );
     assert_eq!(
         backend.get_messages()?["messages"][2]["usage"]["output"],
@@ -445,6 +455,7 @@ if (process.argv.includes("api")) {
 require("node:readline").createInterface({input: process.stdin}).on("line", line => {
   const {method, id} = JSON.parse(line);
   if (method === "initialize") return send({id,result:{agentCapabilities:{loadSession:true}}});
+  if (method === "_session/steering") return send({id,error:{code:-32601,message:"Unknown method"}});
   if (method === "session/new" || method === "session/load") {
     meet("opening", "probe", () => send({id,result:{sessionId:"ses_new"}}));
   }

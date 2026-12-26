@@ -22,6 +22,7 @@ export {
 	createStreamingState,
 	interruptedItem,
 	reduceEvent,
+	transcriptPatch,
 	type ActiveBlock,
 	type StreamingState,
 } from "./transcript-reducer";

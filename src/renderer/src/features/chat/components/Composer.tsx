@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
-import { harnessDisplayName, supportsSteering } from "@shared/domain/harness";
+import { supportsSteering } from "@shared/domain/harness";
 import type { ImageContent } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
@@ -25,6 +25,7 @@ import {
 } from "../lib/file-references";
 import { DraftChips } from "./DraftChips";
 import { usePiStore } from "../../../app/store";
+import { visibleHarnessName } from "../../../app/session-harness";
 import { SessionConfigControl, HarnessOptionControl } from "../../models";
 import { StatusMetrics } from "../../status";
 import { ProjectStrip } from "../../workspace";
@@ -83,8 +84,7 @@ export function Composer() {
 	const status = usePiStore((state) => state.status);
 	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const activeHarness = usePiStore((state) => state.activeHarness);
-	const harnesses = usePiStore((state) => state.harnesses);
-	const harnessName = harnessDisplayName(activeHarness, harnesses);
+	const harnessName = usePiStore(visibleHarnessName);
 	const canSteer = usePiStore((state) => supportsSteering(state.activeCapabilities));
 	const configOptions = usePiStore((state) => state.configOptions);
 	// The visible target can change before its process is ready. Hold send
@@ -337,7 +337,9 @@ export function Composer() {
 										? t("composer.compacting")
 										: streaming
 											? t(canSteer ? "composer.streaming" : "composer.waitToSend")
-											: t("composer.idle", { name: harnessName })
+											: harnessName
+												? t("composer.idle", { name: harnessName })
+												: t("status.starting")
 							}
 							onChange={(event) => {
 								setText(event.target.value);

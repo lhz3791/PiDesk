@@ -4,7 +4,7 @@
  * session starts with).
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { parseAgentSettings, type AgentSettingsDocument, AGENT_SETTINGS_FILE } from "@shared/domain/agent-settings";
@@ -57,7 +57,10 @@ export function localProviderFiles(): ProviderFiles {
 		readSettings: () => read(settingsPath),
 		writeModels: (content) => Promise.resolve(writeLocalFile(modelsPath, content)),
 		writeAuth: (content) => Promise.resolve(writeLocalFile(authPath, content)),
-		writeSettings: (content) => Promise.resolve(writeLocalFile(settingsPath, content)),
+		writeSettings: (content) => {
+			const linked = lstatSync(settingsPath, { throwIfNoEntry: false })?.isSymbolicLink();
+			return Promise.resolve(writeLocalFile(linked ? realpathSync(settingsPath) : settingsPath, content));
+		},
 	};
 }
 

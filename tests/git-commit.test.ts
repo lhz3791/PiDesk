@@ -12,8 +12,8 @@ import { promisify } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import type { GitChange, PiRuntimeInfo } from "../src/shared/protocol/types";
-import { runQuickCommitLocal } from "../src/main/features/git/commit";
+import type { GitChange } from "../src/shared/protocol/types";
+import { runQuickCommitLocal, type CommitTarget } from "../src/main/features/git";
 import { buildCommitPrompt, formatChangeStatus, parseCommitMessage } from "../src/main/features/git/message";
 
 const exec = promisify(execFile);
@@ -125,20 +125,89 @@ describe.skipIf(!hasGit)("quick commit against a real repository", () => {
 	}
 
 	/** A stand-in for `pi --print`: reads the snapshot, writes a commit message. */
-	function fakeRuntime(): PiRuntimeInfo {
+	function fakeRuntime(): CommitTarget {
 		const dir = mkdtempSync(join(tmpdir(), "pidesk-commit-cli-"));
 		const script = join(dir, "fake-pi.js");
 		writeFileSync(
 			script,
 			[
+				"const assert = require('node:assert');",
+				"for (const flag of ['--no-session','--no-tools','--no-mcp','--provider','mock','--model','selected']) assert(process.argv.includes(flag));",
 				"process.stdin.resume();",
 				"process.stdin.on('end', () => {",
 				"  process.stdout.write('feat: add greeting\\n\\nIntroduce the new greeting file.\\n');",
 				"});",
 			].join("\n"),
 		);
-		return { cliPath: script, source: "setting", nodePath: process.execPath };
+		return {
+			harness: "pi",
+			runtime: { cliPath: script, source: "setting", nodePath: process.execPath },
+			model: { provider: "mock", id: "selected" },
+		};
 	}
+
+	function fakeCli(harness: "opencode" | "codex", events: unknown[]): CommitTarget {
+		const executable = join(mkdtempSync(join(tmpdir(), "pidesk-commit-cli-")), harness);
+		writeFileSync(
+			executable,
+			`#!/usr/bin/env node
+const assert = require('node:assert/strict');
+const args = process.argv.slice(2);
+const prompt = require('node:fs').readFileSync(0,'utf8');
+assert(prompt.includes('+new line'));
+assert(!args.join(' ').includes('new line'));
+if (${JSON.stringify(harness)} === "codex") {
+    for (const arg of ['exec','--ephemeral','--json','read-only','--model','chosen/model','model_provider="team"']) assert(args.includes(arg));
+    assert.equal(args.at(-1),'-');
+} else {
+    for (const arg of ['run','--standalone','--format','json','--model','team/chosen/model']) assert(args.includes(arg));
+    assert.equal(process.env.OPENCODE_DB, ':memory:');
+    assert.equal(JSON.parse(process.env.OPENCODE_CONFIG_CONTENT).permission['*'], 'deny');
+}
+for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));
+`,
+			{ mode: 0o700 },
+		);
+		const model = { provider: "team", id: "chosen/model" };
+		return harness === "codex"
+			? { harness, model, runtime: { executable, protocol: "codex-app-server" } }
+			: { harness, model, runtime: { executable, protocol: "acp" } };
+	}
+
+	const codexText = { type: "item.completed", item: { type: "agent_message", text: "fix: add a line" } };
+	const openCodeText = { type: "text", part: { text: "fix: add a line" } };
+	it.skipIf(process.platform === "win32").each(["opencode", "codex"] as const)(
+		"uses the selected %s model and only its final answer",
+		async (harness) => {
+			const root = await initRepo();
+			writeFileSync(join(root, "a.txt"), "one\nnew line\n");
+			const events =
+				harness === "codex"
+					? [
+							{ type: "item.completed", item: { type: "agent_message", text: "Thinking..." } },
+							codexText,
+							{ type: "turn.completed" },
+						]
+					: [{ type: "step_start" }, openCodeText, { type: "step_finish", part: { reason: "stop" } }];
+			const result = await runQuickCommitLocal(root, fakeCli(harness, events));
+			expect(result).toMatchObject({ ok: true, message: "fix: add a line" });
+			expect((await exec("git", ["log", "-1", "--format=%s"], { cwd: root })).stdout.trim()).toBe("fix: add a line");
+		},
+	);
+
+	it.skipIf(process.platform === "win32").each([
+		["codex", [codexText, { type: "turn.failed", error: { message: "failed" } }]],
+		["opencode", [openCodeText, { type: "error", error: { data: { message: "failed" } } }]],
+		["codex", [codexText]],
+		["opencode", [openCodeText, { type: "step_finish", part: { reason: "length" } }]],
+	] as const)("leaves the index and HEAD untouched after %s failure or truncation", async (harness, events) => {
+		const root = await initRepo();
+		writeFileSync(join(root, "a.txt"), "one\nnew line\n");
+		const result = await runQuickCommitLocal(root, fakeCli(harness, [...events]));
+		expect(result).toMatchObject({ ok: false, reason: "summaryFailed" });
+		expect((await exec("git", ["status", "--porcelain"], { cwd: root })).stdout).toBe(" M a.txt\n");
+		expect((await exec("git", ["log", "-1", "--format=%s"], { cwd: root })).stdout.trim()).toBe("init");
+	});
 
 	it("summarizes, commits every change and reports a missing remote", async () => {
 		const root = await initRepo();

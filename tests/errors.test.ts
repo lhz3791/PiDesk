@@ -34,6 +34,25 @@ describe("errorMessage", () => {
 });
 
 describe("presentError", () => {
+	it.each([
+		["pi", "Pi"],
+		["codex", "Codex CLI"],
+		["opencode", "OpenCode"],
+		["claude", "Claude Code"],
+		["gemini", "Gemini CLI"],
+	] as const)("names the requested %s kernel on an unlabeled startup failure", (id, name) => {
+		const failure = presentError("Could not start ACP harness /home/pi/bin/agent", undefined, id);
+		expect(failure?.message).toBe(`${name} 未安装或无法启动`);
+		expect(failure?.detail).not.toContain("CLI CLI");
+		expect(presentErrorText("executable missing", id)).toContain(name);
+	});
+
+	it("does not guess Pi when no kernel can be identified", () => {
+		expect(presentError("executable missing")?.message).toBe("命令行工具未安装或无法启动");
+		expect(presentError("Could not start ACP harness /home/pi/bin/opencode")?.message).toContain("OpenCode");
+		expect(presentError("Codex CLI is not installed")?.message).toContain("Codex CLI");
+	});
+
 	it("maps OpenCode and Codex failures to friendly Chinese messages without leaking raw text", () => {
 		const ocMissing = presentError("Invalid params: session not found: ses_d62199adcffeG9EOmYFzY5Q2jO");
 		expect(ocMissing?.message).toBe("该会话已不存在");

@@ -44,7 +44,7 @@ impl Agents {
     pub fn boot(self: &Arc<Self>, a: &Arc<Agent>) -> Result<Value> {
         ensure!(
             !a.closed.load(SeqCst) && !self.draining.load(SeqCst),
-            "pi is stopping"
+            "agent is stopping"
         );
         let generation = a.generation.fetch_add(1, SeqCst) + 1;
         let (backend, rx): (Arc<dyn SessionBackend>, _) = if a.harness == HarnessId::Pi {
@@ -59,7 +59,7 @@ impl Agents {
         } else {
             let exe = a.runtime["executable"]
                 .as_str()
-                .context("ACP harness executable missing")?;
+                .with_context(|| format!("{} executable missing", a.harness.display_name()))?;
             let existing = match a.file() {
                 Some(raw) => Some(SessionRef::parse(&raw)?.native_id),
                 None => None,
@@ -92,7 +92,7 @@ impl Agents {
         // backend or reader thread escapes `shutdown()`.
         if a.closed.load(SeqCst) || self.draining.load(SeqCst) {
             backend.stop();
-            anyhow::bail!("pi is stopping");
+            anyhow::bail!("agent is stopping");
         }
         *a.backend.lock().unwrap() = Some(backend);
         let agent = a.clone();
@@ -208,7 +208,10 @@ impl Agents {
                     harness.display_name()
                 )
             } else {
-                format!("{} CLI is not installed on this machine.", harness.display_name())
+                format!(
+                    "{} CLI is not installed on this machine.",
+                    harness.display_name().trim_end_matches(" CLI")
+                )
             };
             anyhow::bail!(reason);
         };
@@ -222,7 +225,7 @@ impl Agents {
         Ok(Arc::new(Agent {
             key: Mutex::new(key),
             harness,
-            capabilities: Mutex::new(capabilities_for_protocol(probed.protocol)),
+            capabilities: Mutex::new(capabilities_for_protocol(harness, probed.protocol)),
             cwd: cwd.to_owned(),
             runtime,
             approve: true,

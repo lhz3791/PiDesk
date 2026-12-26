@@ -130,9 +130,8 @@ pub(crate) fn reports_from_messages(messages: &[Value]) -> Reports {
     let mut reports = Reports::default();
     let mut prev_id: Option<String> = None;
     for (idx, msg) in messages.iter().enumerate() {
-        let id = msg["entryId"]
-            .as_str()
-            .filter(|s| !s.is_empty())
+        let native_id = msg["entryId"].as_str().filter(|s| !s.is_empty());
+        let id = native_id
             .map(str::to_owned)
             .unwrap_or_else(|| format!("msg-{idx}"));
         let mut entry = json!({
@@ -145,6 +144,11 @@ pub(crate) fn reports_from_messages(messages: &[Value]) -> Reports {
         }
         if let Ok(parsed) = serde_json::from_value(entry) {
             reports.push(parsed);
+            if native_id.is_none() && msg["role"] == "user" {
+                if let Some(row) = reports.entries.last_mut().filter(|row| row["id"] == id) {
+                    row["forkable"] = json!(false);
+                }
+            }
             prev_id = Some(id);
         }
     }
@@ -156,7 +160,21 @@ impl Agents {
         let agent = self.find(file);
         if let Some(a) = agent.as_ref().filter(|a| a.ready.load(SeqCst)) {
             if a.harness != crate::harness::HarnessId::Pi {
-                let live = a.backend()?.get_messages()?;
+                let backend = a.backend()?;
+                let mut live = backend.get_messages()?;
+                // Live OpenCode echoes may precede their native IDs. The adapter
+                // validates the entire prompt sequence before binding those IDs.
+                if channel == "pi:session-tree"
+                    && a.harness == crate::harness::HarnessId::OpenCode
+                    && a.capabilities.lock().unwrap()["fork"] == true
+                    && live["messages"].as_array().is_some_and(|rows| {
+                        rows.iter()
+                            .any(|m| m["role"] == "user" && m["entryId"].is_null())
+                    })
+                    && backend.fork_messages().is_ok()
+                {
+                    live = backend.get_messages()?;
+                }
                 let messages = live["messages"]
                     .as_array()
                     .map(Vec::as_slice)

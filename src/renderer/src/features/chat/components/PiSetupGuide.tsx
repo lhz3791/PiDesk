@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { HARNESS_DISPLAY_NAMES as names } from "@shared/domain/harness";
+import { harnessDisplayName } from "@shared/domain/harness";
 import type { KernelId, ModelApi } from "@shared/protocol/types";
 import { usePiStore } from "../../../app/store";
 import { useT } from "../../../i18n";
@@ -9,7 +9,9 @@ import { HarnessLogo, RefreshIcon } from "../../../shared/ui";
 export function SetupModel({ id, onBack }: { id: KernelId; onBack: () => void }) {
 	const t = useT();
 	const start = usePiStore((s) => s.startKernel);
-	const version = usePiStore((s) => s.harnesses.find((h) => h.id === id)?.version);
+	const harnesses = usePiStore((s) => s.harnesses);
+	const name = harnessDisplayName(id, harnesses);
+	const version = harnesses.find((h) => h.id === id)?.version;
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [saved, setSaved] = useState<string>();
@@ -49,7 +51,7 @@ export function SetupModel({ id, onBack }: { id: KernelId; onBack: () => void })
 			}
 			if (!(await start(id))) setError(t("setup.startFailed"));
 		} catch (e) {
-			setError(presentErrorText(e));
+			setError(presentErrorText(e, id));
 		} finally {
 			setBusy(false);
 		}
@@ -58,7 +60,7 @@ export function SetupModel({ id, onBack }: { id: KernelId; onBack: () => void })
 		<section className="setup-guide" aria-label={t("setup.configure")}>
 			<div className="setup-line">
 				<HarnessLogo harness={id} size={19} />
-				<strong>{names[id]}</strong>
+				<strong>{name}</strong>
 				<span className="kernel-version">{version}</span>
 				<button className="text-button" disabled={busy} onClick={onBack}>
 					{t("setup.back")}
@@ -66,7 +68,7 @@ export function SetupModel({ id, onBack }: { id: KernelId; onBack: () => void })
 			</div>
 			<div className="setup-header">
 				<h2>{t("setup.configure")}</h2>
-				<p className="setup-lead">{t("setup.default", { name: names[id] })}</p>
+				<p className="setup-lead">{t("setup.default", { name })}</p>
 			</div>
 			<form
 				onSubmit={(event) => {
@@ -161,12 +163,13 @@ export function PiSetupGuide() {
 			<div aria-live="polite">
 				{(["pi", "opencode", "codex"] as const).map((id) => {
 					const info = harnesses.find((h) => h.id === id);
+					const name = harnessDisplayName(id, harnesses);
 					const available = !!info?.available;
 					return (
 						<div key={id} className="kernel-row">
 							<div className="setup-line">
 								<HarnessLogo harness={id} size={20} />
-								<strong>{names[id]}</strong>
+								<strong>{name}</strong>
 								<span className="kernel-version">
 									{available ? info.version : adding === id ? t("kernel.downloading") : t("kernel.missing")}
 								</span>
@@ -174,7 +177,7 @@ export function PiSetupGuide() {
 									type="button"
 									className="primary setup-retry"
 									disabled={checking || !!adding}
-									aria-label={t(available ? "setup.use" : "kernel.add", { name: names[id] })}
+									aria-label={t(available ? "setup.use" : "kernel.add", { name })}
 									onClick={async () => {
 										if (available || (await add(id))) select(id);
 									}}

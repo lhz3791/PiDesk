@@ -1,6 +1,7 @@
 //! Native desktop router. Calls use the original renderer request ids; private
 //! helper commands and agent stdin are never exposed to the WebView.
 mod kernels;
+mod quick_commit;
 use crate::{agent::Agents, files, git, string, tools::Tools};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
@@ -285,18 +286,7 @@ impl Service {
             }
             "pi:wake" => Ok(json!(self.agents.wake()?)),
             "pi:restart-agent" => self.agents.restart_agent(string(first)?),
-            "pi:git-quick-commit" => {
-                let cwd = self.root(first)?;
-                let model = self
-                    .agents
-                    .active()
-                    .and_then(|a| a.state().ok())
-                    .map(|s| s["model"].clone());
-                let runtime = self.agents.runtimes.lock().unwrap().get(&cwd).cloned();
-                self.tools.execute(
-                    json!({"channel":channel,"args":[cwd],"runtime":runtime,"model":model}),
-                )
-            }
+            "pi:git-quick-commit" => self.quick_commit(args),
             "pi:html-preview" => {
                 crate::html_preview::open(self.app.as_ref(), Path::new(&self.root(first)?), args)
             }
@@ -332,6 +322,7 @@ impl Service {
             "pi:list-archived-sessions" => Ok(self.agents.sessions.list(&self.root(first)?, true)),
             "pi:session-messages" => self.agents.stored_messages(string(first)?),
             "pi:list-harnesses" => self.list_harnesses(),
+            "pi:skills-list" | "pi:skills-read" | "pi:skills-delete" => self.skills(channel, args),
             "pi:kernel-open-config-folder" => self.open_kernel_config_folder(args),
             "pi:kernel-add" => self.add_kernel(args),
             "pi:kernel-check" => self.check_kernels(),
@@ -372,9 +363,15 @@ impl Service {
                             .and_then(crate::harness::HarnessId::parse)
                     })
                     .unwrap_or(crate::harness::HarnessId::Pi);
-                self.tools.execute(
-                    json!({"channel": channel, "args": args, "harness": harness.as_str()}),
-                )
+                let mut call = json!({"channel": channel, "args": args, "harness": harness.as_str()});
+                if name == "pi:model-provider-catalog" && harness != crate::harness::HarnessId::Pi {
+                    if let Some(agent) = self.agents.active().filter(|a| a.harness == harness) {
+                        if let Ok(models) = agent.backend().and_then(|b| b.get_models()) {
+                            call["sessionModels"] = models;
+                        }
+                    }
+                }
+                self.tools.execute(call)
             }
             "pi:app-update-check" => self
                 .tools

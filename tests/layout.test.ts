@@ -360,17 +360,32 @@ describe("scoped models in the model picker", () => {
 	const app = readFileSync(fileURLToPath(new URL("../src/renderer/src/app/App.tsx", import.meta.url)), "utf8");
 
 	it("keeps the scope tabs above the scrollable model list", () => {
-		expect(picker).toContain("scopedModelKeys");
+		expect(picker).toContain("favorites?.keys.length");
 		expect(picker).toContain("modelsForScope");
-		expect(picker).toContain("window.pi.listModelProviders()");
+		expect(picker).toContain("useModelFavorites(");
 		expect(picker).toContain("<ModelScopeTabs");
 		expect(rule(".picker-scope .panel-tab")).toContain("flex: 1");
 		expect(rule(".picker-panel")).toContain("min-height: 0");
 		expect(rule(".picker-list")).toContain("overflow-y: auto");
-		expect(rule(".picker-group .picker-option")).toContain("flex-wrap: wrap");
+		expect(rule(".picker-group .picker-option")).toContain("width: 100%");
 		expect(rule(".picker-option-meta")).toContain("text-overflow: ellipsis");
 		expect(dialog).not.toContain("ScopedModelsCard");
 		expect(css).not.toContain(".scoped-models");
+	});
+
+	it("floats a star only on the hovered or focused Pi and OpenCode row", () => {
+		expect(picker).toContain('harness === "pi" || harness === "opencode"');
+		expect(picker).toContain("data-keyboard={keyboardNavigation && index === active}");
+		expect(rule(".picker-favorite-row")).toContain("position: relative");
+		const star = rule(".picker-favorite");
+		expect(star).toContain("position: absolute");
+		expect(star).toContain("opacity: 0");
+		expect(star).toContain("pointer-events: none");
+		const active = '.picker-favorite-row:is(:hover, :focus-within, [data-keyboard="true"]) [data-active="true"]';
+		expect(rule(active)).toContain("padding-inline-end: 38px");
+		expect(rule(`${active} + .picker-favorite`)).toContain("opacity: 1");
+		expect(rule(`${active} + .picker-favorite`)).toContain("pointer-events: auto");
+		expect(rule('.picker-favorite[aria-pressed="true"]')).toContain("color: var(--accent)");
 	});
 
 	it("binds Ctrl+P to pi's scoped-model cycle", () => {
@@ -431,13 +446,28 @@ describe("default model in the provider list", () => {
 		expect(list).toContain("max-height: min(42vh, 340px)");
 		expect(rule(".mcp-list")).toContain("overflow-y: auto");
 		expect(rule(".provider-model-specs")).toContain("flex-wrap: wrap");
-		expect(rule(".provider-model-key")).toContain("text-overflow: ellipsis");
+		expect(row).not.toContain("provider-model-key");
+		expect(rule(".provider-model-specs:empty")).toContain("display: none");
 		const compact = mediaBlock("(max-width: 540px)");
 		expect(compact).toContain(".provider-default");
 		expect(compact).toContain(".provider-model-rows");
 		// The actions wrap under the text column instead of squeezing the model name.
 		expect(compact).toContain(".provider-default-main + *");
 		expect(rule(".provider-default-provider")).toContain("text-transform: none");
+	});
+});
+
+describe("skill manager", () => {
+	it("keeps long previews selectable and paths visible on small screens", () => {
+		expect(rule(".skill-row")).toContain("flex: none");
+		expect(rule(".skill-description")).toContain("text-overflow: ellipsis");
+		expect(rule(".skill-title")).toContain("text-overflow: ellipsis");
+		expect(rule(".skill-path")).toContain("overflow-wrap: anywhere");
+		const content = rule(".skill-content");
+		expect(content).toContain("overflow-y: auto");
+		expect(content).toContain("white-space: pre-wrap");
+		expect(content).toContain("user-select: text");
+		expect(rule(".skill-warning")).toContain("var(--danger-text)");
 	});
 });
 
@@ -1071,7 +1101,7 @@ describe("workspace panels", () => {
 		);
 		const commit = panel.match(/<button\s+className="[^"]*git-quick-commit"[\s\S]*?<\/button>/)?.[0];
 		expect(commit).toContain("aria-label={label}");
-		expect(commit).toContain("disabled={committing || !hasChanges || runtimeMissing}");
+		expect(commit).toContain("disabled={committing || !hasChanges || !available}");
 		expect(commit).toContain("<CheckIcon");
 		expect(commit).not.toMatch(/>\s*\{label\}/);
 	});

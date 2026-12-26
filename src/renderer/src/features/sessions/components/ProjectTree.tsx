@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 
+import { canArchive } from "../../../app/session-harness";
 import { useT } from "../../../i18n";
 import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
@@ -39,6 +40,7 @@ export function ProjectTree() {
 	const finishedSessions = usePiStore((state) => state.finishedSessions);
 	const sessionRates = usePiStore((state) => state.sessionRates);
 	const selection = usePiStore((state) => state.selection);
+	const archivable = usePiStore((state) => state.selection?.every((path) => canArchive(state, path)) ?? false);
 	const archiveOpen = usePiStore((state) => state.archiveOpen);
 	const previewPath = usePiStore((state) => state.sessionPreview?.summary.path);
 	const deletingSessions = usePiStore((state) => state.deletingSessions);
@@ -168,7 +170,7 @@ export function ProjectTree() {
 						) : (
 							<button
 								className="secondary-button"
-								disabled={!ready || selectedCount === 0}
+								disabled={!ready || !archivable || selectedCount === 0}
 								onClick={() => void archiveSelected()}
 							>
 								{archivingSessions ? t("sidebar.archiving") : t("sidebar.archive")}

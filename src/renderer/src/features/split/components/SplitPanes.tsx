@@ -7,6 +7,7 @@ import { useT } from "../../../i18n";
 import { usePiStore } from "../../../app/store";
 import { useUiStore } from "../../../app/settings-store";
 import {
+	EarlierMessages,
 	StreamingItem,
 	TranscriptCwdContext,
 	TranscriptList,
@@ -17,6 +18,7 @@ import {
 	activeBlock,
 	formatRateValue,
 	useStickToBottom,
+	useTranscriptTail,
 } from "../../chat";
 import { SessionHeaderActions, activeSessionTitle, sessionTitle, useActiveSessionTitle } from "../../sessions";
 import { CrossIcon } from "../../../shared/ui";
@@ -202,11 +204,18 @@ const PaneBody = memo(function PaneBody({ pane }: { pane: SplitPane }) {
 	const active = useMemo(() => (streaming ? undefined : activeBlock(pane.view.items)), [pane.view.items, streaming]);
 	const rate = formatRateValue(pane.view.rate);
 	const showEmpty = pane.view.items.length === 0 && !streaming;
+	const { history, tail } = useTranscriptTail(pane.view.items, streaming);
 
 	return (
 		<>
 			<div className="transcript" ref={ref}>
 				<div className="transcript-inner">
+					<EarlierMessages
+						container={ref}
+						offset={pane.view.transcriptOffset}
+						loading={pane.view.loadingEarlier}
+						panePath={pane.path}
+					/>
 					<TranscriptCwdContext.Provider value={pane.cwd}>
 						{showEmpty ? (
 							<div className="empty-state">
@@ -215,11 +224,12 @@ const PaneBody = memo(function PaneBody({ pane }: { pane: SplitPane }) {
 						) : (
 							<TranscriptToolsContext.Provider value={pane.view.tools}>
 								<TranscriptReadOnlyContext.Provider value={true}>
-									<TranscriptList key={pane.path} items={pane.view.items} active={active} containerRef={ref} />
+									<TranscriptList key={pane.path} items={history} active={active} containerRef={ref} />
 								</TranscriptReadOnlyContext.Provider>
 							</TranscriptToolsContext.Provider>
 						)}
 						<StreamingItem streaming={pane.view.streaming} tools={pane.view.tools} following={atBottom} />
+						{tail}
 					</TranscriptCwdContext.Provider>
 				</div>
 			</div>
@@ -287,7 +297,7 @@ const ExtraPane = memo(function ExtraPane({ path, drag }: { path: string; drag: 
 				<SessionHeaderActions
 					showStatus={false}
 					ready={pane.status === "ready"}
-					contextKnown={false}
+					panePath={panePath}
 					beforeAction={async () => {
 						await focusSplitPane(pane.path);
 						return usePiStore.getState().activePath === pane.path;

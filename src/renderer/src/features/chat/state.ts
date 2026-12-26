@@ -17,6 +17,7 @@ import {
 	restoreSession,
 } from "./buffers";
 import { forgetQueueImages, rememberQueueImages } from "./lib/queue";
+import { loadEarlier } from "./lib/history-page";
 import { createEventHandler } from "./events";
 import { itemsFromMessages, resetIds, timingFields, toolsFromMessages } from "./model";
 
@@ -236,12 +237,12 @@ export function createChatActions(
 				// An extension input handler can consume the prompt (`handled`): pi then
 				// never echoes the user message, so an optimistic row would stay pending
 				// forever and steal the next echo's match.
-				if (result?.disposition === "handled") removeOptimisticUser(optimisticId);
+				if (result?.disposition === "handled") removeOptimisticUser(optimisticId, sessionKey);
 				return true;
 			} catch (error) {
 				// Roll the optimistic entry back when pi rejects the prompt outright.
 				forgetQueueImages(sessionKey, "followUp", trimmed);
-				removeOptimisticUser(optimisticId);
+				removeOptimisticUser(optimisticId, sessionKey);
 				get().pushNotice("error", errorMessage(error));
 				return false;
 			}
@@ -250,27 +251,22 @@ export function createChatActions(
 		async steerRun(text, images) {
 			const trimmed = text.trim();
 			if (!trimmed && !images?.length) return false;
-			// Codex echoes at the actual boundary in the stream. Inserting a row
-			// early would put it ahead of the assistant text still being finalized.
-			const optimisticId = get().activeCapabilities.directSteering ? undefined : pushOptimisticUser(trimmed, images);
-			const sessionKey = get().activeSessionKey ?? "";
-			if (optimisticId) rememberQueueImages(sessionKey, "steering", trimmed, images);
+			const { activeCapabilities, activeSessionKey } = get();
+			const sessionKey = activeSessionKey ?? "";
+			const optimisticId = pushOptimisticUser(trimmed, images);
+			if (activeCapabilities.steeringQueue) rememberQueueImages(sessionKey, "steering", trimmed, images);
 
 			try {
 				const result = await window.pi.steer(trimmed, images);
-				if (optimisticId && result === "handled") {
+				if (result === "handled") {
 					forgetQueueImages(sessionKey, "steering", trimmed);
-					removeOptimisticUser(optimisticId);
+					removeOptimisticUser(optimisticId, sessionKey);
 				}
 				return true;
 			} catch (error) {
-				if (optimisticId) {
-					forgetQueueImages(sessionKey, "steering", trimmed);
-					removeOptimisticUser(optimisticId);
-					get().pushNotice("error", errorMessage(error));
-				} else {
-					get().pushNotice("error", t("composer.guidanceFailed"), errorMessage(error));
-				}
+				forgetQueueImages(sessionKey, "steering", trimmed);
+				removeOptimisticUser(optimisticId, sessionKey);
+				get().pushNotice("error", t("composer.guidanceFailed"), errorMessage(error));
 				return false;
 			}
 		},
@@ -363,31 +359,7 @@ export function createChatActions(
 			}
 		},
 
-		async loadEarlierMessages(limit = 80) {
-			const state = get();
-			const key = state.activeSessionKey;
-			const offset = state.transcriptOffset;
-			if (!key || state.loadingEarlier || offset <= 0 || !window.pi.getMessagesPage) return false;
-			set({ loadingEarlier: true });
-			try {
-				const page = await window.pi.getMessagesPage(key, offset, limit);
-				if (get().activeSessionKey !== key || get().transcriptOffset !== offset) return false;
-				const locale = useUiStore.getState().locale;
-				const earlierItems = itemsFromMessages(page.messages, locale);
-				const earlierTools = toolsFromMessages(page.messages);
-				set((prev) => ({
-					loadingEarlier: false,
-					transcriptOffset: page.offset,
-					transcriptTotal: page.total,
-					items: [...earlierItems, ...prev.items],
-					tools: { ...earlierTools, ...prev.tools },
-				}));
-				return true;
-			} catch {
-				if (get().activeSessionKey === key) set({ loadingEarlier: false });
-				return false;
-			}
-		},
+		loadEarlierMessages: (limit, panePath) => loadEarlier(api, limit, panePath),
 
 		handleEvent,
 	};

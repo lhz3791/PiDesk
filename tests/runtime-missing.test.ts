@@ -209,6 +209,35 @@ describe("missing pi CLI onboarding and offline degradation", () => {
 		expect(bridge.closeWorkspace).toHaveBeenCalledWith("/w-a");
 	});
 
+	it.each(["codex", "opencode"] as const)("keeps %s usable when only Pi is missing", async (id) => {
+		const store = await freshStore();
+		await store.getState().initialize();
+		store.setState({ activeHarness: id, status: "ready", runtimeMissing: false, activeSessionKey: "other" });
+		await store.getState().openWorkspaceSession("/w-a", savedSession.path);
+		expect(store.getState().sessionPreview?.readOnly).toBe(true);
+		expect(bridge.start).not.toHaveBeenCalled();
+		expect(store.getState().activeHarness).toBe(id);
+	});
+
+	it.each(["codex", "opencode"] as const)("keeps %s offline operations out of Pi", async (id) => {
+		const store = await freshStore();
+		await store.getState().initialize();
+		const path = "acp://" + id + "/saved";
+		store.setState({ activeHarness: id, sessions: [{ ...savedSession, path }] });
+		await store.getState().applyModelProviders();
+		await store.getState().openWorkspaceSession("/w-a", path);
+		await store.getState().addSplitPane(path);
+		expect(bridge.start).not.toHaveBeenCalled();
+		expect(bridge.readSessionMessages).not.toHaveBeenCalled();
+		expect(store.getState().sessionPreview).toBeNull();
+		expect(
+			store
+				.getState()
+				.notices.map((n) => n.message)
+				.join(" "),
+		).not.toMatch(/\bpi\b/i);
+	});
+
 	it("avoids failed restart toasts when saving providers offline and deduplicates notices", async () => {
 		const store = await freshStore();
 		await store.getState().initialize();

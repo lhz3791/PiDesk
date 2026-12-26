@@ -273,7 +273,15 @@ describe("buildSessionTree", () => {
 		expect(tree.rows[1]?.preview).toBe("Remember the checklist");
 	});
 
-	it("offers a fork only where pi accepts one: user messages", () => {
+	it("never offers a projected display position as a native branch point", () => {
+		const tree = buildSessionTree(
+			[{ ...user("msg-1", null, "temporary"), forkable: false }, user("turn_1", "msg-1", "bound")],
+			"turn_1",
+		);
+		expect(tree.rows.map((row) => row.forkable)).toEqual([false, true]);
+	});
+
+	it("offers a fork only for user messages", () => {
 		const entries = [
 			user("u1", null, "start"),
 			assistant("a1", "u1", [text("ok")]),

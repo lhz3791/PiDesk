@@ -3,6 +3,8 @@ import type { PiStore } from "../../app/store-types";
 import { errorMessage } from "@shared/domain/errors";
 import type { GitChange, GitCommit, LiveSession } from "@shared/protocol/types";
 import { beginPreviewRead } from "../../app/preview-sequence";
+import { harnessOfSession } from "@shared/domain/harness";
+import { canQuickCommit, unavailable } from "../../app/session-harness";
 import { adoptOfflineWorkspace } from "../../app/store-lifecycle";
 import { t } from "../../i18n";
 import { moveWorkspaceOrder, type WorkspaceView } from "./model";
@@ -150,14 +152,12 @@ export function createWorkspaceActions({
 		},
 
 		async quickCommit() {
-			// A second click while the model is still writing would spawn another
-			// one-shot pi and race the first commit; the disabled button is the
-			// visible half of this guard.
-			if (get().gitCommitting) return;
+			const state = get();
+			if (state.gitCommitting || !state.activeSessionKey || !canQuickCommit(state)) return;
 			set({ gitCommitting: true });
 			let refresh = false;
 			try {
-				const result = await window.pi.gitQuickCommit(get().cwd);
+				const result = await window.pi.gitQuickCommit(state.cwd, state.activeSessionKey);
 				if (result.ok) {
 					// The commit landed even when the push did not, so the panel always
 					// re-reads the tree; the notice says which half happened.
@@ -246,8 +246,12 @@ export function createWorkspaceActions({
 			// conversation sat unread on disk. Read the rows first, then decide.
 			if (target.sessions.length === 0) await get().refreshWorkspaceSessions(key);
 			const view = get().workspaces[key] ?? target;
-			if (get().runtimeMissing) {
-				adoptOfflineWorkspace({ get, set }, view.cwd);
+			const sessionPath = await sessionToShow(view);
+			const harnessId = sessionPath
+				? harnessOfSession({ path: sessionPath })
+				: (view.activeHarness ?? state.activeHarness);
+			if (unavailable(get(), harnessId)) {
+				adoptOfflineWorkspace({ get, set }, view.cwd, harnessId);
 				void get().refreshSessions();
 				void get().refreshGit();
 				return;
@@ -256,8 +260,10 @@ export function createWorkspaceActions({
 			// restores the target's listing and archive view (see commitOpen).
 			// The session is picked first so a live process for this folder is joined
 			// instead of a second one being spawned beside it.
-			const sessionPath = await sessionToShow(view);
-			await get().start({ cwd: view.cwd, ...(sessionPath ? { sessionPath } : {}) });
+			await get().start({
+				cwd: view.cwd,
+				...(sessionPath ? { sessionPath } : harnessId !== state.activeHarness ? { harnessId } : {}),
+			});
 			// A failed boot keeps the old workspace on screen; only the folder the view
 			// actually moved to loads its panels.
 			if (get().activeWorkspaceKey !== key) return;
@@ -407,13 +413,12 @@ async function sessionToShow(view: WorkspaceView): Promise<string | undefined> {
 				.then((session) => (session ? [session] : []))
 				.catch(() => []);
 	const mine = live.filter((session) => session.sessionFile && session.cwd === view.cwd);
-	const running = mine.find((session) => session.isStreaming) ?? mine[0];
-	if (running?.sessionFile) return running.sessionFile;
+	if (view.activePath && mine.some((session) => session.sessionFile === view.activePath)) return view.activePath;
 	// Only the conversation this window was already showing is reopened. Nothing
 	// here falls back to the folder's newest file: a blank session has no path, so
 	// that fallback would replace the user's new session with old history every
 	// time they came back. A folder entered for the first time opens a blank one,
 	// the way a launch does, and its conversations stay one click away in the rail.
 	if (view.activePath && view.sessions.some((session) => session.path === view.activePath)) return view.activePath;
-	return undefined;
+	return mine.find((session) => session.isStreaming)?.sessionFile || undefined;
 }

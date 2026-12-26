@@ -16,7 +16,8 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
   if (!id) return;
   const thread = {id: "old", turns: [{items: [{type: "agentMessage", text: "answer"}]}]};
   const result = method === "initialize" ? {agentCapabilities: {loadSession: true}} :
-    method === "thread/resume" ? {thread} : {};
+    method === "model/list" ? {data:["first","second"].map(model=>({id:model,model,defaultReasoningEffort:"low",supportedReasoningEfforts:[{reasoningEffort:"low"},{reasoningEffort:"high"}]}))} :
+    method === "thread/resume" ? {thread,model:"first",modelProvider:"openai",reasoningEffort:"low"} : {};
   console.log(JSON.stringify({jsonrpc: "2.0", id, result}));
 });
 "#,
@@ -42,6 +43,18 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     let codex = boot(HarnessId::Codex)?;
     let opencode = boot(HarnessId::OpenCode)?;
     agents.book.lock().unwrap().active = codex.key();
+    assert_eq!(
+        agents.action("pi:get-thinking-levels", &json!([]))?,
+        json!(["low", "high"])
+    );
+    assert_eq!(
+        agents.action("pi:cycle-thinking-level", &json!([]))?,
+        "high"
+    );
+    agents.action("pi:set-thinking-level", &json!(["low"]))?;
+    assert_eq!(codex.state()?["thinkingLevel"], "low");
+    assert_eq!(agents.action("pi:cycle-model", &json!([]))?["id"], "second");
+    assert_eq!(agents.action("pi:cycle-model", &json!([]))?["id"], "first");
     for target in [&opencode, &codex, &opencode] {
         *target.touched.lock().unwrap() = Instant::now() - Duration::from_secs(45);
         agents.reap();

@@ -1,20 +1,15 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { scopeModelKey } from "@shared/domain/model-scope";
 import { errorMessage } from "@shared/domain/errors";
 import type { ModelSummary, ThinkingLevel } from "@shared/protocol/types";
 
 import { ChevronDownIcon } from "../../../shared/ui";
 import { useT } from "../../../i18n";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
-import {
-	groupModelsByProvider,
-	initialModelTab,
-	modelDetail,
-	modelsForScope,
-	scopedModelKeys,
-	type ModelTab,
-} from "../lib/models";
+import { groupModelsByProvider, initialModelTab, modelsForScope, type ModelTab } from "../lib/models";
 import { usePiStore } from "../../../app/store";
+import { ModelFavorite, useModelFavorites } from "./ModelFavorite";
 import { ModelScopeTabs } from "./ModelScopeTabs";
 
 export type SessionConfigKind = "model" | "thinking";
@@ -30,7 +25,9 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	const session = usePiStore((state) => state.session);
 	const models = usePiStore((state) => state.models);
 	const thinkingLevels = usePiStore((state) => state.thinkingLevels);
-	const hasProviderScope = usePiStore((state) => state.activeHarness === "pi");
+	const harness = usePiStore((state) => state.activeHarness);
+	const supportsFavorites = harness === "pi" || harness === "opencode";
+	const sessionKey = usePiStore((state) => state.activeSessionKey);
 	const setModel = usePiStore((state) => state.setModel);
 	const setThinkingLevel = usePiStore((state) => state.setThinkingLevel);
 	const pushNotice = usePiStore((state) => state.pushNotice);
@@ -38,49 +35,25 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const [activeIndex, setActiveIndex] = useState(0);
-	const [scopePatterns, setScopePatterns] = useState<string[] | undefined>(undefined);
+	const [keyboardNavigation, setKeyboardNavigation] = useState(false);
 	const [selectedTab, setSelectedTab] = useState<ModelTab>();
 	const panelId = useId();
 	const searchRef = useRef<HTMLInputElement>(null);
 	const ref = useRef<HTMLDivElement | null>(null);
 	const listRef = useRef<HTMLDivElement | null>(null);
 
+	const favorites = useModelFavorites(open && kind === "model" && supportsFavorites ? sessionKey : undefined);
 	const close = useCallback(() => setOpen(false), []);
 	useDismissPopover(open, ref, close);
 
 	const normalized = query.trim().toLowerCase();
 
-	// Scope lives in settings.json, not in RPC state: read it when the picker
-	// opens so a change saved from the provider screen is seen without caching a
-	// second copy in the store. A failed read simply leaves the full list.
-	useEffect(() => {
-		if (!open || kind !== "model") return;
-		if (!hasProviderScope) {
-			setScopePatterns(undefined);
-			return;
-		}
-		let cancelled = false;
-		window.pi.listModelProviders().then(
-			(config) => {
-				if (!cancelled) setScopePatterns(config.enabledModels);
-			},
-			() => {
-				if (!cancelled) setScopePatterns(undefined);
-			},
-		);
-		return () => {
-			cancelled = true;
-		};
-	}, [open, kind, hasProviderScope]);
-
-	const scopedKeys = useMemo(
-		() => (kind === "model" ? scopedModelKeys(scopePatterns, models) : null),
-		[kind, scopePatterns, models],
-	);
-	const tab = selectedTab ?? initialModelTab(scopedKeys, session?.model);
+	const scopedKeys = favorites?.keys.length ? favorites.keys : null;
+	const tab = scopedKeys ? (selectedTab ?? initialModelTab(scopedKeys, session?.model)) : "all";
 	const changeTab = (next: ModelTab) => {
 		setSelectedTab(next);
 		setActiveIndex(0);
+		setKeyboardNavigation(false);
 		if (listRef.current) listRef.current.scrollTop = 0;
 		searchRef.current?.focus();
 	};
@@ -89,7 +62,10 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 		if (!open || kind !== "model") return [];
 		const visible = modelsForScope(models, scopedKeys, tab);
 		const filtered = normalized
-			? visible.filter((model) => `${model.provider}/${model.id} ${model.name}`.toLowerCase().includes(normalized))
+			? visible.filter((model) => {
+					const label = model.providerName ? `${model.providerName} / ${model.name}` : model.name;
+					return `${model.provider}/${model.id} ${label}`.toLowerCase().includes(normalized);
+				})
 			: visible;
 		let index = 0;
 		return groupModelsByProvider(filtered).map(([provider, entries]) => ({
@@ -128,7 +104,21 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 		setQuery("");
 		setSelectedTab(undefined);
 		setActiveIndex(0);
+		setKeyboardNavigation(false);
 		setOpen(true);
+	};
+
+	const focusRow = (index: number) => {
+		setKeyboardNavigation(false);
+		setActiveIndex(index);
+	};
+
+	const toggleFavorite = (model: ModelSummary) => {
+		if (!favorites || favorites.saving) return;
+		// Keep the current list open when adding the first favorite.
+		setSelectedTab(tab);
+		void favorites.toggle(model);
+		searchRef.current?.focus();
 	};
 
 	const choose = (index: number) => {
@@ -146,6 +136,13 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	};
 
 	const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+		if (favorites && event.ctrlKey && event.key.toLowerCase() === "f") {
+			event.preventDefault();
+			event.stopPropagation();
+			const model = groups.flatMap((group) => group.entries)[active]?.model;
+			if (model) toggleFavorite(model);
+			return;
+		}
 		if (event.key === "Escape") {
 			event.preventDefault();
 			close();
@@ -154,6 +151,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 			event.preventDefault();
 			if (!optionCount) return;
+			setKeyboardNavigation(true);
 			const delta = event.key === "ArrowDown" ? 1 : -1;
 			setActiveIndex((active + delta + optionCount) % optionCount);
 			return;
@@ -172,7 +170,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 
 	const emptyMessage = kind === "model" && models.length === 0 ? t("composer.noModels") : t("picker.noResults");
 	const label = kind === "model" ? ((current?.name || current?.id) ?? "") : session.thinkingLevel;
-	const title = kind === "model" ? `${current?.provider}/${current?.id}` : t("composer.thinkingLevel");
+	const title = kind === "model" ? label : t("composer.thinkingLevel");
 
 	return (
 		<div className="session-config-control" data-kind={kind} ref={ref}>
@@ -210,32 +208,46 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 							onChange={(event) => {
 								setQuery(event.target.value);
 								setActiveIndex(0);
+								setKeyboardNavigation(false);
 							}}
 							onKeyDown={onKeyDown}
 						/>
-						<div className="picker-list" ref={listRef} role="listbox">
+						<div className="picker-list" ref={listRef} role={favorites ? "group" : "listbox"}>
 							{kind === "model"
 								? groups.map((group) => (
 										<div className="picker-group" key={group.provider}>
 											<div className="picker-group-label">{group.provider}</div>
 											{group.entries.map(({ model, index }) => (
-												<button
-													key={`${model.provider}/${model.id}`}
-													title={`${model.provider}/${model.id}`}
-													type="button"
-													className="picker-option"
-													role="option"
-													aria-selected={index === active}
-													data-active={index === active}
-													data-current={isCurrentModel(model)}
-													onMouseEnter={() => setActiveIndex(index)}
-													onClick={() => choose(index)}
+												<div
+													key={scopeModelKey(model)}
+													className={favorites ? "picker-favorite-row" : undefined}
+													data-keyboard={keyboardNavigation && index === active}
+													onMouseEnter={() => focusRow(index)}
+													onMouseMove={keyboardNavigation ? () => focusRow(index) : undefined}
+													onFocus={() => focusRow(index)}
 												>
-													<span className="picker-option-label">{model.name || model.id}</span>
-													<span className="picker-option-meta">
-														{isCurrentModel(model) ? t("picker.current") : modelDetail(model)}
-													</span>
-												</button>
+													<button
+														title={model.name || undefined}
+														type="button"
+														className="picker-option"
+														role={favorites ? undefined : "option"}
+														aria-selected={favorites ? undefined : index === active}
+														aria-current={isCurrentModel(model) ? "true" : undefined}
+														data-active={index === active}
+														data-current={isCurrentModel(model)}
+														onClick={() => choose(index)}
+													>
+														<span className="picker-option-label">{model.name || model.id}</span>
+													</button>
+													{favorites ? (
+														<ModelFavorite
+															name={model.name}
+															selected={favorites.keys.includes(scopeModelKey(model))}
+															saving={favorites.saving}
+															onToggle={() => toggleFavorite(model)}
+														/>
+													) : null}
+												</div>
 											))}
 										</div>
 									))
@@ -260,7 +272,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 							{optionCount === 0 ? <div className="picker-empty">{emptyMessage}</div> : null}
 						</div>
 					</div>
-					<span className="picker-hint">{t("picker.hint")}</span>
+					<span className="picker-hint">{t(favorites ? "picker.favoriteHint" : "picker.hint")}</span>
 				</div>
 			) : null}
 		</div>

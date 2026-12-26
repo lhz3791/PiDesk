@@ -10,17 +10,18 @@ import { isHarnessId, type HarnessId } from "@shared/domain/harness";
 import { isPiMissingError } from "@shared/domain/runtime";
 import { draftFromEntry, type SessionLine } from "@shared/domain/revert";
 import type { PiInvokeMap } from "@shared/protocol/ipc";
-import type { ModelSummary, PiRuntimeInfo, KernelUpdate, KernelId } from "@shared/protocol/types";
+import type { PiRuntimeInfo, KernelUpdate, KernelId } from "@shared/protocol/types";
 import { importDesktopSettings, patchUiSettings, readSettings, uiSettings, writeSettings } from "./app/settings-store";
 import { appState } from "./app/state";
 import { initialCwd, initWorkspaces, persistWorkspaceList, recentWorkspaces } from "./app/workspace";
-import { runQuickCommitLocal } from "./features/git";
+import { runQuickCommitLocal, type CommitTarget } from "./features/git";
 import { deleteMcpServer, listMcpServers, saveMcpServer, setMcpServerEnabled } from "./features/mcp";
 import {
 	deleteModelProvider,
 	fetchProviderModels,
 	listBuiltinProviders,
 	listModelProviders,
+	piModelFavorites,
 	saveModelProvider,
 	setDefaultModel,
 } from "./features/providers";
@@ -34,6 +35,7 @@ import {
 	restorePiSessions,
 	rewriteSessionAfterRevert,
 } from "./features/sessions";
+import { deleteSkill, listSkills, readSkill } from "./features/skills";
 import { getProjectTrust, getProjectTrustState, setProjectTrust } from "./features/trust";
 import {
 	checkAppUpdate,
@@ -122,6 +124,9 @@ const commands: Commands = {
 	"pi:restore-sessions": restorePiSessions,
 	"pi:delete-sessions": (paths) => deletePiSessions(paths),
 	"pi:rename-session": (path, name) => renamePiSession(path, name.trim()),
+	"pi:skills-list": (kernel, cwd) => listSkills(kernel, checked(cwd)),
+	"pi:skills-read": (kernel, cwd, id) => readSkill(kernel, checked(cwd), id),
+	"pi:skills-delete": (kernel, cwd, id) => deleteSkill(kernel, checked(cwd), id),
 	"pi:mcp-list": listMcpServers,
 	"pi:mcp-save": saveMcpServer,
 	"pi:mcp-delete": deleteMcpServer,
@@ -137,11 +142,19 @@ const commands: Commands = {
 interface ToolCall {
 	channel: string;
 	args: unknown[];
-	model?: ModelSummary;
+	commitTarget?: CommitTarget;
+	sessionModels?: unknown[];
 	runtime?: PiRuntimeInfo;
 	harness?: HarnessId;
 }
-async function execute({ channel, args, model, runtime, harness: rawHarness }: ToolCall): Promise<unknown> {
+async function execute({
+	channel,
+	args,
+	commitTarget,
+	sessionModels,
+	runtime,
+	harness: rawHarness,
+}: ToolCall): Promise<unknown> {
 	const harness: HarnessId = isHarnessId(rawHarness) ? rawHarness : "pi";
 	const path = String(args[0] ?? "");
 	switch (channel) {
@@ -153,6 +166,8 @@ async function execute({ channel, args, model, runtime, harness: rawHarness }: T
 			return deleteMcpServer(String(args[0] ?? ""), harness);
 		case "pi:mcp-set-enabled":
 			return setMcpServerEnabled(String(args[0] ?? ""), Boolean(args[1]), harness);
+		case "pi-favorites":
+			return piModelFavorites(...(args as Parameters<typeof piModelFavorites>));
 		case "pi:model-providers-list":
 			return listModelProviders(harness);
 		case "pi:model-builtin-providers":
@@ -164,7 +179,7 @@ async function execute({ channel, args, model, runtime, harness: rawHarness }: T
 		case "pi:model-provider-default":
 			return setDefaultModel(args[0] as Parameters<typeof setDefaultModel>[0], harness);
 		case "pi:model-provider-catalog":
-			return fetchProviderModels(args[0] as Parameters<typeof fetchProviderModels>[0], harness);
+			return fetchProviderModels(args[0] as Parameters<typeof fetchProviderModels>[0], harness, sessionModels);
 		case "pi:get-bootstrap": {
 			const cwd = initialCwd();
 			let resolvedRuntime: PiRuntimeInfo | undefined;
@@ -224,7 +239,8 @@ async function execute({ channel, args, model, runtime, harness: rawHarness }: T
 		case "compact-error":
 			return classifyCompactionFailure(path);
 		case "pi:git-quick-commit":
-			return runQuickCommitLocal(checked(path), runtime ?? (await resolvePiRuntime(path)), model);
+			if (!commitTarget) throw new Error("Missing commit target");
+			return runQuickCommitLocal(checked(path), commitTarget);
 		default: {
 			const invoke = commands[channel as keyof PiInvokeMap] as ((...args: unknown[]) => unknown) | undefined;
 			if (!invoke || !Object.hasOwn(commands, channel)) throw new Error("Unknown tool");

@@ -1,5 +1,8 @@
 //! Closed mapping from desktop operations to pi RPC. The WebView cannot pass
 //! arbitrary RPC verbs, process arguments, tool paths or runtime metadata.
+mod favorites;
+mod model_controls;
+
 use crate::{
     agent::{idle, Agent, Agents},
     string,
@@ -45,6 +48,33 @@ fn classify_compaction_failure(message: &str) -> Value {
 }
 
 impl Agents {
+    // Pages and gauges belong to a visible session. Never hold the registry
+    // lock across a backend read, and reject key reuse or a retired child.
+    pub(crate) fn read_view(
+        &self,
+        key: &str,
+        read: impl FnOnce(&Agent) -> Result<Value>,
+    ) -> Result<Value> {
+        let lookup = || {
+            let book = self.book.lock().unwrap();
+            ensure!(
+                book.active == key || book.pinned.contains(key),
+                "Session changed"
+            );
+            let agent = book.list.get(key).context("Session changed")?;
+            ensure!(
+                !agent.switching.load(SeqCst) && agent.key() == key,
+                "Session changed"
+            );
+            Ok(agent.clone())
+        };
+        let agent = lookup()?;
+        let result = read(&agent)?;
+        let _guard = self.switch.lock().unwrap();
+        ensure!(Arc::ptr_eq(&agent, &lookup()?), "Session changed");
+        Ok(result)
+    }
+
     pub fn action(&self, channel: &str, args: &Value) -> Result<Value> {
         let first = &args[0];
         let second = &args[1];
@@ -67,7 +97,7 @@ impl Agents {
             "pi:get-state" => {
                 return self
                     .find(first.as_str())
-                    .context("pi is not running")?
+                    .context("agent is not running")?
                     .state()
             }
             "pi:get-messages-page" => {
@@ -79,19 +109,27 @@ impl Agents {
                     .map_or(crate::transcript::TRANSCRIPT_PAGE_SIZE, |n| {
                         (n as usize).clamp(1, 500)
                     });
-                let a = self.active().context("pi is not running")?;
-                ensure!(a.key() == key, "Session changed");
-                ensure!(
-                    a.ready.load(SeqCst) || !a.has_backend(),
-                    "Session is loading"
-                );
-                let page = self.messages_page(&a, before, limit)?;
-                let _guard = self.switch.lock().unwrap();
-                ensure!(
-                    !a.switching.load(SeqCst) && a.key() == key && self.is_active(&a),
-                    "Session changed"
-                );
-                return Ok(page);
+                return self.read_view(key, |a| {
+                    ensure!(
+                        a.ready.load(SeqCst) || !a.has_backend(),
+                        "Session is loading"
+                    );
+                    self.messages_page(a, before, limit)
+                });
+            }
+            "pi:get-stats" => {
+                let key = match args.get(0) {
+                    Some(v) if !v.is_null() => string(v)?.to_owned(),
+                    _ => self.active().context("agent is not running")?.key(),
+                };
+                return self.read_view(&key, |a| {
+                    ensure!(a.ready.load(SeqCst), "Session is loading");
+                    if a.harness == crate::harness::HarnessId::Pi {
+                        a.ask(json!({"type":"get_session_stats"}))
+                    } else {
+                        a.backend()?.get_stats()
+                    }
+                });
             }
             "pi:session-usage" | "pi:session-tree" => return self.history(channel, first.as_str()),
             "pi:rename-session"
@@ -100,7 +138,7 @@ impl Agents {
             | "pi:delete-sessions" => return self.edit_sessions(channel, args),
             _ => {}
         }
-        let a = self.active().context("pi is not running")?;
+        let a = self.active().context("agent is not running")?;
         ensure!(a.ready.load(SeqCst), "Session is loading");
         let call = |name: &str| a.ask(json!({"type":name}));
         let data = match channel {
@@ -120,6 +158,14 @@ impl Agents {
                         self.is_active(&a) && !self.draining.load(SeqCst),
                         "Session changed"
                     );
+                    // The UI can still see an idle session while agent_start
+                    // travels to it. Route only explicit user sends this way.
+                    if kind == "prompt"
+                        && a.capabilities.lock().unwrap()["directSteering"] == true
+                        && a.state()?["isStreaming"] == true
+                    {
+                        cmd["type"] = json!("steer");
+                    }
                     self.cancel_retry(&a);
                     a.run.lock().unwrap().submitting = true;
                 }
@@ -134,6 +180,9 @@ impl Agents {
                 self.cancel_retry(&a);
                 self.journal.forget(&a);
                 a.backend()?.abort()?
+            }
+            "pi:clear-queue" if a.capabilities.lock().unwrap()["steeringQueue"] != true => {
+                json!({"steering":[],"followUp":[]})
             }
             "pi:clear-queue" => {
                 let q = call("clear_queue")?;
@@ -151,12 +200,11 @@ impl Agents {
                 messages
             }
             "pi:get-models" => a.backend()?.get_models()?,
-            "pi:get-stats" => {
-                if a.harness == crate::harness::HarnessId::Pi {
-                    call("get_session_stats")?
-                } else {
-                    a.backend()?.get_stats()?
-                }
+            "pi:get-model-favorites" | "pi:set-model-favorite" => {
+                favorites::favorites(self, &a, args, channel == "pi:set-model-favorite")?
+            }
+            "pi:cycle-model" if a.harness != crate::harness::HarnessId::Pi => {
+                favorites::cycle(a.harness, a.backend()?.as_ref())?
             }
             "pi:set-model" => a.backend()?.set_model(first, second)?,
             "pi:set-config-option" => a
@@ -166,18 +214,9 @@ impl Agents {
                 .get("model")
                 .cloned()
                 .unwrap_or_default(),
-            "pi:get-thinking-levels" => {
-                if a.harness == crate::harness::HarnessId::Pi {
-                    call("get_available_thinking_levels")?["levels"].take()
-                } else {
-                    json!([])
-                }
+            "pi:get-thinking-levels" | "pi:set-thinking-level" | "pi:cycle-thinking-level" => {
+                model_controls::thinking(&a, channel, first)?
             }
-            "pi:set-thinking-level" => a.ask(json!({"type":"set_thinking_level","level":first}))?,
-            "pi:cycle-thinking-level" => call("cycle_thinking_level")?
-                .get("level")
-                .cloned()
-                .unwrap_or_default(),
             "pi:get-fork-messages" => {
                 if a.harness == crate::harness::HarnessId::Pi {
                     call("get_fork_messages")?["messages"].take()
@@ -267,16 +306,15 @@ impl Agents {
                         let native_id = parsed.native_id;
                         let new_name = name.trim().to_owned();
                         std::thread::spawn(move || {
-                            let probed = crate::harness::probe_one(crate::harness::HarnessId::Codex, None);
+                            let probed =
+                                crate::harness::probe_one(crate::harness::HarnessId::Codex, None);
                             if let Some(exe) = probed.executable.filter(|_| {
                                 probed.available
-                                    && probed.protocol == crate::harness::HarnessProtocol::CodexAppServer
+                                    && probed.protocol
+                                        == crate::harness::HarnessProtocol::CodexAppServer
                             }) {
                                 let _ = crate::codex_backend::rename_remote_session(
-                                    &exe,
-                                    &cwd,
-                                    &native_id,
-                                    &new_name,
+                                    &exe, &cwd, &native_id, &new_name,
                                 );
                             }
                         });
@@ -312,11 +350,8 @@ impl Agents {
             }
             let mut targets = Vec::new();
             for a in self.all() {
-                if a.file()
-                    .is_some_and(|p| files.iter().any(|v| v == &p))
-                {
-                    let dead = a.closed.load(SeqCst)
-                        || a.backend().is_ok_and(|b| b.ended());
+                if a.file().is_some_and(|p| files.iter().any(|v| v == &p)) {
+                    let dead = a.closed.load(SeqCst) || a.backend().is_ok_and(|b| b.ended());
                     ensure!(
                         dead || (a.confirmed_idle() && !self.pinned(&a)),
                         "Wait for the current response to finish"

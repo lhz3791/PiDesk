@@ -150,7 +150,7 @@ impl Agents {
             let mut run = a.run.lock().unwrap();
             if self.draining.load(SeqCst) {
                 run.submitting = false;
-                anyhow::bail!("pi is stopping");
+                anyhow::bail!("agent is stopping");
             }
             run.submitting = true;
         }
@@ -371,7 +371,7 @@ impl Agents {
         self.journal.forget(a);
         self.remove(a);
         let mut status = a.status("error");
-        status["message"] = json!("pi process exited");
+        status["message"] = json!(format!("{} process exited", a.harness.display_name()));
         self.events.emit("pi:status", status);
     }
     fn replay(&self, a: &Agent, run: &Value, guard: std::sync::MutexGuard<'_, ()>) {

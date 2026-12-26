@@ -15,7 +15,7 @@ pub(super) fn start(
     projector: &Arc<Mutex<AcpProjector>>,
     pending_permissions: &Arc<Mutex<HashMap<String, Value>>>,
     streaming: &Arc<AtomicBool>,
-    turn_settled: &Arc<Mutex<bool>>,
+    active_turn: &Arc<Mutex<Option<Instant>>>,
     session_slot: &Arc<Mutex<String>>,
 ) -> (mpsc::SyncSender<BridgeItem>, mpsc::Receiver<Incoming>) {
     let (bridge_tx, bridge_rx) = mpsc::sync_channel::<BridgeItem>(256);
@@ -28,27 +28,20 @@ pub(super) fn start(
     // Keep only a weak handle so a failed startup/resume still drops AcpRpc and stops the child.
     let rpc_reader = Arc::downgrade(rpc);
     let streaming_reader = streaming.clone();
-    let settled_reader = turn_settled.clone();
+    let reader_turn = active_turn.clone();
     let session_reader = session_slot.clone();
     let tx_reader = bridge_tx.clone();
     thread::spawn(move || {
         let mut next_perm: u64 = 1;
         let finish_on_close = || {
-            let should_finish = {
-                let mut settled = settled_reader.lock().unwrap();
-                if *settled {
-                    false
-                } else {
-                    *settled = true;
-                    true
-                }
-            };
+            let should_finish = reader_turn.lock().unwrap().take().is_some();
             if should_finish && streaming_reader.load(SeqCst) {
                 perms_reader.lock().unwrap().clear();
-                let evs = proj_reader
-                    .lock()
-                    .unwrap()
-                    .finish_turn(false, Some("ACP process exited"), None);
+                let evs = proj_reader.lock().unwrap().finish_turn(
+                    false,
+                    Some("ACP process exited"),
+                    None,
+                );
                 for ev in evs {
                     let _ = tx_reader.send(BridgeItem::Event(ev));
                 }
@@ -210,7 +203,7 @@ pub(super) struct PromptJob {
     pub blocks: Vec<Value>,
     pub projector: Arc<Mutex<AcpProjector>>,
     pub streaming: Arc<AtomicBool>,
-    pub turn_settled: Arc<Mutex<bool>>,
+    pub active_turn: Arc<Mutex<Option<Instant>>>,
     pub pending_permissions: Arc<Mutex<HashMap<String, Value>>>,
     pub event_tx: mpsc::SyncSender<BridgeItem>,
     pub index: Arc<SessionIndex>,
@@ -231,16 +224,7 @@ pub(super) fn spawn_prompt(job: PromptJob) {
         // Guarantee every `session/update` emitted before the RPC response
         // has been projected into `bridge_tx` before sending `agent_settled`.
         job.rpc.flush_updates();
-        let should_finish = {
-            let mut settled = job.turn_settled.lock().unwrap();
-            if *settled {
-                false
-            } else {
-                *settled = true;
-                true
-            }
-        };
-        if !should_finish {
+        if job.active_turn.lock().unwrap().take().is_none() {
             return;
         }
         job.pending_permissions.lock().unwrap().clear();

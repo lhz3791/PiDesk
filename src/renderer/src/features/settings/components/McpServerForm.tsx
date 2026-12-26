@@ -104,7 +104,7 @@ export function McpServerForm({
 		try {
 			onSaved(await window.pi.saveMcpServer(input, harness));
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, harness));
 		} finally {
 			setBusy(false);
 		}

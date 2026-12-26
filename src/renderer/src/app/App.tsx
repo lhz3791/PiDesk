@@ -160,9 +160,8 @@ export default function App() {
 				event.preventDefault();
 				usePiStore.getState().openSearch();
 			}
-			// Ctrl/⌘ + P cycles through pi's scoped models (the set configured in
-			// the provider screen). Shift is left to pi's backward binding; RPC only
-			// exposes the forward cycle.
+			// Pi cycles its scope over RPC. OpenCode cycles its native favorites.
+			// Both use the same forward shortcut.
 			if (meta && !event.shiftKey && event.key.toLowerCase() === "p") {
 				event.preventDefault();
 				const store = usePiStore.getState();

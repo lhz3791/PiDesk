@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import type { HarnessId } from "@shared/domain/harness";
 import { sameDefaultModel } from "@shared/domain/agent-settings";
 import { presentErrorText } from "../../../shared/lib/error-display";
 import { needsScopeEntry } from "@shared/domain/model-scope";
@@ -20,6 +21,7 @@ import { DefaultCheckIcon } from "./icons";
  * moved onto it without restarting anything.
  */
 export function ProviderDefaultCard({
+	harness,
 	config,
 	builtinProviders = [],
 	busy,
@@ -28,6 +30,7 @@ export function ProviderDefaultCard({
 	onApply,
 	onChoose,
 }: {
+	harness?: HarnessId;
 	config: ModelProviderConfig;
 	builtinProviders?: ListedBuiltinProvider[];
 	busy: boolean;
@@ -59,7 +62,7 @@ export function ProviderDefaultCard({
 		try {
 			await onApply(target);
 		} catch (cause) {
-			setError(presentErrorText(cause));
+			setError(presentErrorText(cause, harness));
 		} finally {
 			setApplying(false);
 		}
@@ -76,9 +79,7 @@ export function ProviderDefaultCard({
 					{model ? <span className="provider-default-provider"> · {provider?.name || model.provider}</span> : null}
 				</span>
 				{model ? (
-					<span className="provider-default-value" title={`${model.provider}/${model.id}`}>
-						{defaultModelName(config.providers, model, builtinProviders)}
-					</span>
+					<span className="provider-default-value">{defaultModelName(config.providers, model, builtinProviders)}</span>
 				) : (
 					<span className="provider-default-value" data-empty="true">
 						{t("provider.defaultNone")}

@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, type KeyboardEvent } from "react";
 import { useT } from "../../../i18n";
 import { CheckIcon, FolderIcon, ForkIcon, RefreshIcon } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
+import { canQuickCommit } from "../../../app/session-harness";
 import { BranchChip } from "./BranchChip";
 import { FilesPanel } from "./FilesPanel";
 import { usePanelData } from "./use-panel-data";
@@ -28,7 +29,7 @@ function GitToolbar() {
 	const refreshGit = usePiStore((state) => state.refreshGit);
 	const committing = usePiStore((state) => state.gitCommitting);
 	const quickCommit = usePiStore((state) => state.quickCommit);
-	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
+	const available = usePiStore(canQuickCommit);
 	const hasChanges = Boolean(status?.changes.length);
 	const label = t(committing ? "git.committing" : "git.commitPush");
 
@@ -40,10 +41,10 @@ function GitToolbar() {
 					<button
 						className="link-button icon-button git-quick-commit"
 						aria-label={label}
-						disabled={committing || !hasChanges || runtimeMissing}
+						disabled={committing || !hasChanges || !available}
 						aria-busy={committing}
 						title={
-							runtimeMissing ? t("git.commitNeedsPi") : !committing && !hasChanges ? t("git.commitNoChanges") : label
+							!available ? t("git.commitUnavailable") : !committing && !hasChanges ? t("git.commitNoChanges") : label
 						}
 						onClick={() => void quickCommit()}
 					>

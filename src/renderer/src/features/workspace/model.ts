@@ -1,3 +1,4 @@
+import type { HarnessId } from "@shared/domain/harness";
 import type { GitCommit, GitStatus, OpenWorkspace, SessionSummary } from "@shared/protocol/types";
 
 /** Pure workspace tree helpers and the per-workspace view the store keeps. */
@@ -20,6 +21,7 @@ export interface WorkspaceView {
 	label: string;
 	/** Session file this workspace was showing when it was left. */
 	activePath?: string;
+	activeHarness?: HarnessId;
 	/** The untouched new session this workspace reserved, if any. */
 	blankSessionPath?: string;
 	sessions: SessionSummary[];

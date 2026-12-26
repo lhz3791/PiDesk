@@ -18,7 +18,7 @@ export interface RateWindow extends RateSample {
 	windowPeak: number;
 	responsePeak: number;
 	hasTool?: boolean;
-	/** Most recently closed OpenCode windows, newest first. */
+	/** Most recently closed response windows, newest first. */
 	closed?: RateSpan[];
 }
 
@@ -90,17 +90,6 @@ export function matchingOutput(output: number | undefined, chars: number): numbe
 	return output && output > 4 * chars + 64 ? undefined : output;
 }
 
-export function finishRate(
-	sample: RateWindow | undefined,
-	output: number | undefined,
-	first: number | undefined,
-	last: number | undefined,
-): number | undefined {
-	if (!sample?.chars) return undefined;
-	const rate = settledRate(matchingOutput(output, sample.chars), first, last);
-	return rate && !buffered(rate, sample.responsePeak, sample.chars) ? rate : undefined;
-}
-
 interface RateSpan {
 	chars: number;
 	peak: number;
@@ -111,8 +100,6 @@ interface RateSpan {
 export interface RateDetails {
 	tokens: number;
 	durationMs: number;
-	native: boolean;
-	calls: number;
 }
 
 /** Match each reported count to its own arrivals, even when the last
@@ -157,7 +144,7 @@ export function reconcileResponses(
 		if (!speed || buffered(speed, span.peak, span.chars)) continue;
 		if (!matched && (!span.hasTool || step.durationMs === undefined || speed >= FAST_RATE)) continue;
 		rate = speed;
-		details = { tokens, durationMs, native: step.durationMs !== undefined, calls: (details?.calls ?? 0) + 1 };
+		details = { tokens, durationMs };
 		if (ratio !== undefined && matched && span.chars >= tokens) {
 			ratio = calibrateCharsPerToken(ratio, span.chars, tokens);
 		}

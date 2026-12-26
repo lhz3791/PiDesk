@@ -3,6 +3,7 @@
 mod bridge;
 mod list;
 mod opencode;
+mod prompt;
 mod standby;
 mod switch;
 #[cfg(test)]
@@ -34,7 +35,7 @@ use std::{
         mpsc, Arc, Mutex,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const INIT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -55,7 +56,8 @@ pub struct AcpBackend {
     blank_id: Mutex<Option<String>>,
     projector: Arc<Mutex<AcpProjector>>,
     streaming: Arc<AtomicBool>,
-    turn_settled: Arc<Mutex<bool>>,
+    active_turn: Arc<Mutex<Option<Instant>>>,
+    steering: Mutex<()>,
     pending_permissions: Arc<Mutex<HashMap<String, Value>>>,
     event_tx: mpsc::SyncSender<BridgeItem>,
     index: Arc<SessionIndex>,
@@ -114,7 +116,7 @@ impl AcpBackend {
         let rpc = Arc::new(rpc);
         let projector = Arc::new(Mutex::new(AcpProjector::new(harness)));
         let streaming = Arc::new(AtomicBool::new(false));
-        let turn_settled = Arc::new(Mutex::new(true));
+        let active_turn = Arc::new(Mutex::new(None));
         let pending_permissions = Arc::new(Mutex::new(HashMap::<String, Value>::new()));
         let session_slot = Arc::new(Mutex::new(
             existing_session_id.unwrap_or_default().to_owned(),
@@ -125,7 +127,7 @@ impl AcpBackend {
             &projector,
             &pending_permissions,
             &streaming,
-            &turn_settled,
+            &active_turn,
             &session_slot,
         );
 
@@ -141,7 +143,10 @@ impl AcpBackend {
             }
         };
         let agent_caps = &init["agentCapabilities"];
-        let mut capabilities = capabilities_from_init(agent_caps);
+        let mut capabilities = capabilities_from_init(harness, agent_caps);
+        if prompt::supports_steering(harness, &init, &rpc) {
+            capabilities["directSteering"] = json!(true);
+        }
         let can_load = agent_caps["loadSession"] == true;
         let native_delete = agent_caps["sessionCapabilities"]["delete"].is_object();
 
@@ -184,7 +189,8 @@ impl AcpBackend {
             blank_id: Mutex::new(existing_session_id.is_none().then(|| session_id.clone())),
             projector: projector.clone(),
             streaming,
-            turn_settled,
+            active_turn,
+            steering: Mutex::new(()),
             pending_permissions,
             event_tx: bridge_tx.clone(),
             index,
@@ -206,7 +212,6 @@ impl AcpBackend {
     pub fn session_ref(&self) -> String {
         self.session_ref.lock().unwrap().clone()
     }
-
 }
 
 impl SessionBackend for AcpBackend {
@@ -225,51 +230,11 @@ impl SessionBackend for AcpBackend {
 
     fn prompt(&self, cmd: Value) -> Result<Value> {
         self.blank_id.lock().unwrap().take();
-        ensure!(!self.rpc.ended(), "ACP process is not running");
-        ensure!(
-            !self.streaming.swap(true, SeqCst),
-            "Wait for the current response to finish"
-        );
-        let text = cmd["message"].as_str().unwrap_or_default().to_owned();
-        let images = cmd.get("images").cloned();
-        let mut blocks = vec![json!({"type": "text", "text": text})];
-        if let Some(arr) = images.as_ref().and_then(Value::as_array) {
-            for img in arr {
-                if let (Some(data), Some(mime)) = (img["data"].as_str(), img["mimeType"].as_str()) {
-                    blocks.push(json!({"type": "image", "data": data, "mimeType": mime}));
-                }
-            }
-        }
+        self.start_prompt(cmd)
+    }
 
-        let start_events = self
-            .projector
-            .lock()
-            .unwrap()
-            .record_user_prompt(&text, images.as_ref());
-        self.sync_index(IndexUpdate::Activity);
-        for ev in start_events {
-            let _ = self.event_tx.send(BridgeItem::Event(ev));
-        }
-
-        *self.turn_settled.lock().unwrap() = false;
-        bridge::spawn_prompt(bridge::PromptJob {
-            rpc: self.rpc.clone(),
-            sid: self.session_id(),
-            blocks,
-            projector: self.projector.clone(),
-            streaming: self.streaming.clone(),
-            turn_settled: self.turn_settled.clone(),
-            pending_permissions: self.pending_permissions.clone(),
-            event_tx: self.event_tx.clone(),
-            index: self.index.clone(),
-            session_ref: self.session_ref(),
-            harness: self.harness,
-            cwd: self.cwd.clone(),
-            created_at: self.created_at.lock().unwrap().clone(),
-            opencode: self.opencode.lock().unwrap().clone(),
-        });
-
-        Ok(json!({"disposition": "started"}))
+    fn steer(&self, cmd: Value) -> Result<Value> {
+        self.steer_prompt(cmd)
     }
 
     fn abort(&self) -> Result<Value> {
@@ -336,14 +301,16 @@ impl SessionBackend for AcpBackend {
                 find_model_option(&p.config_options).context("Model selection unsupported")?;
             let config_id = opt["id"].as_str().unwrap_or("model").to_owned();
             let qualified = format!("{prov}/{id}");
-            let matched = opt["options"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|c| c["value"].as_str())
-                .find(|v| *v == qualified || *v == id)
-                .map(str::to_owned)
-                .unwrap_or(qualified);
+            // A provider-qualified ID may itself contain slashes. Prefer the
+            // complete match even if a different provider offers the bare ID.
+            let options = opt["options"].as_array().into_iter().flatten();
+            let matched = if options.clone().any(|c| c["value"] == qualified) {
+                qualified
+            } else if options.into_iter().any(|c| c["value"] == id) {
+                id.to_owned()
+            } else {
+                qualified
+            };
             (config_id, matched)
         };
         self.set_config_option(&config_id, &value)
@@ -369,7 +336,9 @@ impl SessionBackend for AcpBackend {
                     let mut opts = self.projector.lock().unwrap().config_options.clone();
                     if let Some(arr) = opts.as_array_mut() {
                         for opt in arr.iter_mut() {
-                            if opt["id"] == option_id || (option_id == "mode" && opt["category"] == "mode") {
+                            if opt["id"] == option_id
+                                || (option_id == "mode" && opt["category"] == "mode")
+                            {
                                 opt["currentValue"] = Value::String(value.to_owned());
                             }
                         }

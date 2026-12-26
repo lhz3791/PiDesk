@@ -279,6 +279,17 @@ describe("openWorkspace", () => {
 		expect(store.getState().workspaceDialogOpen).toBe(false);
 	});
 
+	it("inherits the active harness in a new folder even when the startup default differs", async () => {
+		const store = await freshStore();
+		const { useUiStore } = await import("../src/renderer/src/app/settings-store");
+		useUiStore.setState({ loaded: true, defaultHarness: "pi" });
+		store.setState({ activeHarness: "codex", activePath: "acp://codex/active" });
+		bridge.start.mockResolvedValue({ ...ready("/w-b", "k-b", "acp://codex/new"), harnessId: "codex" });
+		await store.getState().openWorkspace("/w-b");
+		expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ cwd: "/w-b", harnessId: "codex" });
+		expect(store.getState().activeHarness).toBe("codex");
+	});
+
 	it("does not restart pi when the chosen folder is already open", async () => {
 		const store = await freshStore();
 		await store.getState().openWorkspace("/w-a");

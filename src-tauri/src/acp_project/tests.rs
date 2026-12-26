@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn opencode_separates_provider_labels_in_both_model_list_and_selection() {
+    let options = json!([{
+        "id": "model",
+        "currentValue": "opencode-go/deepseek-v4.1-flash",
+        "options": [
+            {"value": "opencode-go/deepseek-v4.1-flash", "name": "OpenCode Go / DeepSeek V4.1 Flash"},
+            {"value": "opencode/hy4-flash-free", "name": "OpenCode API / Hy4.1 Flash Free"},
+            {"value": "custom/org/family", "name": "My Provider / Family / Large"},
+            {"value": "custom/plain", "name": "Plain"},
+            {"value": "custom/org/model"},
+            {"value": "unqualified", "name": "Family / Variant"}
+        ]
+    }]);
+    let models = extract_models(&options, HarnessId::OpenCode);
+    let current = current_model(&options, HarnessId::OpenCode).unwrap();
+    assert_eq!(current, models[0]);
+    assert_eq!(current["provider"], "opencode-go");
+    assert_eq!(current["providerName"], "OpenCode Go");
+    assert_eq!(current["id"], "deepseek-v4.1-flash");
+    assert_eq!(current["name"], "DeepSeek V4.1 Flash");
+    assert_eq!(models[1]["providerName"], "OpenCode API");
+    assert_eq!(models[1]["name"], "Hy4.1 Flash Free");
+    assert_eq!(models[2]["id"], "org/family");
+    assert_eq!(models[2]["name"], "Family / Large");
+    assert_eq!(models[3]["name"], "Plain");
+    assert_eq!(models[4]["name"], "org/model");
+    assert_eq!(models[5]["name"], "Family / Variant");
+    let other = extract_models(&options, HarnessId::Gemini);
+    assert_eq!(other[2]["name"], "My Provider / Family / Large");
+}
+
+#[test]
 fn projects_live_deltas_tools_and_turn_settlement() {
     let mut p = AcpProjector::new(HarnessId::OpenCode);
     p.config_options = extract_config_options(&json!({
@@ -144,7 +176,7 @@ fn adjacent_prompts_keep_distinct_ids_and_stale_points_are_rejected() {
 }
 
 #[test]
-fn opencode_counts_reasoning_once_and_times_only_visible_output() {
+fn opencode_counts_reasoning_once_without_guessing_a_rate() {
     let mut p = AcpProjector::new(HarnessId::OpenCode);
     for (output, total) in [(60, Some(1080)), (80, Some(1080)), (60, None)] {
         p.record_user_prompt("check", None);
@@ -156,11 +188,8 @@ fn opencode_counts_reasoning_once_and_times_only_visible_output() {
             p.handle_update(&json!({"update":{"sessionUpdate":"usage_update","usage":usage}}));
         }
         let events = p.finish_turn(false, None, Some(&usage));
-        assert_eq!(
-            events[0],
-            json!({"type":"response_usage","streamedOutput":60})
-        );
-        let counted = &events[1]["message"]["usage"];
+        assert_eq!(events[0]["type"], "message_end");
+        let counted = &events[0]["message"]["usage"];
         assert_eq!(counted["reasoning"], 20);
         assert_eq!(counted["output"], 80);
         assert_eq!(counted["totalTokens"], 1080);
@@ -185,10 +214,10 @@ fn opencode_keeps_thought_parts_with_their_response_and_degrades_without_step_co
     p.handle_update(&chunk("agent_thought_chunk", "msg_1:reasoning:0"));
     let same = p.handle_update(&chunk("agent_message_chunk", "msg_1"));
     assert_eq!(same[0]["type"], "message_update");
-    assert_eq!(p.response_limit(), 1);
+    assert_eq!(p.response_query().0, 5);
     let next = p.handle_update(&chunk("agent_message_chunk", "msg_2"));
     assert_eq!(next[0], json!({"type":"response_usage"}));
-    assert_eq!(p.response_limit(), 2);
+    assert_eq!(p.response_query().0, 6);
     let end = p.finish_turn(
         false,
         None,
@@ -196,7 +225,7 @@ fn opencode_keeps_thought_parts_with_their_response_and_degrades_without_step_co
     );
     assert_eq!(end[0]["type"], "message_end");
     assert_eq!(end[0]["message"]["usage"]["output"], 200);
-    assert_eq!(p.response_limit(), 0);
+    assert_eq!(p.response_query().1, 0);
 
     p.record_user_prompt("again", None);
     p.handle_update(&chunk("agent_thought_chunk", "msg_3:reasoning:0"));
@@ -206,7 +235,7 @@ fn opencode_keeps_thought_parts_with_their_response_and_degrades_without_step_co
         None,
         Some(&json!({"outputTokens":60,"thoughtTokens":20})),
     );
-    assert_eq!(end[0], json!({"type":"response_usage","streamedOutput":80}));
+    assert_eq!(end[0]["message"]["usage"]["output"], 80);
 }
 
 #[test]
@@ -247,7 +276,7 @@ fn opencode_matches_partial_pages_by_id_and_ignores_duplicate_tool_boundaries() 
         ])
     );
     assert_eq!(events[1]["message"]["usage"]["output"], 10000);
-    assert_eq!(p.response_limit(), 0);
+    assert_eq!(p.response_query().1, 0);
 }
 
 #[test]
@@ -258,9 +287,62 @@ fn opencode_rejects_unrelated_or_ambiguous_counts_and_bounds_long_turns() {
         p.handle_update(&json!({"update":{"sessionUpdate":"agent_message_chunk",
             "messageId":format!("msg_{n}"),"content":{"type":"text","text":"ok"}}}));
     }
-    assert_eq!(p.response_limit(), 64);
+    assert_eq!(p.response_query().0, 69);
     let row = |id: &str| json!({"type":"assistant","id":id,"tokens":{"output":100}});
     p.match_responses(&[row("msg_79"), row("msg_79"), row("msg_0"), row("msg_other")]);
     let events = p.finish_turn(false, None, Some(&json!({"outputTokens":8000})));
     assert_eq!(events[0]["type"], "message_end");
+}
+
+#[test]
+fn acp_splits_tool_waits_and_deduplicates_prompt_totals() {
+    for harness in [HarnessId::OpenCode, HarnessId::Claude, HarnessId::Gemini] {
+        let mut p = AcpProjector::new(harness);
+        p.record_user_prompt("question", None);
+        let events = p.handle_update(
+            &json!({"update":{"sessionUpdate":"tool_call","toolCallId":"tool","title":"read"}}),
+        );
+        assert_eq!(events.last().unwrap(), &json!({"type":"response_usage"}));
+        let usage = json!({"inputTokens":50,"outputTokens":30});
+        p.handle_update(&json!({"update":{"sessionUpdate":"usage_update","usage":usage}}));
+        p.finish_turn(false, None, Some(&usage));
+        assert_eq!(p.build_stats("s", "p")["tokens"]["total"], 80);
+    }
+}
+
+#[test]
+fn opencode_separates_steering_and_excludes_hidden_reasoning_and_tool_waits() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.record_user_prompt("go", None);
+    let start = p.response.started;
+    let chunk = |id: &str| {
+        json!({"update":{"sessionUpdate":"agent_message_chunk",
+        "messageId":id,"content":{"type":"text","text":"reply"}}})
+    };
+    p.handle_update(&chunk("msg_plan"));
+    p.record_steer("redirect", None);
+    let next = p.handle_update(&chunk("msg_answer"));
+    assert_eq!(next[0]["type"], "response_usage");
+    assert_eq!(next[1]["message"]["role"], "assistant");
+    p.match_responses(&[
+        json!({"type":"assistant","id":"msg_answer","tokens":{"output":60,"reasoning":4000},
+                "time":{"created":start,"firstToken":start+5000,"streamed":start+6500,"completed":start+70000}}),
+        json!({"type":"assistant","id":"msg_plan","tokens":{"output":20},"time":{"created":start-1}}),
+    ]);
+    let events = p.finish_turn(false, None, None);
+    assert_eq!(
+        events[0]["steps"],
+        json!([{"back":0,"streamedOutput":60,"durationMs":1500}])
+    );
+}
+
+#[test]
+fn delayed_opencode_stats_cannot_cross_sessions_with_equal_message_counts() {
+    let mut original = AcpProjector::new(HarnessId::OpenCode);
+    original.finish_replay();
+    let ticket = original.take_totals_refresh().unwrap();
+    let mut next = AcpProjector::new(HarnessId::OpenCode);
+    let stats = json!({"tokens":{"input":100,"output":40}});
+    assert!(!next.restore_usage(&stats, ticket));
+    assert_eq!(next.build_stats("s", "p")["tokens"]["total"], 0);
 }

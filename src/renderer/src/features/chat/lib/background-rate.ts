@@ -1,13 +1,11 @@
-import { deltaChars, observeRate, type RateWindow } from "../model";
 import type { AgentEvent } from "@shared/protocol/types";
 import type { StoreApi } from "../../../app/store-api";
+import { DEFAULT_CHARS_PER_TOKEN } from "./throughput";
+import { createStreamingState, type StreamingState } from "./transcript";
+import { foldMessageTiming, timingFields, type MessageTiming } from "./message-timing";
 
-interface BackgroundRateSampler {
-	sample?: RateWindow;
-	rate?: number;
-}
-
-const backgroundSamplers = new Map<string, BackgroundRateSampler>();
+type Sampler = MessageTiming & { streaming: StreamingState | null; rate?: number };
+const backgroundSamplers = new Map<string, Sampler>();
 
 export function forgetBackgroundSampler(key: string | undefined): void {
 	if (key) backgroundSamplers.delete(key);
@@ -17,31 +15,51 @@ export function clearBackgroundSamplers(): void {
 	backgroundSamplers.clear();
 }
 
-/** Measure each background stream independently, without building its transcript. */
-export function measureBackgroundRate(bound: StoreApi, event: AgentEvent, now: number): void {
+/** Share the visible sampler without retaining the background transcript or arguments. */
+export function measureBackgroundRate(
+	bound: StoreApi,
+	event: AgentEvent,
+	now: number,
+	snapshot?: MessageTiming & { streaming: StreamingState | null; liveRate?: number },
+): void {
 	const key = event.sessionKey;
 	const path = event.sessionPath;
 	if (!key || !path) return;
-	if (event.type === "message_start") {
-		if (event.message.role === "assistant") backgroundSamplers.set(key, {});
+	if (event.type === "agent_start") {
+		backgroundSamplers.set(key, {
+			...timingFields(),
+			charsPerToken: snapshot?.charsPerToken ?? DEFAULT_CHARS_PER_TOKEN,
+			streaming: null,
+		});
 		return;
 	}
-	if (event.type === "message_end") {
-		if (event.message.role === "assistant") backgroundSamplers.delete(key);
-		return;
+	if (!["message_start", "message_update", "response_usage", "message_end"].includes(event.type)) return;
+	let sampler = backgroundSamplers.get(key);
+	if (!sampler) {
+		const stream = snapshot?.streaming;
+		sampler = {
+			...timingFields(snapshot),
+			rate: snapshot?.liveRate,
+			streaming: stream
+				? {
+						...createStreamingState(),
+						streamedThinking: stream.streamedThinking,
+						hasResponseUsage: stream.hasResponseUsage,
+					}
+				: null,
+		};
+		backgroundSamplers.set(key, sampler);
 	}
-	if (event.type === "response_usage") {
-		backgroundSamplers.set(key, {});
-		return;
+	if (event.type === "message_start" && event.message.role === "assistant") sampler.streaming = createStreamingState();
+	if (event.type === "message_update") {
+		sampler.streaming ??= createStreamingState();
+		const update = event.assistantMessageEvent;
+		if (update.type === "thinking_delta" && update.delta.trim()) sampler.streaming.streamedThinking = true;
 	}
-	if (event.type !== "message_update") return;
-	const sampler = backgroundSamplers.get(key);
-	if (!sampler) return;
-	const chars = deltaChars(event.assistantMessageEvent);
-	if (chars <= 0) return;
-	const { sample, rate } = observeRate(sampler.sample, chars, now, sampler.rate);
-	sampler.sample = sample;
-	if (rate === undefined) return;
-	sampler.rate = rate;
-	bound.set((prev) => ({ sessionRates: { ...prev.sessionRates, [path]: rate } }));
+	if (event.type === "response_usage" && sampler.streaming) sampler.streaming.hasResponseUsage = true;
+	const patch = foldMessageTiming(event, sampler, sampler.streaming, now, sampler.rate);
+	Object.assign(sampler, patch);
+	if (event.type === "message_end" && event.message.role === "assistant") sampler.streaming = null;
+	const rate = patch.rate;
+	if (rate !== undefined) bound.set((prev) => ({ sessionRates: { ...prev.sessionRates, [path]: rate } }));
 }

@@ -7,17 +7,16 @@
  * same time, so each keeps its own copy here and the event handler writes into the
  * one whose session key or path matches.
  */
-import type { AgentEvent, SessionState, TranscriptMessage } from "@shared/protocol/types";
+import type { AgentEvent, SessionState, SessionStats, TranscriptMessage } from "@shared/protocol/types";
 import type { Locale } from "@shared/domain/settings";
 
 import type { MessageKey } from "../../i18n/messages";
 import {
-	applyToolPatches,
+	progressPatch,
 	foldMessageTiming,
 	interruptedItem,
 	itemsFromMessages,
-	nextId,
-	reduceEvent,
+	transcriptPatch,
 	timingFields,
 	toolsFromMessages,
 	type MessageTiming,
@@ -157,7 +156,14 @@ export function moveSplitOrder(order: readonly string[], from: string, to: strin
 	return without;
 }
 
-interface PaneView extends MessageTiming {
+export interface PaneView extends MessageTiming {
+	stats: SessionStats | null;
+	transcriptOffset: number;
+	transcriptTotal: number;
+	loadingEarlier: boolean;
+	historyReady: boolean;
+	runStartedAt?: number;
+	runSettledAt?: number;
 	session: SessionState | null;
 	items: TranscriptItem[];
 	tools: Record<string, ToolRun>;
@@ -202,6 +208,8 @@ export function paneStatusLabel(
 }
 
 export interface SplitPane {
+	/** Distinguishes a closed pane from another open of the same path. */
+	openId: symbol;
 	/** The session file, which identifies the pane across process restarts. */
 	path: string;
 	/** The pi process behind the pane, once the open has answered. */
@@ -219,9 +227,18 @@ export interface SplitPane {
 	view: PaneView;
 }
 
-export function viewFromActive(state: Omit<PaneView, "rate"> & { liveRate?: number }): PaneView {
+export function viewFromActive(
+	state: Omit<PaneView, "rate" | "historyReady"> & { liveRate?: number; transcriptRead?: symbol },
+): PaneView {
 	return {
 		session: state.session,
+		stats: state.stats,
+		transcriptOffset: state.transcriptOffset,
+		transcriptTotal: state.transcriptTotal,
+		loadingEarlier: false,
+		historyReady: state.transcriptRead === undefined,
+		runStartedAt: state.runStartedAt,
+		runSettledAt: state.runSettledAt,
 		items: state.items,
 		tools: state.tools,
 		streaming: state.streaming,
@@ -231,7 +248,18 @@ export function viewFromActive(state: Omit<PaneView, "rate"> & { liveRate?: numb
 }
 
 export function emptyPaneView(session: SessionState | null = null): PaneView {
-	return { ...timingFields(), session, items: [], tools: {}, streaming: null };
+	return {
+		...timingFields(),
+		session,
+		stats: null,
+		items: [],
+		tools: {},
+		streaming: null,
+		transcriptOffset: 0,
+		transcriptTotal: 0,
+		loadingEarlier: false,
+		historyReady: false,
+	};
 }
 
 /** A pane's first paint, from the transcript stored beside the session. */
@@ -241,8 +269,9 @@ export function viewFromTranscript(
 	session: SessionState | null = null,
 ): PaneView {
 	return {
-		session,
-		...timingFields(),
+		...emptyPaneView(session),
+		historyReady: true,
+		transcriptTotal: messages.length,
 		items: itemsFromMessages(messages, locale),
 		tools: toolsFromMessages(messages),
 		streaming: null,
@@ -266,10 +295,15 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 		next.ttft = undefined;
 	}
 
-	if (event.type === "agent_start") {
+	if (event.type === "session_stats") {
+		next.stats = event.stats;
+	} else if (event.type === "agent_start") {
+		next.runStartedAt = now;
+		next.runSettledAt = undefined;
 		Object.assign(next, timingFields(), { rate: undefined, charsPerToken: view.charsPerToken });
 		if (next.session) next.session = { ...next.session, isStreaming: true };
 	} else if (event.type === "agent_settled") {
+		if (view.runStartedAt !== undefined) next.runSettledAt = now;
 		if (view.ttft === undefined) next.rateStartedAt = undefined;
 		const streaming = view.streaming;
 		if (streaming && (streaming.text || streaming.thinking)) {
@@ -281,57 +315,70 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 		if (next.session) next.session = { ...next.session, sessionName: event.name };
 	} else if (event.type === "thinking_level_changed") {
 		if (next.session) next.session = { ...next.session, thinkingLevel: event.level };
-	} else if (event.type === "compaction_start") {
-		if (next.session) next.session = { ...next.session, isCompacting: true };
-	} else if (event.type === "compaction_end") {
-		if (next.session) next.session = { ...next.session, isCompacting: false };
+	} else if (
+		event.type === "compaction_start" ||
+		event.type === "compaction_end" ||
+		event.type === "auto_retry_start"
+	) {
+		Object.assign(next, progressPatch(view, event, now));
 	}
 
-	// A message starting another turn after the previous one settled has no stale
-	// partial to show; the reducer creates a fresh one from its first delta.
-	const reduction = reduceEvent(event, next.streaming);
-	if (reduction.streaming !== undefined) next.streaming = reduction.streaming;
-
-	if (reduction.append?.length) {
-		next.items = [...next.items, ...reduction.append];
-	}
-
-	if (reduction.userEcho) {
-		const echo = reduction.userEcho;
-		const matching = next.items.findIndex((item) => item.kind === "user" && item.streaming && item.text === echo.text);
-		const index = matching !== -1 ? matching : next.items.findIndex((item) => item.kind === "user" && item.streaming);
-		if (index === -1) {
-			next.items = [
-				...next.items,
-				{
-					id: nextId("user"),
-					kind: "user",
-					...(echo.entryId ? { entryId: echo.entryId } : {}),
-					text: echo.text,
-					images: echo.images,
-					displayKey: echo.displayKey,
-					timestamp: echo.timestamp,
-				},
-			];
-		} else {
-			const items = [...next.items];
-			const current = items[index]!;
-			items[index] = {
-				...current,
-				...(echo.entryId ? { entryId: echo.entryId } : {}),
-				text: echo.text,
-				displayKey: echo.displayKey,
-				images: echo.displayKey || echo.images?.length ? echo.images : current.images,
-				streaming: false,
-				timestamp: echo.timestamp,
-			};
-			next.items = items;
-		}
-	}
-
-	if (reduction.toolPatches?.length) {
-		next.tools = applyToolPatches(next.tools, reduction.toolPatches);
-	}
-
+	Object.assign(next, transcriptPatch(view, event));
 	return Object.assign(next, foldMessageTiming(event, view, next.streaming, now, view.rate));
+}
+
+/** Path matching is only for the interval before openBackground returns a key. */
+export function ownsSession(pane: SplitPane, source: { sessionKey?: string; sessionPath?: string }) {
+	return pane.sessionKey && source.sessionKey
+		? pane.sessionKey === source.sessionKey
+		: pane.path === source.sessionPath;
+}
+
+export function activePaneFields(view: PaneView) {
+	return {
+		items: view.items,
+		tools: view.tools,
+		streaming: view.streaming,
+		transcriptOffset: view.transcriptOffset,
+		transcriptTotal: view.transcriptTotal,
+		loadingEarlier: false,
+		stats: view.stats,
+		liveRate: view.rate,
+		runStartedAt: view.runStartedAt,
+		runSettledAt: view.runSettledAt,
+		...timingFields(view),
+	};
+}
+
+/** A late initial page may already include messages that just settled live. */
+export function mergePaneHistory(
+	view: PaneView,
+	messages: TranscriptMessage[],
+	locale: Locale,
+	offset = 0,
+	total = messages.length,
+): PaneView {
+	const page = viewFromTranscript(messages, locale);
+	const first = view.items[0];
+	// Check the complete overlap. Repeated prompts may have identical millisecond timestamps.
+	const overlap = first
+		? page.items.findIndex((item, index) => {
+				const count = page.items.length - index;
+				if (count > view.items.length || item.kind !== first.kind) return false;
+				return page.items.slice(index).every((stored, i) => {
+					const live = view.items[i]!;
+					return stored.entryId && live.entryId
+						? stored.entryId === live.entryId
+						: stored.timestamp === live.timestamp && stored.kind === live.kind && stored.text === live.text;
+				});
+			})
+		: -1;
+	return {
+		...view,
+		historyReady: true,
+		transcriptOffset: offset,
+		transcriptTotal: total,
+		items: [...(overlap < 0 ? page.items : page.items.slice(0, overlap)), ...view.items],
+		tools: { ...page.tools, ...view.tools },
+	};
 }
