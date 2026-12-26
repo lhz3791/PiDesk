@@ -1,5 +1,20 @@
 use super::*;
 
+// OpenCode starts parallel calls with {} or just cwd. Later updates
+// may repeat identical inputs with each output snapshot.
+fn update_arguments<'a>(block: &'a mut Value, input: &Value) -> Option<&'a Value> {
+    let input = input.as_object()?;
+    let args = &mut block["arguments"];
+    if input
+        .iter()
+        .all(|(key, value)| args.get(key) == Some(value))
+    {
+        return None;
+    }
+    args.as_object_mut()?.extend(input.clone());
+    Some(args)
+}
+
 impl AcpProjector {
     pub fn handle_update(&mut self, params: &Value) -> Vec<Value> {
         let mut out = Vec::new();
@@ -83,8 +98,11 @@ impl AcpProjector {
                 let Some(id) = update["toolCallId"].as_str() else {
                     return out;
                 };
-                let name = update["title"]
+                // OpenCode can use the command itself as the title during replay.
+                let name = update["name"]
                     .as_str()
+                    .filter(|name| !name.is_empty())
+                    .or_else(|| update["title"].as_str())
                     .or_else(|| update["kind"].as_str())
                     .unwrap_or("tool");
                 let args = update
@@ -97,8 +115,8 @@ impl AcpProjector {
                 // Break text/thinking accumulation so prose after a tool call starts a fresh block.
                 self.text_idx = None;
                 self.thinking_idx = None;
-                self.tool_names.insert(id.to_owned(), name.to_owned());
                 let idx = self.blocks.len();
+                self.tool_indices.insert(id.to_owned(), idx);
                 self.blocks.push(json!({
                     "type": "toolCall",
                     "id": id,
@@ -140,11 +158,30 @@ impl AcpProjector {
                 let Some(id) = update["toolCallId"].as_str() else {
                     return out;
                 };
-                let name = update["title"]
-                    .as_str()
-                    .or_else(|| self.tool_names.get(id).map(String::as_str))
+                let call = self
+                    .tool_indices
+                    .get(id)
+                    .and_then(|&i| self.blocks.get_mut(i));
+                let name = call
+                    .as_ref()
+                    .and_then(|block| block["name"].as_str())
+                    .or_else(|| update["title"].as_str())
                     .unwrap_or("tool")
                     .to_owned();
+                // Keep the settled block and the live chip in sync even if
+                // the first arguments arrive with the final result.
+                if let Some(args) =
+                    call.and_then(|block| update_arguments(block, &update["rawInput"]))
+                {
+                    if !self.replaying {
+                        out.push(json!({
+                            "type": "tool_execution_update",
+                            "toolCallId": id,
+                            "toolName": name,
+                            "args": args,
+                        }));
+                    }
+                }
                 let text = format_tool_content(&update["content"], &update["rawOutput"]);
                 let status = update["status"].as_str().unwrap_or("in_progress");
                 let content = if text.is_empty() {
@@ -153,8 +190,14 @@ impl AcpProjector {
                     json!([{"type": "text", "text": text}])
                 };
                 if matches!(status, "completed" | "failed") {
-                    self.tool_names.remove(id);
-                    let is_error = status == "failed";
+                    self.tool_indices.remove(id);
+                    // OpenCode can complete the shell tool even when its command fails.
+                    let is_error = status == "failed"
+                        || (self.harness == HarnessId::OpenCode
+                            && matches!(name.as_str(), "shell" | "bash" | "powershell")
+                            && update["rawOutput"]["metadata"]["exit"]
+                                .as_i64()
+                                .is_some_and(|code| code != 0));
                     self.messages.push(json!({
                         "role": "toolResult",
                         "toolCallId": id,

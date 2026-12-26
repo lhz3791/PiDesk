@@ -17,6 +17,49 @@ import { SCROLLBAR_HIT_PX } from "../src/renderer/src/shared/lib/stick-to-bottom
 import { css, mediaBlock, rule } from "./helpers/layout";
 
 describe("app layout", () => {
+	it("keeps the wrench neutral without a card, status highlight or file counts", () => {
+		const header = rule(".tool-chip-header");
+		expect(header).toContain("width: fit-content");
+		expect(header).toContain("max-width: 100%");
+		expect(header).toContain("background: transparent");
+		expect(header).toContain("border: none");
+		expect(header).toContain("font-size: var(--font-ui)");
+		expect(header).toContain("color: var(--text-muted)");
+		expect(header).toContain("min-height: 24px");
+		expect(rule(".tool-count")).toContain("font-variant-numeric: tabular-nums");
+		expect(rule(".tool-count")).toContain("color: var(--text-muted)");
+		expect(rule(".tool-count")).toContain("transform: translateY(-1px)");
+		expect(header).not.toContain("transform:");
+		expect(rule(".tool-chip")).not.toMatch(/background|border/);
+		expect(rule(".tool-chip-header > .ui-icon")).toContain("flex: none");
+		expect(rule(".tool-chip-header > .ui-icon")).toContain("color: var(--text-muted)");
+		expect(css).not.toMatch(/\.tool-types|\.tool-file-count/);
+		expect(css).not.toContain(".tool-diffstat");
+	});
+
+	it("fades the running tool header as one row when motion is enabled", () => {
+		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
+		const active = motion.match(/\.tool-chip-header:has\(> \.tool-count\[data-running="true"\]\)\s*\{([^}]*)\}/)?.[1];
+		expect(active).toContain("animation: tool-breathe 1s ease-in-out infinite alternate");
+		expect(active).not.toMatch(/color:|transform/);
+		expect(css.match(/animation: tool-breathe/g)).toHaveLength(1);
+		expect(css).toMatch(/@keyframes tool-breathe\s*\{\s*to\s*\{\s*opacity: 0\.58;\s*\}\s*\}/);
+	});
+
+	it("keeps a folded tool group on one line and contains long commands after expansion", () => {
+		expect(rule(".tool-summary")).toContain("min-width: 0");
+		expect(rule(".tool-summary")).toContain("text-overflow: ellipsis");
+		expect(rule(".tool-summary")).toContain("white-space: nowrap");
+		expect(rule(".tool-group-items")).toContain("grid-template-columns: minmax(0, 1fr)");
+	});
+
+	it("aligns tool and thinking disclosures inside the expanded activity", () => {
+		expect(rule(".tool-group-items .thinking")).toContain("padding: 4px 8px");
+		expect(rule(".tool-group-items .tool-chip-header")).toContain("padding-inline: 8px");
+		expect(rule(".tool-group-items .tool-chip-header > .ui-icon")).toContain("order: -1");
+		expect(rule(".tool-group-items > .thinking-body")).toContain("font-size: var(--font-ui)");
+	});
+
 	it("keeps long CLI paths readable and kernel update controls reachable", () => {
 		expect(rule(".kernel-path")).toContain("overflow-wrap: anywhere");
 		expect(rule(".kernel-path")).toContain("user-select: text");
@@ -45,7 +88,8 @@ describe("app layout", () => {
 		expect(name).toContain("min-width: 0");
 		expect(name).toContain("overflow: hidden");
 		expect(name).toContain("text-overflow: ellipsis");
-		expect(rule(".tool-duration")).toContain("flex: none");
+		expect(css).not.toContain(".tool-duration");
+		expect(css).not.toContain('.footer-meta[data-role="elapsed"]');
 		expect(rule(".tool-status")).toContain("flex: none");
 	});
 
@@ -132,7 +176,6 @@ describe("app layout", () => {
 		);
 		expect(rule(".status-metrics")).toContain("margin-left: auto");
 		expect(rule(".composer-card")).toContain("container-type: inline-size");
-		expect(css).toContain('.composer-row[data-busy="true"] .composer-submit');
 		expect(strip).toContain("state.workspaces[state.activeWorkspaceKey]?.label");
 		// The project doubles as the switcher and the workspace actions include a new chat.
 		expect(strip).toContain("openWorkspace(");
@@ -561,8 +604,13 @@ describe("composer metrics", () => {
 		expect(metrics).not.toContain('key: "run"');
 		expect(metrics).toContain('key: "ttft"');
 		expect(metrics).toContain('key: "rate"');
-		expect(rule(".status-metrics > span + span::before")).toContain('content: "·"');
-		expect(css).toContain('.status-metrics > [data-metric="cache"]');
+		expect(rule(".status-metrics")).toContain("gap: 13px");
+		expect(rule(".status-metrics > span")).toContain("align-items: center");
+		expect(rule(".status-metrics > span")).toContain("gap: 5px");
+		expect(rule(".status-metrics .ui-icon")).toContain("stroke-width: 1.8");
+		expect(css).not.toContain(".status-metrics > span + span::before");
+		expect(metrics).not.toContain('key: "cache"');
+		expect(metrics).not.toContain("state.stats");
 		expect(css).not.toContain('[data-metric="run"]');
 	});
 	it("ticks the first-token wait locally, not in the store", () => {
@@ -589,6 +637,14 @@ describe("session details cards", () => {
 		"utf8",
 	);
 
+	it("centres the animated context fill without a competing CSS rotation", () => {
+		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
+		expect(motion).not.toMatch(/\.compact-ring-fill[^{]*\{[^}]*animation:/);
+		expect(motion).toMatch(/\.compact-ring-fill\s*\{\s*transform-origin: center;\s*transition: stroke/);
+		expect(rule(".compact-ring")).not.toContain("animation:");
+		expect(rule(".compact-ring-track")).not.toContain("animation:");
+	});
+
 	it("hangs a compact card off each of its buttons without moving the header", () => {
 		// Two buttons, one card shape: the context gauge and the outline hang the same
 		// card under the header row, so the header keeps its height.
@@ -598,7 +654,16 @@ describe("session details cards", () => {
 		expect(card).toMatch(/right:\s*0/);
 		expect(card).toMatch(/width:\s*min\(410px/);
 		expect(rule(".header-card-control")).toContain("position: relative");
-		expect(rule(".insights-compact")).toMatch(/flex:\s*none/);
+		const compact = rule(".insights-compact");
+		expect(compact).toContain("flex: none");
+		// Align the button's bottom edge with the context meter.
+		expect(compact).toContain("align-self: flex-end");
+		expect(compact).toContain("border: 1px solid var(--border-strong)");
+		expect(compact).toContain("background: transparent");
+		expect(compact).toContain("border-radius: 7px");
+		expect(compact).toContain("min-height: 28px");
+		expect(compact).toContain("white-space: nowrap");
+		expect(rule(".insights-compact:hover:not(:disabled)")).toContain("background: var(--hover)");
 		// The compaction button follows the context tone instead of pinning red: the
 		// danger colour is reserved for the danger tone.
 		expect(rule(".insights-compact")).not.toContain("var(--danger");
@@ -638,12 +703,16 @@ describe("session details cards", () => {
 
 	it("uses a quiet context meter and avoids redundant footer instructions", () => {
 		expect(rule(".insights-meter")).toMatch(/overflow:\s*hidden/);
-		// The figures read in the narrow UI face with tabular digits, and the meter is
-		// thick and wide enough to read at a glance next to them.
+		// Both counts share the meter's width, even in a narrow window.
 		expect(rule(".insights-context-usage")).not.toContain("var(--mono)");
 		expect(rule(".insights-context-usage")).toContain("tabular-nums");
-		expect(rule(".insights-meter")).toMatch(/height:\s*8px/);
-		expect(rule(".insights-meter")).toMatch(/min-width:\s*96px/);
+		expect(rule(".insights-context-usage")).toContain("flex-direction: column");
+		expect(rule(".insights-context-usage")).toContain("min-width: 0");
+		expect(rule(".insights-context-figures")).toContain("justify-content: space-between");
+		expect(rule(".insights-context-figures")).toContain("flex-wrap: wrap");
+		expect(rule(".insights-context-counts")).toContain("var(--text-muted)");
+		expect(rule(".insights-meter")).toMatch(/height:\s*6px/);
+		expect(rule(".insights-meter")).not.toContain("min-width:");
 		expect(rule(".insights-meter-fill")).toContain("background: var(--accent)");
 		expect(rule('.insights-context[data-tone="warn"] .insights-meter-fill')).toContain("var(--warning)");
 		expect(rule('.insights-context[data-tone="danger"] .insights-meter-fill')).toContain("var(--danger)");
@@ -688,16 +757,15 @@ describe("usage pane", () => {
 		expect(phone).toMatch(/\.header-card \{[^}]*position:\s*fixed/);
 	});
 
-	it("states each total once and drops the repeated total row", () => {
-		// The headline carries cost, tokens and replies; the old section heads,
-		// summary line and 100%-share total row printed the same figures again.
+	it("aligns the totals with the usage columns and separates the cache hit rate", () => {
 		expect(report).toContain("usage-headline");
-		expect(report).not.toContain('data-total="true"');
-		expect(report).not.toContain("usage.promptDetail");
-		// A single-model session shows its mix once, under its name, instead of
-		// an overview plus a one-row table that expands into the same numbers.
+		expect(report).not.toContain("usage-headline-cost");
 		expect(report).toContain("rows.length === 1");
-		expect(rule(".usage-headline")).toContain("border-bottom: 1px solid var(--border)");
+		expect(rule(".usage-headline")).toContain("font-weight: 600");
+		expect(rule(".usage-total-rule")).toContain("grid-column: 1 / -1");
+		expect(rule(".usage-total")).toContain("font-weight: 600");
+		expect(rule(".usage-cache")).toContain("justify-content: space-between");
+		expect(rule(".usage-cache strong")).toContain("color: var(--usage-cache-read)");
 	});
 
 	it("shows the token mix as one labelled bar over one kind table", () => {
@@ -707,6 +775,9 @@ describe("usage pane", () => {
 		expect(rule(".usage-bar")).toContain("display: flex");
 		expect(rule(".usage-bar")).toMatch(/overflow:\s*hidden/);
 		expect(rule(".usage-kind-grid")).toContain("display: grid");
+		expect(css).toMatch(
+			/\.usage-list\[data-cost="false"\] \.usage-row,\s*\.usage-kind-grid\[data-cost="false"\] \{[^}]*var\(--usage-col-tokens\);/,
+		);
 		expect(rule(".usage-swatch")).toMatch(/width:\s*8px/);
 		for (const kind of ["input", "output", "cacheRead", "cacheWrite"]) {
 			expect(css).toContain(`.usage-bar > span[data-kind="${kind}"]`);
@@ -724,7 +795,7 @@ describe("usage pane", () => {
 		expect(rule(".usage-row")).toContain("var(--usage-col-tokens) var(--usage-col-cost)");
 		expect(css).not.toContain(".usage-detail .usage-kind-grid");
 		// Figures are body text with tabular digits; the card uses one monospace-free face.
-		for (const selector of [".usage-kind-amount", ".usage-headline-cost"]) {
+		for (const selector of [".usage-kind-amount", ".usage-cache strong"]) {
 			expect(rule(selector)).toContain("tabular-nums");
 			expect(rule(selector)).not.toContain("var(--mono)");
 		}
@@ -732,12 +803,12 @@ describe("usage pane", () => {
 		// from the stylesheet directly rather than through the single-selector helper.
 		expect(css).toMatch(/\.usage-tokens,\s*\.usage-cost \{[^}]*tabular-nums/);
 		expect(css).not.toMatch(/\.usage-tokens,\s*\.usage-cost \{[^}]*var\(--mono\)/);
-		// Three sizes for the whole card: the total, the body and the captions.
+		// Captions, body, totals and the model name.
 		const start = css.indexOf("/* ---------- model usage ----------");
 		const end = css.indexOf("/* ---------- model / thinking picker");
 		const section = css.slice(start, end);
 		const sizes = new Set([...section.matchAll(/font-size:\s*([\d.]+)px/g)].map((m) => m[1]));
-		expect([...sizes].sort()).toEqual(["10", "11", "14"]);
+		expect([...sizes].sort()).toEqual(["10", "11", "12", "13"]);
 	});
 
 	it("keeps the model figures in comparable columns", () => {
@@ -1215,6 +1286,7 @@ describe("file and diff viewer", () => {
 		// `display: none` keeps Composer mounted, so the draft text and the
 		// attached images are still there when the pane closes.
 		expect(rule('.transcript-area[data-viewer="true"] .composer')).toMatch(/display:\s*none/);
+		expect(rule('.transcript-area[data-preview="true"] .composer')).toMatch(/display:\s*none/);
 	});
 });
 
@@ -1429,7 +1501,6 @@ describe("soft surface transitions", () => {
 		for (const selector of [".app", ".titlebar", ".sidebar", ".rightbar"]) {
 			expect(rule(selector), selector).toContain("background: var(--bg-shell)");
 		}
-		expect(rule(".composer-card")).toContain("background: var(--bg-sunken)");
 	});
 
 	it("floats the main workspace as a rounded card inside the shell", () => {
@@ -1475,9 +1546,26 @@ describe("soft surface transitions", () => {
 		}
 	});
 
-	it("keeps the composer and thinking card corners rounded", () => {
-		expect(rule(".composer-card")).toContain("border-radius: 20px");
-		expect(rule(".composer-box")).toContain("border-radius: 14px");
+	it("keeps the strip and editor flush inside one focus outline without clipping their menus", () => {
+		const card = rule(".composer-card");
+		expect(card).not.toMatch(/padding|gap:|overflow: (hidden|clip)/);
+		expect(card).toContain("border: 1px solid var(--border)");
+		expect(card).toContain("border-radius: 14px");
+		expect(card).toContain("background: var(--bg-elevated)");
+		const strip = rule(".composer-strip");
+		expect(strip).not.toContain("margin");
+		expect(strip).toContain("border-radius: 13px 13px 0 0");
+		expect(strip).toContain("background: var(--hover-subtle)");
+		expect(strip).toContain("border-bottom: 1px solid var(--hover)");
+		expect(strip).toContain("min-height: 32px");
+		expect(rule(".strip-wrap")).toContain("flex: 0 1 auto");
+		expect(rule(".strip-action")).toContain("justify-content: center");
+		expect(rule(".composer-box")).not.toMatch(/border|background|box-shadow/);
+		expect(rule(".composer-card:focus-within")).toContain("border-color: var(--accent-border-strong)");
+		expect(rule('.composer-card:has(> .composer-box[data-dragging="true"])')).toContain("border-color: var(--accent)");
+	});
+
+	it("keeps the thinking card corners rounded", () => {
 		expect(rule(".thinking")).toContain("border-radius: 12px");
 		expect(rule(".thinking")).not.toContain("border-radius: 0 ");
 	});
@@ -1529,14 +1617,28 @@ describe("soft surface transitions", () => {
 		expect(css).not.toMatch(/\.selection-mark[^{]*::after/);
 	});
 
+	it("keeps attachments and submit controls on one row while streaming in a narrow composer", () => {
+		expect(rule(".composer-row")).toContain("align-items: center");
+		expect(rule(".attach-button")).toContain("flex: none");
+		expect(rule(".composer-submit")).toContain("min-width: 0");
+		expect(css).not.toMatch(/\.composer-row[^{]*\{[^}]*flex-wrap:\s*wrap/);
+		expect(css).not.toMatch(/\.composer-submit\s*\{[^}]*flex-basis:\s*100%/);
+	});
+
+	it("keeps the send and stop buttons circular", () => {
+		expect(rule(".composer-submit .stop-button,\n.composer-submit .send-button")).toContain("border-radius: 50%");
+		for (const selector of [".send-button", ".stop-button"]) {
+			expect(rule(selector)).toContain("width: 28px");
+			expect(rule(selector)).toContain("height: 28px");
+		}
+	});
+
 	it("keeps shared icons at their intended size and accents the new session action", () => {
 		expect(rule(".ui-icon")).toContain("flex: none");
 		expect(rule(".icon-surface")).toContain("fill: currentColor");
 		expect(css).toMatch(/\.sidebar-link\[data-new-session\] \.icon-detail,[^{]+\{\s*stroke: var\(--accent\)/);
 		expect(rule(".file-row[data-open] .ui-icon")).toContain("margin-left: 17px");
 		expect(rule(".send-button")).toContain("justify-content: center");
-		expect(rule(".send-button")).toContain("width: 28px");
-		expect(rule(".send-button")).toContain("height: 28px");
 		expect(css).not.toContain(".composer-submit .send-button svg");
 	});
 

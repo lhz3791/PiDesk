@@ -226,6 +226,8 @@ export function createSessionActions(
 
 		async deleteSessions(paths) {
 			if (paths.length === 0) return;
+			const preview = get().sessionPreview;
+			if (preview?.locked && paths.includes(preview.summary.path)) return;
 			const owners = projectKeysFor(get(), paths);
 			set({ deletingSessions: true });
 			try {
@@ -275,6 +277,8 @@ export function createSessionActions(
 		},
 
 		async renameSession(path, name, workspaceKey) {
+			const preview = get().sessionPreview;
+			if (preview?.locked && path === preview.summary.path) return;
 			try {
 				await window.pi.renameSession(path, name);
 				// A renamed row of another project is not in the active listing; refreshing
@@ -294,18 +298,23 @@ export function createSessionActions(
 		async previewSession(entry, historyEntryId, options) {
 			// The row toggles: pressing the archived session already on screen returns to
 			// the chat, exactly like the file viewer's rows do.
-			if (get().sessionPreview?.summary.path === entry.path) {
+			if (!options?.locked && get().sessionPreview?.summary.path === entry.path) {
 				get().closeSessionPreview();
 				return;
 			}
 			const request = beginPreviewRead();
-			const source = { summary: entry, historyEntryId, ...(options?.readOnly ? { readOnly: true } : {}) };
+			const source = {
+				summary: entry,
+				historyEntryId,
+				...(options?.locked ? { readOnly: true, locked: true } : options?.readOnly ? { readOnly: true } : {}),
+			};
 			set({
 				// The preview takes the transcript's place, so an open file or comparison
 				// has to give the column back.
 				previewPath: null,
 				diffChange: null,
 				diffCommit: null,
+				commitFile: null,
 				sessionPreview: { ...source, loading: true, items: [], tools: {} },
 			});
 			try {
@@ -327,7 +336,15 @@ export function createSessionActions(
 				});
 			} catch (error) {
 				if (!isPreviewReadCurrent(request)) return;
-				set({ sessionPreview: { ...source, loading: false, items: [], tools: {}, error: errorMessage(error) } });
+				set({
+					sessionPreview: {
+						...source,
+						loading: false,
+						items: [],
+						tools: {},
+						error: options?.locked ? t("preview.lockedUnavailable") : errorMessage(error),
+					},
+				});
 			}
 		},
 

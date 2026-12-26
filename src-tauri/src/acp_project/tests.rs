@@ -346,3 +346,92 @@ fn delayed_opencode_stats_cannot_cross_sessions_with_equal_message_counts() {
     assert!(!next.restore_usage(&stats, ticket));
     assert_eq!(next.build_stats("s", "p")["tokens"]["total"], 0);
 }
+
+#[test]
+fn opencode_fills_parallel_tool_inputs_before_output_and_keeps_them_on_settlement() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    let history = crate::history::History::default();
+    for (id, args) in [("shell", json!({"cwd":"/w"})), ("read", json!({}))] {
+        p.handle_update(&json!({"update":{
+            "sessionUpdate":"tool_call","toolCallId":id,"title":id,"status":"pending","rawInput":args
+        }}));
+    }
+    let input = json!({"update":{
+        "sessionUpdate":"tool_call_update","toolCallId":"shell","title":"echo hello",
+        "status":"in_progress","rawInput":{"command":"echo hello"}
+    }});
+    let mut events = p.handle_update(&input);
+    assert_eq!(events.len(), 1);
+    history.event(&mut events[0]);
+    let args = json!({"cwd":"/w","command":"echo hello"});
+    assert_eq!(
+        events[0],
+        json!({
+            "type":"tool_execution_update","toolCallId":"shell","toolName":"shell","args":args
+        })
+    );
+    assert!(p.handle_update(&input).is_empty());
+    let read = p.handle_update(&json!({"update":{
+        "sessionUpdate":"tool_call_update","toolCallId":"read","status":"failed",
+        "rawInput":{"path":"missing.rs"},"rawOutput":"missing"
+    }}));
+    assert_eq!(read[0]["args"]["path"], "missing.rs");
+    assert_eq!(read[1]["isError"], true);
+    p.handle_update(&json!({"update":{
+        "sessionUpdate":"tool_call_update","toolCallId":"shell","status":"completed","rawOutput":"hello"
+    }}));
+    let end = p.finish_turn(false, None, None);
+    let calls = &end[0]["message"]["content"];
+    assert_eq!(calls[0]["arguments"], args);
+    assert_eq!(calls[1]["arguments"]["path"], "missing.rs");
+}
+
+#[test]
+fn replay_uses_the_tool_name_and_applies_late_input_silently() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.replaying = true;
+    let start = json!({"update":{
+        "sessionUpdate":"tool_call","toolCallId":"a","name":"shell","title":"echo ok",
+        "rawInput":{"command":"echo ok"}
+    }});
+    let end = json!({"update":{
+        "sessionUpdate":"tool_call_update","toolCallId":"a","status":"completed",
+        "rawInput":{"cwd":"/w"}
+    }});
+    assert!(p.handle_update(&start).is_empty());
+    assert!(p.handle_update(&end).is_empty());
+    p.finish_replay();
+    let call = &p.messages[1]["content"][0];
+    assert_eq!(call["name"], "shell");
+    assert_eq!(call["arguments"], json!({"command":"echo ok","cwd":"/w"}));
+}
+
+#[test]
+fn opencode_shell_exit_controls_live_and_replayed_error_status() {
+    for (name, exit, failed) in [
+        ("shell", json!(2), true),
+        ("bash", json!(1), true),
+        ("shell", json!(0), false),
+        ("shell", Value::Null, false),
+        ("read", json!(2), false),
+    ] {
+        for replaying in [false, true] {
+            let mut p = AcpProjector::new(HarnessId::OpenCode);
+            p.replaying = replaying;
+            p.handle_update(&json!({"update":{
+                "sessionUpdate":"tool_call","toolCallId":"a","name":name,"title":"test"
+            }}));
+            let events = p.handle_update(&json!({"update":{
+                "sessionUpdate":"tool_call_update","toolCallId":"a","status":"completed",
+                "rawOutput":{"metadata":{"exit":exit}}
+            }}));
+            if replaying {
+                assert!(events.is_empty());
+                p.finish_replay();
+            } else {
+                assert_eq!(events[0]["isError"], failed);
+            }
+            assert_eq!(p.messages[0]["isError"], failed);
+        }
+    }
+}

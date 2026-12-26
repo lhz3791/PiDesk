@@ -162,11 +162,11 @@ impl CodexProjector {
         Value::Array(self.messages.clone())
     }
 
-    /// Clears per-thread transcript and settings while preserving the loaded model catalog.
-    pub fn reset_for_thread(&mut self) {
-        let models = std::mem::take(&mut self.models);
-        *self = Self::new();
-        self.models = models;
+    /// Keep the old view available for rollback until the next thread opens.
+    pub fn reset_for_thread(&mut self) -> Self {
+        let mut fresh = Self::new();
+        fresh.models = std::mem::take(&mut self.models);
+        std::mem::replace(self, fresh)
     }
 
     pub fn message_count(&self) -> usize {

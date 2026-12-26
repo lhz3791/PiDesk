@@ -2,8 +2,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { SessionInsightsControl } from "../src/renderer/src/features/sessions/components/SessionInsightsControl";
+import { contextArcPath } from "../src/renderer/src/features/status/lib/context";
+import { translate } from "../src/renderer/src/i18n/messages";
 import { css, rule } from "./helpers/layout";
 
 describe("topbar actions", () => {
@@ -52,7 +57,7 @@ describe("topbar actions", () => {
 	it("draws the session actions as bare glyphs", () => {
 		// A label made the header band read like a toolbar; the context ring says the
 		// same, with the tooltip carrying the words and the token counts.
-		expect(trigger).toContain("<ContextRing percent={contextPercent} />");
+		expect(trigger).toContain("<ContextRing ");
 		expect(trigger).not.toMatch(/>\s*\{t\(/);
 		expect(trigger).toContain('aria-label={t("insights.title")}');
 	});
@@ -66,8 +71,16 @@ describe("topbar actions", () => {
 		expect(control).toContain("useDismissPopover(open, ref, close)");
 		expect(trigger).not.toContain("onCompact");
 		expect(control).toContain('className="insights-compact"');
-		expect(control).toContain('t("context.compact")');
+		const compactButton = control.slice(
+			control.indexOf('className="insights-compact"'),
+			control.lastIndexOf("</button>"),
+		);
+		expect(compactButton).toContain('t("context.compact")');
+		expect(compactButton).not.toMatch(/<Icon|<svg/);
+		expect(translate("zh", "context.compact")).toBe("压缩");
 		expect(control).toContain('t("context.compactHint")');
+		expect(control).toContain('aria-label={compacting ? t("status.compacting") : t("context.compactLabel")}');
+		expect(control).toContain("disabled={!enabled || compacting || !canCompact}");
 	});
 
 	it("keeps one button per reading when they differ", () => {
@@ -96,7 +109,12 @@ describe("topbar actions", () => {
 		// read as two subjects, and a second card would read as a second session.
 		const body = control.slice(control.indexOf('className="header-card-body"'));
 		expect(control.match(/className="header-card"/g)).toHaveLength(1);
-		expect(body).toContain('className="insights-context-usage">{figures}');
+		expect(body).toContain('className="insights-context-usage"');
+		expect(body).toContain('t("insights.contextLabel")');
+		expect(body).toContain("<strong>{params.percent}</strong>");
+		expect(body).toContain('t("insights.contextUsed", params)');
+		expect(body).toContain('t("insights.contextLimit", params)');
+		expect(body.indexOf("insights.contextLimit")).toBeLessThan(body.indexOf('className="insights-meter"'));
 		expect(body).toContain('className="insights-meter"');
 		expect(control).toContain('t("insights.contextUsage"');
 		// The compaction sits in the window row beside its figures, not in a heading
@@ -124,7 +142,25 @@ describe("topbar actions", () => {
 	it("draws context usage as a ring on the session button", () => {
 		// The arc is real geometry from `contextArcPath`, not a dashed circle: on the
 		// app's Chromium a dash pattern painted off the track at this size.
-		expect(control).toContain("<ContextRing percent={contextPercent} />");
+		const render = (compacting: boolean, contextPercent: number | null) =>
+			renderToStaticMarkup(
+				createElement(SessionInsightsControl, {
+					compacting,
+					contextPercent,
+					contextTokens: null,
+					contextWindow: null,
+					enabled: true,
+					onCompact: () => {},
+				}),
+			);
+		for (const percent of [null, 0, 100]) {
+			const busy = render(true, percent);
+			expect(busy).toContain('aria-busy="true"');
+			expect(busy).toContain(`d="${contextArcPath(82)}"`);
+			const idle = render(false, percent);
+			expect(idle).toContain('aria-busy="false"');
+			expect(idle).toContain(`d="${contextArcPath(percent)}"`);
+		}
 		expect(ring).toContain("d={contextArcPath(percent)}");
 		expect(ring).not.toContain("strokeDashoffset");
 	});

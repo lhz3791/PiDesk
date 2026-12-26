@@ -54,7 +54,9 @@ pub fn boundary(event: &Value) -> bool {
 // existing display limit before IPC for plain text snapshots. Count UTF-16
 // units as JS does and never split a Unicode scalar at the boundary.
 pub fn reduce_preview(event: &mut Value) {
-    if event["type"] != "tool_execution_update" {
+    // Output snapshots repeat pi's initial arguments. ACP may send a
+    // separate input-only update with the first actual command.
+    if event["type"] != "tool_execution_update" || event.get("partialResult").is_none() {
         return;
     }
     if let Some(map) = event.as_object_mut() {

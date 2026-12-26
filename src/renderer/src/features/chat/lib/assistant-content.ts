@@ -4,7 +4,7 @@ import type { StreamingState } from "./transcript-reducer";
 
 type Prose = "text" | "thinking";
 export type BlockPosition =
-	{ type: Prose; index: number; start: number; end?: number } | { type: "toolCall"; index: number };
+	{ type: Prose; index: number; start: number; end?: number; finished?: true } | { type: "toolCall"; index: number };
 
 /** Keep one searchable string per kind. Offsets preserve the order around tools
  * without retaining a second copy of every message in a long history. */
@@ -91,13 +91,20 @@ export function assistantParts(
 				i--;
 				from--;
 			}
-			parts.push({ type: "tools", index: order[i]!.index, from, to });
+			// Invisible whitespace between calls should not split a single group.
+			const adjacent = parts.at(-1);
+			if (adjacent?.type === "tools") {
+				adjacent.from = from;
+				adjacent.index = order[i]!.index;
+			} else {
+				parts.push({ type: "tools", index: order[i]!.index, from, to });
+			}
 			to = from;
 		} else {
 			const { type, index, start } = block;
 			const value = (source[type] ?? "").slice(start, block.end ?? end[type]);
 			end[type] = start;
-			parts.push({ type, index, value });
+			if (value.trim()) parts.push({ type, index, value });
 		}
 	}
 	return parts.reverse();

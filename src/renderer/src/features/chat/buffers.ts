@@ -481,6 +481,7 @@ export function pushOptimisticUser(text: string, images: ImageContent[] | undefi
 	const id = nextId("user");
 	bound.set((state) => ({
 		items: [...state.items, { id, kind: "user", text, images, timestamp: Date.now(), streaming: true }],
+		transcriptFocus: { bottom: true, nonce: (state.transcriptFocus?.nonce ?? 0) + 1 },
 	}));
 	return id;
 }

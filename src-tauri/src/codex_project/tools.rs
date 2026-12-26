@@ -230,7 +230,7 @@ fn tool_result_summary(item: &Value, buffered: Option<String>) -> (String, bool)
             } else {
                 lines.join("\n\n")
             };
-            (out, status == "failed")
+            (out, status != "completed")
         }
         "mcpToolCall" => {
             if !item["error"].is_null() {

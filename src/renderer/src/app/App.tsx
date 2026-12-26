@@ -18,6 +18,7 @@ import { SplitDropHint, SplitPanes, useSplitDropTarget } from "../features/split
 import { MainViewer } from "../features/viewer";
 import { WorkspaceDialog } from "../features/workspace";
 import { t } from "../i18n";
+import { readOnlySession } from "./session-harness";
 import { useUiStore } from "./settings-store";
 import { usePiStore } from "./store";
 import { Rightbar } from "./Rightbar";
@@ -50,7 +51,8 @@ export default function App() {
 	// the rails beside it belong to the same window but are not where typing goes,
 	// and the window's own focus is not read (a title-bar drag blurs it).
 	const mainRef = useRef<HTMLElement | null>(null);
-	const sessionId = usePiStore((state) => state.session?.sessionId);
+	const locked = usePiStore(readOnlySession);
+	const sessionId = usePiStore((state) => (locked ? locked.summary.id : state.session?.sessionId));
 	const inColumn = useMainFocus(mainRef);
 	// Compact (phone-width) layout: the rails leave the grid and become drawers,
 	// so their open state lives here where the titlebar's two buttons can reach it.
@@ -68,9 +70,9 @@ export default function App() {
 	const initializeUi = useUiStore((state) => state.initialize);
 	const initialize = usePiStore((state) => state.initialize);
 	const openingPath = usePiStore((state) => state.opening?.path);
-	const titlePath = usePiStore((state) => state.opening?.path ?? state.activePath);
-	const title = useActiveSessionTitle(openingPath);
-	const dormant = usePiStore((state) => state.dormant);
+	const titlePath = usePiStore((state) => state.opening?.path ?? locked?.summary.path ?? state.activePath);
+	const title = useActiveSessionTitle(openingPath, locked?.summary);
+	const dormant = usePiStore((state) => !locked && state.dormant);
 	// A boolean, not the fields: the transcript must yield its place to the
 	// inline viewer without App re-rendering on unrelated store writes.
 	const viewerOpen = usePiStore(
@@ -81,7 +83,8 @@ export default function App() {
 	const splitDrop = useSplitDropTarget();
 	// The archived preview takes the column the same way a viewer does. Its object
 	// changes only when a preview is opened, loaded or closed.
-	const sessionPreview = usePiStore((state) => (openingPath ? null : state.sessionPreview));
+	const preview = usePiStore((state) => state.sessionPreview);
+	const sessionPreview = openingPath || locked ? null : preview;
 	const hasExtensionDialog = usePiStore((state) => state.pendingUi.length > 0);
 
 	useEffect(() => {
@@ -165,6 +168,7 @@ export default function App() {
 			if (meta && !event.shiftKey && event.key.toLowerCase() === "p") {
 				event.preventDefault();
 				const store = usePiStore.getState();
+				if (store.sessionPreview?.locked) return;
 				if (store.runtimeMissing) {
 					store.pushNotice("info", t("setup.installFirst"));
 					return;
@@ -222,7 +226,7 @@ export default function App() {
 				<div
 					className="transcript-area"
 					data-viewer={viewerOpen ? "true" : undefined}
-					data-preview={sessionPreview ? "true" : undefined}
+					data-preview={sessionPreview || preview?.locked ? "true" : undefined}
 					data-split-over={splitDrop.over ? "true" : undefined}
 					{...splitDrop.targetProps}
 				>

@@ -77,13 +77,6 @@ impl Agents {
                 Ok(Some(info)) => info,
                 Ok(None) => return None,
                 Err(err) => {
-                    // `switch_session` resets the projector/thread slot before issuing RPCs,
-                    // so always retire the dirtied child cleanly instead of leaving it in `book`.
-                    let gate = {
-                        let _switch = self.switch.lock().unwrap();
-                        self.detach_for_stop_locked(prev)
-                    };
-                    self.finish_detached_stop(prev, &gate);
                     if prev.harness == crate::harness::HarnessId::Codex
                         && crate::codex_backend::is_writer_lock_error(&err)
                         && file.is_none_or(|f| !self.has_idle_lock_holder(f))
@@ -92,6 +85,12 @@ impl Agents {
                         status["message"] = json!(format!("{err:#}"));
                         return Some(Ok(status));
                     }
+                    // Other failures may have reset the projector or routing slot.
+                    let gate = {
+                        let _switch = self.switch.lock().unwrap();
+                        self.detach_for_stop_locked(prev)
+                    };
+                    self.finish_detached_stop(prev, &gate);
                     return None;
                 }
             };

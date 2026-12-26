@@ -163,8 +163,8 @@ describe("time to first token", () => {
 	});
 
 	it("formats sub-ten-second waits with a decimal and longer ones in whole seconds", () => {
-		expect(formatSeconds(800)).toBe("0.8s");
-		expect(formatSeconds(12_340)).toBe("12s");
+		expect(formatSeconds(800)).toBe("0.8 s");
+		expect(formatSeconds(12_340)).toBe("12 s");
 		expect(formatSeconds(125_000)).toBe("2m 5s");
 	});
 

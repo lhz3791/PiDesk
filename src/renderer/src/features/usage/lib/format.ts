@@ -52,6 +52,12 @@ export function formatShare(share: number | undefined): string {
 	return `${Math.round(percent)}%`;
 }
 
+/** A positive hit rate must never round down to a displayed zero. */
+export function formatCacheRate(share: number | undefined): string | undefined {
+	if (share === undefined || !Number.isFinite(share) || share <= 0) return undefined;
+	return share < 0.001 ? "<0.1%" : `${(share * 100).toFixed(1)}%`;
+}
+
 /** The name a usage row is listed under: the model id, or its provider when unnamed. */
 export function usageRowLabel(row: { provider?: string; model?: string; key: string }): string {
 	return row.model || row.provider || row.key;

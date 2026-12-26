@@ -188,8 +188,8 @@ describe("applyToolPatches", () => {
 		]);
 		expect(started.c1).toMatchObject({ toolName: "read", status: "running", args: { path: "/a" } });
 
-		const finished = applyToolPatches(started, [{ toolCallId: "c1", status: "error", output: "boom", durationMs: 12 }]);
-		expect(finished.c1).toMatchObject({ status: "error", output: "boom", durationMs: 12, args: { path: "/a" } });
+		const finished = applyToolPatches(started, [{ toolCallId: "c1", status: "error", output: "boom" }]);
+		expect(finished.c1).toMatchObject({ status: "error", output: "boom", args: { path: "/a" } });
 	});
 
 	it("truncates very large outputs", () => {
@@ -343,12 +343,12 @@ describe("activeBlock", () => {
 		expect(activeBlock(items)).toEqual({ kind: "tool", id: "call_2" });
 	});
 
-	it("points at the reasoning when it came last", () => {
+	it("keeps a final settled thought folded", () => {
 		const items = [
 			{ id: "a", blocks: [tool("call_1")], lastBlock: "toolCall" as const },
 			{ id: "b", blocks: [tool("call_2")], lastBlock: "thinking" as const },
 		];
-		expect(activeBlock(items)).toEqual({ kind: "thinking", id: "b" });
+		expect(activeBlock(items)).toBeUndefined();
 	});
 
 	it("unfolds nothing when the newest activity is plain text", () => {
@@ -359,8 +359,8 @@ describe("activeBlock", () => {
 		expect(activeBlock(items)).toBeUndefined();
 	});
 
-	it("falls back to reasoning stored on the item", () => {
-		expect(activeBlock([{ id: "a", thinking: "only" }])).toEqual({ kind: "thinking", id: "a" });
+	it("keeps reasoning in older history without block metadata folded", () => {
+		expect(activeBlock([{ id: "a", thinking: "only" }])).toBeUndefined();
 		expect(activeBlock([{ id: "a", thinking: "   " }])).toBeUndefined();
 	});
 

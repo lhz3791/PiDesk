@@ -12,6 +12,7 @@ import {
 	reduceEvent,
 	type StreamingState,
 } from "../src/renderer/src/features/chat/lib/transcript";
+import { displayParts } from "../src/renderer/src/features/chat/lib/activity";
 import { emptyPaneView, foldPaneEvent } from "../src/renderer/src/features/split/model";
 
 type LiveProps = NonNullable<Parameters<typeof StreamingItem>[0]>;
@@ -47,17 +48,14 @@ function update(state: StreamingState, assistantMessageEvent: AssistantStreamEve
 }
 
 function expectOrder(html: string) {
-	// Count rendered labels once, excluding copies in tooltip attributes.
-	const text = html.replace(/<[^>]*>/g, "");
-	const labels = [
-		"Checking layout",
-		"scanFiles",
-		"readStyles",
-		"Testing changes",
-		"Check the build",
-		"runBuild",
-		"All done",
-	];
+	// A folded group exposes the tool sequence through the wrench's accessible
+	// label. Ignore the duplicate tooltip and the current running command.
+	expect(html).not.toContain("Check the build");
+	expect(html.match(/class="tool-chip-header"/g)).toHaveLength(2);
+	const text = html
+		.replace(/<button[^>]*class="tool-chip-header"[^>]*>.*?aria-label="([^"]+)"[^>]*>.*?<\/button>/gs, "$1")
+		.replace(/<[^>]*>/g, "");
+	const labels = ["Checking layout", "scanFiles", "readStyles", "Testing changes", "runBuild", "All done"];
 	let previous = -1;
 	for (const label of labels) {
 		const position = text.indexOf(label);
@@ -91,6 +89,10 @@ describe("interleaved assistant messages", () => {
 			const item = items[0]!;
 			expect(item.text).toBe("Checking layout\n\nTesting changes\n\nAll done");
 			expectOrder(renderToStaticMarkup(createElement(TranscriptItemView, { item })));
+			expect(displayParts(item)[3]).toMatchObject({
+				type: "activity",
+				entries: [{ thought: "Check the build" }, { id: "three" }],
+			});
 		}
 	});
 

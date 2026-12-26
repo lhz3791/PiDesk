@@ -415,7 +415,7 @@ require("node:readline").createInterface({{input: process.stdin}}).on("line", li
     };
 
     // 1. External lock conflict while reusing an active idle Codex child:
-    //    exactly 1 resume attempt, no fallback spawn, dirtied child retired cleanly.
+    //    exactly 1 resume attempt, no fallback spawn, the previous session stays usable.
     let c_ext = boot("codex-ext", "t_ok")?;
     agents.book.lock().unwrap().active = c_ext.key();
     let spawns_before = count_lines(&spawn_log);
@@ -432,8 +432,9 @@ require("node:readline").createInterface({{input: process.stdin}}).on("line", li
         .contains("already has an active writer"));
     assert_eq!(count_for(&resume_log, "t_ext"), 1);
     assert_eq!(count_lines(&spawn_log), spawns_before);
-    assert!(c_ext.closed.load(SeqCst));
-    assert!(agents.find(Some("acp://codex/t_ok")).is_none());
+    assert!(!c_ext.closed.load(SeqCst));
+    assert!(agents.is_active(&c_ext));
+    assert_eq!(c_ext.state()?["sessionFile"], "acp://codex/t_ok");
 
     // 2. Pinned live Codex child holds t_pinned_old (while currently on t_pinned_cur):
     //    fail immediately without disturbing an idle sibling or spawning a new process.

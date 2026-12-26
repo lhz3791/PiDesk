@@ -155,7 +155,7 @@ pub struct AcpProjector {
     blocks: Vec<Value>,
     text_idx: Option<usize>,
     thinking_idx: Option<usize>,
-    tool_names: HashMap<String, String>,
+    tool_indices: HashMap<String, usize>,
     response: usage::Response,
     refresh_totals: bool,
     usage_epoch: std::sync::Arc<()>,
@@ -186,7 +186,7 @@ impl AcpProjector {
             blocks: Vec::new(),
             text_idx: None,
             thinking_idx: None,
-            tool_names: HashMap::new(),
+            tool_indices: HashMap::new(),
             response: usage::Response::default(),
             refresh_totals: false,
             usage_epoch: Default::default(),
@@ -331,6 +331,7 @@ impl AcpProjector {
         let msg = self.build_assistant(stop_reason, error, usage);
         self.assistant_open = false;
         self.blocks.clear();
+        self.tool_indices.clear();
         self.text_idx = None;
         self.thinking_idx = None;
         self.messages.push(msg.clone());
@@ -450,7 +451,6 @@ impl AcpProjector {
             self.ensure_assistant(&mut out);
         }
         self.refresh_totals = true;
-        self.tool_names.clear();
         let usage = self.finish_usage(raw_usage, &mut out);
         self.flush_assistant(stop_reason, error, usage.as_ref(), &mut out);
         self.flush_steers(&mut out);

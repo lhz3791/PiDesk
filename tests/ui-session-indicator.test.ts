@@ -69,9 +69,9 @@ describe("session row indicator", () => {
 			fileURLToPath(new URL("../src/renderer/src/features/sessions/components/ProjectGroup.tsx", import.meta.url)),
 			"utf8",
 		);
-		// The click lights the row before the answer names the session, and the
-		// open's own `activePath` holds it afterwards. No pulse, no faded text.
-		expect(sidebar).toContain("const isActive = (openingPath ?? activePath) === entry.path;");
+		// A locked preview owns the highlight while the writable conversation stays active underneath.
+		expect(sidebar).toContain("const selectedPath = openingPath ?? previewPath ?? activePath;");
+		expect(sidebar).toContain("const isActive = selectedPath === entry.path;");
 		const tree = readFileSync(
 			fileURLToPath(new URL("../src/renderer/src/features/sessions/components/ProjectTree.tsx", import.meta.url)),
 			"utf8",

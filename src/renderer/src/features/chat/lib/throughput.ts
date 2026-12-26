@@ -24,10 +24,8 @@
  * rule keeps a burst out of the rate: a window that no token arrival spanned is not a
  * measurement, so it yields no number at all rather than a division by microseconds.
  *
- * A rate also needs a full second of output behind it. A shorter window is dominated
- * by how the provider chunks its stream — one delayed delta followed by a flush can
- * read as hundreds of tok/s — so sub-second bursts are dropped rather than published
- * as a number the user would compare across models.
+ * Sparse output needs a full second to distinguish it from a buffered flush.
+ * Sustained streams can yield an earlier estimate before a tool ends the response.
  *
  * Every sampler state below belongs to one session. Several pi processes may stream
  * at once, and each is measured against its own token arrivals, so a background run
@@ -52,13 +50,9 @@ export interface RateSample {
 	timestamp: number;
 }
 
-/**
- * The shortest window a rate may be measured over. Chunked streams deliver tokens in
- * uneven bursts, so anything shorter than a second reports the burst pattern instead
- * of the generation speed; it also means a rate only appears once output has been
- * running for a second, not on the first delta.
- */
+/** Keep the regular sampling cadence even when we can show an early estimate. */
 const MIN_WINDOW_MS = 1000;
+export const STREAM_WINDOW_MS = 300;
 
 export function estimateTokens(chars: number, charsPerToken = DEFAULT_CHARS_PER_TOKEN): number {
 	if (!Number.isFinite(chars) || chars <= 0) return 0;
@@ -164,17 +158,17 @@ export function liveRate(
  * milliseconds later, which divided a full message's count by 30 ms and produced
  * 41 333 tok/s. Two observations are the minimum for a measurement, so a burst that
  * was never spanned by token arrivals has no rate and the live estimate stands. The
- * 1 s floor applies here too: a message generated in under a second is a burst, not
- * a throughput measurement.
+ * 1 s floor applies unless the live sampler already verified sustained output.
  */
 export function settledRate(
 	outputTokens: number | undefined,
 	firstTokenAt: number | undefined,
 	lastTokenAt: number | undefined,
+	sustained = false,
 ): number | undefined {
 	if (!outputTokens || firstTokenAt === undefined || lastTokenAt === undefined) return undefined;
 	const elapsed = lastTokenAt - firstTokenAt;
-	if (!Number.isFinite(elapsed) || elapsed < MIN_WINDOW_MS) return undefined;
+	if (!Number.isFinite(elapsed) || elapsed < (sustained ? STREAM_WINDOW_MS : MIN_WINDOW_MS)) return undefined;
 	const rate = outputTokens / (elapsed / 1000);
 	return Number.isFinite(rate) && rate > 0 ? rate : undefined;
 }
@@ -216,7 +210,7 @@ export function settleFirstTokenWait(
 }
 
 /**
- * Formats a measured duration for the status bar: `0.8s`, `5.3s`, `12s`, `2m 5s`.
+ * Formats a measured duration for the status bar: `0.8 s`, `5.3 s`, `12 s`, `2m 5s`.
  * Below ten seconds the decimal separates "connecting" from "slow"; past that the
  * extra digit is noise. Returns nothing for a missing or negative measurement
  * rather than a placeholder that reads like a real number.
@@ -224,8 +218,8 @@ export function settleFirstTokenWait(
 export function formatSeconds(duration: number | undefined): string | undefined {
 	if (duration === undefined || !Number.isFinite(duration) || duration < 0) return undefined;
 	const seconds = duration / 1000;
-	if (seconds < 10) return `${seconds.toFixed(1)}s`;
-	if (seconds < 60) return `${Math.round(seconds)}s`;
+	if (seconds < 10) return `${seconds.toFixed(1)} s`;
+	if (seconds < 60) return `${Math.round(seconds)} s`;
 	const minutes = Math.floor(seconds / 60);
 	if (minutes < 60) return `${minutes}m ${Math.round(seconds % 60)}s`;
 	return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
@@ -296,11 +290,3 @@ export function formatRateValue(rate: number | undefined): string | undefined {
 	if (rate === undefined || !Number.isFinite(rate) || rate <= 0) return undefined;
 	return `${rate < 10 ? rate.toFixed(1) : Math.round(rate)} tok/s`;
 }
-
-/**
- * Placeholders for the status bar before a measurement exists. The bar shows the
- * timings permanently — a greeting turn must not resize it — so the zeros carry the
- * same units as the real readings and are not coloured by the quality bands.
- */
-export const ZERO_TTFT = "0.0s";
-export const ZERO_RATE = "0 tok/s";

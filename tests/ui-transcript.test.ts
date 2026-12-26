@@ -18,14 +18,14 @@ describe("transcript disclosure defaults", () => {
 
 	it("opens only the active thinking block", () => {
 		const thinking = markdown.slice(markdown.indexOf("export const Thinking"));
-		expect(thinking).toContain("useState(latest)");
+		expect(thinking).toContain("manual ?? active");
 		// The active block follows the transcript; a manual toggle wins.
-		expect(thinking).toContain("if (!touched.current) setOpen(latest)");
+		expect(thinking).toContain("event.currentTarget.open !== open");
 	});
 
 	it("keeps tool chips collapsed by default, even on errors", () => {
 		const chip = markdown.slice(markdown.indexOf("export const ToolChip"), markdown.indexOf("interface ThinkingProps"));
-		expect(chip).toContain("useState(false)");
+		expect(chip).toContain("useToolDisclosure(callId)");
 		expect(transcript).not.toContain("defaultOpen");
 	});
 
@@ -46,7 +46,7 @@ describe("transcript disclosure defaults", () => {
 		expect(linkComponent).toContain("resolveLocalLinkTarget");
 	});
 
-	it("keeps a bounded result preview under the newest chip only", () => {
+	it("bounds the newest preview inside an opened group", () => {
 		expect(markdown).toContain("previewToolOutput");
 		expect(markdown).toContain("tool-preview-hint");
 		// Older chips fold to their header only, so the preview is gated on `latest`.
@@ -95,13 +95,10 @@ describe("transcript disclosure defaults", () => {
 		expect(rule(".tool-command")).toMatch(/border-bottom/);
 	});
 
-	it("tallies an edit's changed lines on the heading, after the file name", () => {
-		// The tally trails a short path and stays at the line's end when the path is
-		// long, so the counts survive truncation.
-		expect(markdown).toContain('t("tool.changedLines", diffStat)');
-		expect(rule('.tool-chip[data-diffstat="true"] .tool-summary')).toMatch(/flex:\s*0 1 auto/);
-		expect(rule(".tool-diffstat")).toMatch(/margin-right:\s*auto/);
-		// The heading tally is the only one, so the diff view drops its own row.
+	it("keeps change statistics out of the header and inline diff", () => {
+		expect(markdown).not.toContain("ToolFileCount");
+		expect(rule(".tool-summary")).toMatch(/flex:\s*0 1 auto/);
+		expect(rule(".tool-count")).toMatch(/flex:\s*none/);
 		expect(markdown).toContain("showStats={false}");
 	});
 
@@ -109,18 +106,12 @@ describe("transcript disclosure defaults", () => {
 		// The chip's heading names the call and the body is the result; captions
 		// like "arguments" or "result" only pushed the content down.
 		expect(markdown).not.toContain("tool-section-label");
+		expect(markdown).not.toContain("tool-duration");
 		expect(markdown).not.toContain('t("tool.arguments")');
 		expect(markdown).not.toContain('t("tool.result")');
 		// Arguments still show for the tools whose summary is not the whole call.
 		expect(markdown).toContain('className="tool-pre tool-arguments"');
 		expect(rule(".tool-arguments")).toMatch(/border-bottom/);
-	});
-
-	it("keeps the duration from taking half the tool heading", () => {
-		// Both spans used `.tool-summary`, so each claimed `flex: 1` and the command
-		// ellipsized at the halfway mark instead of the end of the row.
-		expect(markdown).toContain('className="tool-duration"');
-		expect(rule(".tool-duration")).toMatch(/flex:\s*none/);
 	});
 
 	it("never breaks the tool name or status across lines", () => {

@@ -277,6 +277,8 @@ export interface AssistantMessage {
 
 export interface ToolResultMessage {
 	role: "toolResult";
+	/** When recorded, timestamp marks the end of this interval. */
+	durationMs?: number;
 	displayKey?: string;
 	toolCallId: string;
 	toolName: string;
@@ -406,7 +408,8 @@ export interface ToolExecutionUpdateEvent extends BaseEvent {
 	type: "tool_execution_update";
 	toolCallId: string;
 	toolName: string;
-	args: Record<string, unknown>;
+	/** ACP can supply the arguments after the tool starts, independently of output. */
+	args?: Record<string, unknown>;
 	partialResult?: ToolResultPayload;
 }
 
@@ -1367,7 +1370,7 @@ export interface PiBridge {
 	listSessions(cwd: string): Promise<SessionSummary[]>;
 	/** Sessions the user put away for this workspace. */
 	listArchivedSessions(cwd: string): Promise<SessionSummary[]>;
-	/** Messages stored in one session file, for the read-only preview. */
+	/** Saved messages for a read-only preview, without activating the session. */
 	readSessionMessages(path: string): Promise<TranscriptMessage[]>;
 	/** Moves sessions out of the sidebar list; open sessions are refused. */
 	archiveSessions(paths: string[]): Promise<MoveSessionsResult>;

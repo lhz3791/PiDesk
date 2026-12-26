@@ -82,13 +82,16 @@ pub(super) fn open(
 }
 
 impl CodexBackend {
-    // Consume the ID before switching. A failed load leaves the event routing
-    // slot pointing at a saved session when the caller stops this child.
     pub(super) fn discard_blank(&self) -> bool {
+        let empty = self.projector.lock().unwrap().message_count() == 0;
+        self.discard_previous_blank(empty)
+    }
+
+    fn discard_previous_blank(&self, empty: bool) -> bool {
         let Some(id) = self.blank_id.lock().unwrap().take() else {
             return false;
         };
-        if self.rpc.ended() || self.projector.lock().unwrap().message_count() != 0 {
+        if self.rpc.ended() || !empty {
             return false;
         }
         let path = session_ref(&id);
@@ -120,10 +123,38 @@ pub(super) fn switch_thread(
         }
     }
     ensure!(!backend.rpc.ended(), "Codex app-server is not running");
-    ensure!(!backend.turn.streaming(), "Codex turn is still running");
+    ensure!(!backend.turn.busy(), "Codex turn is still running");
 
+    // A rejected resume must leave the previous conversation usable behind the preview.
+    // Keep its subscription, draft and projector until Codex accepts the new thread.
     let old_tid = backend.thread_id();
-    if !backend.discard_blank() && !old_tid.is_empty() {
+    backend.replaying.store(true, SeqCst);
+    let _replay_guard = ReplayGuard(&backend.replaying);
+    backend.rpc.flush_updates();
+    let (mut previous, need_models) = {
+        let mut p = backend.projector.lock().unwrap();
+        (p.reset_for_thread(), p.models.is_empty())
+    };
+    *backend.thread_slot.lock().unwrap() = existing_thread_id.unwrap_or_default().to_owned();
+    let next_tid = match open(
+        &backend.rpc,
+        &backend.projector,
+        &backend.cwd,
+        existing_thread_id,
+        need_models,
+    ) {
+        Ok(tid) => tid,
+        Err(err) => {
+            backend.rpc.flush_updates();
+            *backend.thread_slot.lock().unwrap() = old_tid;
+            let mut p = backend.projector.lock().unwrap();
+            previous.models = std::mem::take(&mut p.models);
+            *p = previous;
+            return Err(err);
+        }
+    };
+    backend.pending_approvals.lock().unwrap().clear();
+    if !backend.discard_previous_blank(previous.message_count() == 0) && !old_tid.is_empty() {
         let _ = backend.rpc.request(
             "thread/unsubscribe",
             json!({"threadId": old_tid}),
@@ -131,24 +162,6 @@ pub(super) fn switch_thread(
         );
     }
 
-    backend.replaying.store(true, SeqCst);
-    let _replay_guard = ReplayGuard(&backend.replaying);
-    backend.rpc.flush_updates();
-    backend.pending_approvals.lock().unwrap().clear();
-    let need_models = {
-        let mut p = backend.projector.lock().unwrap();
-        p.reset_for_thread();
-        p.models.is_empty()
-    };
-    *backend.thread_slot.lock().unwrap() = existing_thread_id.unwrap_or_default().to_owned();
-
-    let next_tid = open(
-        &backend.rpc,
-        &backend.projector,
-        &backend.cwd,
-        existing_thread_id,
-        need_models,
-    )?;
     let next_ref = session_ref(&next_tid);
     let mode = backend.projector.lock().unwrap().history_mode.clone();
     let caps = branches::capabilities(&backend.executable, mode.as_deref());

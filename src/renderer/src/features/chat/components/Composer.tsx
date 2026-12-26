@@ -349,7 +349,7 @@ export function Composer() {
 							onBlur={cancelPaste}
 							onKeyDown={onKeyDown}
 						/>
-						<div className="composer-row" data-busy={busy}>
+						<div className="composer-row">
 							<button
 								type="button"
 								className="attach-button"

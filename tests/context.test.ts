@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { contextArcPath, contextTone, formatContextTokens } from "../src/renderer/src/features/status/lib/context";
+import { rotateContextRing } from "../src/renderer/src/features/status/lib/use-context-ring";
 
 describe("context pressure", () => {
 	it("warns at 70% and turns critical at 90%", () => {
@@ -43,6 +44,38 @@ describe("context ring path", () => {
 		expect(contextArcPath(0)).toBe("");
 		expect(contextArcPath(-3)).toBe("");
 		expect(contextArcPath(Number.NaN)).toBe("");
+	});
+});
+
+describe("context ring rotation", () => {
+	it("resumes a second compaction at the interrupted angle and spins full turns from there", () => {
+		let progress: number | null = 0.5;
+		const cancel = vi.fn();
+		const animate = vi.fn(
+			() =>
+				({
+					effect: { getComputedTiming: () => ({ progress }) },
+					cancel,
+				}) as unknown as Animation,
+		);
+		const path = { animate };
+
+		const spin = rotateContextRing(path, 0, true);
+		const settle = rotateContextRing(path, spin(), false);
+		// Halfway through the coast from 180 to 360 degrees, start again.
+		const restart = rotateContextRing(path, settle(), true);
+		expect(animate).toHaveBeenLastCalledWith(
+			[{ transform: "rotate(0.75turn)" }, { transform: "rotate(1.75turn)" }],
+			expect.objectContaining({ iterations: Infinity, easing: "linear" }),
+		);
+		const finish = rotateContextRing(path, restart(), false);
+		expect(animate).toHaveBeenLastCalledWith(
+			[{ transform: "rotate(0.25turn)" }, { transform: "rotate(1turn)" }],
+			expect.not.objectContaining({ iterations: Infinity }),
+		);
+		progress = null;
+		expect(finish()).toBe(0);
+		expect(cancel).toHaveBeenCalledTimes(4);
 	});
 });
 

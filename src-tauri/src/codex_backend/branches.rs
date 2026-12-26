@@ -98,7 +98,7 @@ pub(super) fn capabilities(executable: &Path, mode: Option<&str>) -> Value {
 
 impl CodexBackend {
     pub(super) fn branch(&self, entry: &str, fork: bool) -> Result<Value> {
-        ensure!(!self.turn.streaming(), "Codex turn is still running");
+        ensure!(!self.turn.busy(), "Codex turn is still running");
         let (turn, mut draft) = self
             .projector
             .lock()

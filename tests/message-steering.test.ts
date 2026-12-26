@@ -6,6 +6,42 @@ import { useTranscriptTail } from "../src/renderer/src/features/chat/components/
 import { emptyPaneView } from "../src/renderer/src/features/split/model";
 import { bridge, freshStore } from "./helpers/capabilities-store";
 
+describe("following the transcript after sending", () => {
+	it.each(["pi", "opencode", "codex"] as const)(
+		"resumes once per local %s prompt or steer, including after a history jump",
+		async (activeHarness) => {
+			const store = await freshStore(false);
+			store.setState({
+				activeHarness,
+				...(activeHarness === "pi"
+					? {}
+					: { activeCapabilities: { ...DEFAULT_ACP_CAPABILITIES, directSteering: true } }),
+			});
+			const { handleEvent, sendPrompt, focusTranscriptItem, resetTranscript } = store.getState();
+			const focus = () => store.getState().transcriptFocus;
+			handleEvent({ type: "message_end", message: { role: "user", timestamp: 1, content: "previous" } });
+			expect(focus()).toBeUndefined();
+			focusTranscriptItem(store.getState().items[0]!.id);
+			const jump = focus();
+			expect(await sendPrompt("  ")).toBe(false);
+			expect(focus()).toBe(jump);
+
+			const prompt = sendPrompt("new");
+			expect(focus()).toEqual({ bottom: true, nonce: 2 });
+			expect(await prompt).toBe(true);
+			const sent = focus();
+			handleEvent({ type: "message_end", message: { role: "user", timestamp: 2, content: "new" } });
+			expect(focus()).toBe(sent);
+
+			store.setState({ session: { ...store.getState().session!, isStreaming: true } });
+			expect(await sendPrompt("redirect")).toBe(true);
+			expect(focus()).toEqual({ bottom: true, nonce: 3 });
+			resetTranscript();
+			expect(focus()).toBeUndefined();
+		},
+	);
+});
+
 describe("sending while a run streams", () => {
 	it.each(["codex", "opencode"] as const)(
 		"places a %s steer at the echoed user message boundary and leaves the turn active",

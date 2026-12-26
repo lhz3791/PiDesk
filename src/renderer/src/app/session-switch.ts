@@ -50,6 +50,28 @@ function firstPaint(): Promise<void> | undefined {
 	});
 }
 
+// Only an explicit writer conflict permits a preview. A busy turn or a
+// missing session must keep its own error and never trigger a second open.
+function previewLocked(api: StoreApi, path: string, cwd: string, message?: string) {
+	if (
+		harnessOfSession({ path }) !== "codex" ||
+		!message ||
+		!(/already has an active writer/i.test(message) || message === "Codex thread retained by PiDesk")
+	)
+		return;
+	const state = api.get();
+	const sessions =
+		state.cwd === cwd ? state.sessions : Object.values(state.workspaces).find((view) => view?.cwd === cwd)?.sessions;
+	const entry = sessions?.find((row) => row.path === path);
+	if (!entry || typeof window.pi.readSessionMessages !== "function") return;
+	api.set({
+		opening: null,
+		openingPreview: null,
+		notices: state.notices.filter((notice) => notice.scope !== "sessionOpen"),
+	});
+	return state.previewSession(entry, undefined, { locked: true });
+}
+
 const inFlight = new Set<Promise<PiStatusPayload>>();
 
 export async function switchSavedSession(
@@ -86,6 +108,8 @@ export async function switchSavedSession(
 		answer = await request;
 	} catch (error) {
 		if (!current()) return;
+		const preview = previewLocked(api, path, cwd, errorMessage(error));
+		if (preview) return preview;
 		// A click that fails silently looks like a dead UI, so always surface it.
 		reportOpenFailure(api, t("store.openFailed"), errorMessage(error));
 		return;
@@ -95,6 +119,10 @@ export async function switchSavedSession(
 	}
 	if (paint) await paint;
 	if (!current()) return;
+	if (answer.status === "error") {
+		const preview = previewLocked(api, path, cwd, answer.message ?? answer.stderr);
+		if (preview) return preview;
+	}
 	// `focus` answers with the folder its process really runs in, which is the
 	// one the view has to adopt when a pane of another project is promoted.
 	const target = answer.cwd ?? cwd;

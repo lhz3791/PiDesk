@@ -69,40 +69,6 @@ export function classifyDiffLine(line: string, inHunk = false): DiffLine {
 	return { kind: "meta", text: line };
 }
 
-/**
- * Counts added and removed lines in a unified diff without allocating a
- * `DiffLine[]` array, for collapsed tool-chip badges.
- */
-export function countDiffChanges(diff: string): { additions: number; deletions: number } {
-	if (!diff) return { additions: 0, deletions: 0 };
-	let additions = 0;
-	let deletions = 0;
-	let inHunk = false;
-	let start = 0;
-	while (start <= diff.length) {
-		const end = diff.indexOf("\n", start);
-		const stop = end === -1 ? diff.length : end;
-		const len = stop - start;
-		if (len > 0) {
-			const c0 = diff.charCodeAt(start);
-			if (c0 === 100 && diff.startsWith("diff --git ", start)) {
-				inHunk = false;
-			} else if (c0 === 64 && len >= 2 && diff.charCodeAt(start + 1) === 64) {
-				inHunk = true;
-			} else if (c0 === 43) {
-				// '+' outside a hunk with '+++' is a file header, not an addition.
-				if (inHunk || !diff.startsWith("+++", start)) additions += 1;
-			} else if (c0 === 45) {
-				// '-' outside a hunk with '---' is a file header, not a deletion.
-				if (inHunk || !diff.startsWith("---", start)) deletions += 1;
-			}
-		}
-		if (end === -1) break;
-		start = end + 1;
-	}
-	return { additions, deletions };
-}
-
 export function parseUnifiedDiff(diff: string): ParsedDiff {
 	// `"".split("\n")` would yield one empty line, which reads as content.
 	if (diff === "") return { lines: [], additions: 0, deletions: 0, binary: false };

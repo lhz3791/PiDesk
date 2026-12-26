@@ -158,6 +158,12 @@ impl Agents {
                         self.is_active(&a) && !self.draining.load(SeqCst),
                         "Session changed"
                     );
+                    if a.harness == crate::harness::HarnessId::Codex {
+                        ensure!(
+                            !a.run.lock().unwrap().compacting,
+                            "Codex is compacting context"
+                        );
+                    }
                     // The UI can still see an idle session while agent_start
                     // travels to it. Route only explicit user sends this way.
                     if kind == "prompt"
@@ -252,37 +258,43 @@ impl Agents {
             }
             "pi:revert" => self.revert(&a, string(first)?)?,
             "pi:compact" => {
-                if a.harness != crate::harness::HarnessId::Pi {
-                    {
-                        let _guard = self.switch.lock().unwrap();
-                        ensure!(self.is_active(&a) && a.confirmed_idle(), "Session is busy");
+                let pi = a.harness == crate::harness::HarnessId::Pi;
+                {
+                    let _guard = self.switch.lock().unwrap();
+                    ensure!(self.is_active(&a) && a.confirmed_idle(), "Session is busy");
+                    // Pi emits its own lifecycle events. Adapt the other backends
+                    // here so the end event reaches the UI before the IPC reply.
+                    if pi {
                         a.run.lock().unwrap().compacting = true;
+                    } else {
+                        let start = json!({"type":"compaction_start","reason":"manual"});
+                        self.batch(&a, vec![start]);
                     }
-                    let answer = a
-                        .backend()
-                        .and_then(|backend| backend.compact(first.as_str()));
-                    a.run.lock().unwrap().compacting = false;
-                    match answer {
-                        Ok(val) => val,
-                        Err(e) => classify_compaction_failure(&e.to_string()),
-                    }
-                } else {
+                }
+                let answer = if pi {
                     let mut cmd = json!({"type":"compact"});
                     if first.is_string() {
                         cmd["customInstructions"] = first.clone()
                     }
-                    {
-                        let _guard = self.switch.lock().unwrap();
-                        ensure!(self.is_active(&a) && a.confirmed_idle(), "Session is busy");
-                        a.run.lock().unwrap().compacting = true;
-                    }
-                    let answer = a.ask(cmd);
+                    a.ask(cmd).map(|_| json!({"ok":true}))
+                } else {
+                    a.backend()
+                        .and_then(|backend| backend.compact(first.as_str()))
+                };
+                let outcome =
+                    answer.unwrap_or_else(|e| classify_compaction_failure(&e.to_string()));
+                if pi {
                     a.run.lock().unwrap().compacting = false;
-                    match answer {
-                        Ok(_) => json!({"ok":true}),
-                        Err(e) => classify_compaction_failure(&e.to_string()),
+                } else {
+                    let mut end = json!({"type":"compaction_end","reason":"manual",
+                        "aborted":outcome["problem"] == "cancelled"});
+                    if outcome["ok"] != true && end["aborted"] != true {
+                        end["errorMessage"] =
+                            outcome.get("detail").unwrap_or(&outcome["problem"]).clone();
                     }
+                    self.batch(&a, vec![end]);
                 }
+                outcome
             }
             _ => bail!("Unknown desktop operation: {channel}"),
         };

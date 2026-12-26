@@ -4,11 +4,12 @@ import type { Locale } from "@shared/domain/settings";
 import type { SessionSummary } from "@shared/protocol/types";
 
 import { useT } from "../../../i18n";
+import { readOnlySession } from "../../../app/session-harness";
 import { usePiStore } from "../../../app/store";
 import { useUiStore } from "../../../app/settings-store";
 import {
 	EarlierMessages,
-	StreamingItem,
+	ToolDisclosures,
 	TranscriptCwdContext,
 	TranscriptList,
 	TranscriptReadOnlyContext,
@@ -16,6 +17,7 @@ import {
 	TranscriptToolsContext,
 	TranscriptView,
 	activeBlock,
+	currentRate,
 	formatRateValue,
 	useStickToBottom,
 	useTranscriptTail,
@@ -141,10 +143,10 @@ const PaneHeader = memo(function PaneHeader({
 	);
 });
 
-/** Isolated rate badge so 1 Hz throughput ticks never re-render the active pane shell. */
+/** Isolate rate updates from the active pane shell. */
 const ActivePaneRate = memo(function ActivePaneRate() {
 	const isStreaming = usePiStore((state) => Boolean(state.session?.isStreaming));
-	const rate = formatRateValue(usePiStore((state) => state.liveRate));
+	const rate = formatRateValue(usePiStore((state) => currentRate(state.liveRate, state.rateSample)));
 	return rate && isStreaming ? <span className="split-pane-rate">{rate}</span> : null;
 });
 
@@ -165,10 +167,11 @@ const ActivePane = memo(function ActivePane({
 	const closeActivePane = usePiStore((state) => state.closeActivePane);
 	const status = usePiStore((state) => state.status);
 	const openingPath = usePiStore((state) => state.opening?.path);
-	const title = useActiveSessionTitle(openingPath);
+	const locked = usePiStore(readOnlySession);
+	const title = useActiveSessionTitle(openingPath, locked?.summary);
 	const onClose = useCallback(() => void closeActivePane(), [closeActivePane]);
 	const actions = useMemo(() => <SessionHeaderActions showStatus={false} />, []);
-	const statusLabel = t(paneStatusLabel(status, { isStreaming, isCompacting }));
+	const statusLabel = locked ? t("preview.readOnly") : t(paneStatusLabel(status, { isStreaming, isCompacting }));
 	return (
 		<section className="split-pane" data-active={focused ? "true" : undefined} aria-label={t("split.focused")}>
 			<PaneHeader
@@ -187,7 +190,7 @@ const ActivePane = memo(function ActivePane({
 				<TranscriptView />
 				{/* The same floating badge the panes carry: the status bar reports the
 				    active session, while each cell shows its own rate. */}
-				<ActivePaneRate />
+				{locked ? null : <ActivePaneRate />}
 			</div>
 		</section>
 	);
@@ -202,7 +205,7 @@ const PaneBody = memo(function PaneBody({ pane }: { pane: SplitPane }) {
 		streaming,
 	]);
 	const active = useMemo(() => (streaming ? undefined : activeBlock(pane.view.items)), [pane.view.items, streaming]);
-	const rate = formatRateValue(pane.view.rate);
+	const rate = formatRateValue(currentRate(pane.view.rate, pane.view.rateSample));
 	const showEmpty = pane.view.items.length === 0 && !streaming;
 	const { history, tail } = useTranscriptTail(pane.view.items, streaming);
 
@@ -216,21 +219,32 @@ const PaneBody = memo(function PaneBody({ pane }: { pane: SplitPane }) {
 						loading={pane.view.loadingEarlier}
 						panePath={pane.path}
 					/>
-					<TranscriptCwdContext.Provider value={pane.cwd}>
-						{showEmpty ? (
-							<div className="empty-state">
-								<p>{pane.status === "error" ? (pane.message ?? t("split.noMessages")) : t("split.noMessages")}</p>
-							</div>
-						) : (
-							<TranscriptToolsContext.Provider value={pane.view.tools}>
-								<TranscriptReadOnlyContext.Provider value={true}>
-									<TranscriptList key={pane.path} items={history} active={active} containerRef={ref} />
-								</TranscriptReadOnlyContext.Provider>
-							</TranscriptToolsContext.Provider>
-						)}
-						<StreamingItem streaming={pane.view.streaming} tools={pane.view.tools} following={atBottom} />
-						{tail}
-					</TranscriptCwdContext.Provider>
+					<ToolDisclosures key={pane.path}>
+						<TranscriptCwdContext.Provider value={pane.cwd}>
+							{showEmpty ? (
+								<div className="empty-state">
+									<p>{pane.status === "error" ? (pane.message ?? t("split.noMessages")) : t("split.noMessages")}</p>
+								</div>
+							) : (
+								<TranscriptToolsContext.Provider value={pane.view.tools}>
+									<TranscriptReadOnlyContext.Provider value={true}>
+										<TranscriptList
+											key={pane.path}
+											items={history}
+											active={active}
+											containerRef={ref}
+											live={
+												streaming
+													? { streaming: pane.view.streaming, tools: pane.view.tools, following: atBottom }
+													: undefined
+											}
+										/>
+									</TranscriptReadOnlyContext.Provider>
+								</TranscriptToolsContext.Provider>
+							)}
+							{tail}
+						</TranscriptCwdContext.Provider>
+					</ToolDisclosures>
 				</div>
 			</div>
 			{atBottom ? null : (

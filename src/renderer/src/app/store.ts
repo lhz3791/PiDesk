@@ -324,6 +324,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 				state.status === "ready" &&
 				!state.opening
 			) {
+				if (state.sessionPreview?.locked) state.closeSessionPreview();
 				set({ notices: state.notices.filter((notice) => notice.scope !== "sessionOpen") });
 				return;
 			}
@@ -365,7 +366,10 @@ export const usePiStore = create<PiStore>((set, get) => {
 			}
 			startupRef.resume = undefined;
 			// Ignore a double click or a request to reopen the session already on screen.
-			if (path === (get().opening?.path ?? get().activePath)) return;
+			if (path === (get().opening?.path ?? get().activePath)) {
+				if (!get().opening && get().sessionPreview?.locked) get().closeSessionPreview();
+				return;
+			}
 			if (!options?.fromSplit && isCodexBlank(get(), cwd, path)) {
 				return get().newSession({ cwd, harnessId: "codex" });
 			}
@@ -444,17 +448,20 @@ export const usePiStore = create<PiStore>((set, get) => {
 		},
 
 		async compact() {
-			// No notice on success: the header pill already reports compaction while it runs,
-			// and it covers automatic compaction too. A refusal ("nothing to compact") is not
-			// a failure either, so it gets a quiet line in the user's language instead of
-			// pi's sentence; see `reportCompaction` below.
+			const { session, activeSessionKey: key } = get();
+			if (session?.isCompacting) return;
+			// Cover the click-to-IPC gap. Native events own the session once they arrive.
+			const pending = session && !session.isStreaming ? { ...session, isCompacting: true } : null;
+			if (pending) set({ session: pending });
 			try {
-				reportCompaction(await window.pi.compact(), get().pushNotice);
+				const outcome = await window.pi.compact();
+				if (get().activeSessionKey === key) reportCompaction(outcome, get().pushNotice);
 			} catch (error) {
-				// Only reachable when the request itself failed (no pi process, window
-				// closing). Even then the message is cleaned, never an IPC trace.
-				get().pushNotice("error", t("store.compactionFailed"), errorMessage(error));
+				if (get().activeSessionKey === key) get().pushNotice("error", t("store.compactionFailed"), errorMessage(error));
 			}
+			if (get().activeSessionKey !== key) return;
+			// Refusals can return without any lifecycle events.
+			if (pending && get().session === pending) set({ session });
 			await get().refreshState();
 		},
 

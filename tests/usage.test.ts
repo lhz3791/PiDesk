@@ -301,15 +301,53 @@ describe("usage report markup", () => {
 		assistant("openai", "gpt-5", usage(500, 100, 0.02)),
 	]);
 
-	it("states the session totals once, in the headline", () => {
-		const html = renderToStaticMarkup(createElement(UsageReport, { usage: single }));
-
+	it("aligns session totals below the breakdown, with exact counts and cache math on hover", () => {
+		const report = sessionUsageByModel([
+			assistant(
+				"test",
+				"example",
+				usage(12400, 3200, 0.117, 86000, 1600, {
+					costInput: 0.0372,
+					costOutput: 0.048,
+					costCacheRead: 0.0258,
+					costCacheWrite: 0.006,
+				}),
+			),
+		]);
+		const html = renderToStaticMarkup(createElement(UsageReport, { usage: report }));
 		expect(html).toContain("usage-headline");
-		expect(html).toContain("$0.300");
-		expect(html).toContain("1.0k");
-		// The old total row and the second legend printed these figures again.
-		expect(html).not.toContain('data-total="true"');
 		expect(html.match(/usage-kind-grid/g)).toHaveLength(1);
+		expect(html.match(/\$0\.117/g)).toHaveLength(1);
+		expect(html).toMatch(/usage-kind-name.*usage-total-rule.*title="103,200 Tokens">103,200<.*\$0\.117.*usage-cache/s);
+		expect(html).toContain("86,000 ÷ 100,000");
+		expect(html).toContain("<strong>86.0%</strong>");
+		expect(html.replace(/<[^>]*>/g, "")).not.toMatch(/86,000|100,000|每条回复|per reply/);
+	});
+
+	it("keeps totals without itemized pricing or cached tokens", () => {
+		const report = sessionUsageByModel([assistant("test", "model", usage(800, 200, 0.25))]);
+		const html = renderToStaticMarkup(createElement(UsageReport, { usage: report }));
+		expect(html).toMatch(/usage-total-rule.*1,000.*\$0\.250/s);
+		expect(html).toContain(">—<");
+		expect(html).not.toContain("usage-cache");
+	});
+
+	it("keeps a reported token total even without a breakdown or a price", () => {
+		const report = sessionUsageByModel([{ type: "usage", model: "example", usage: { totalTokens: 103200 } }]);
+		const html = renderToStaticMarkup(createElement(UsageReport, { usage: report }));
+		expect(html).toContain('data-cost="false"');
+		expect(html).toContain(">103,200<");
+		expect(html).not.toMatch(/usage-cache|usage-bar|\$/);
+	});
+
+	it("omits unreported prices from the model list too", () => {
+		const report = sessionUsageByModel([
+			assistant("a", "first", usage(800, 200, 0)),
+			assistant("b", "second", usage(20, 50, 0)),
+		]);
+		const html = renderToStaticMarkup(createElement(UsageReport, { usage: report }));
+		expect(html).toContain('class="usage-list" data-cost="false"');
+		expect(html).not.toMatch(/usage-cost|\$/);
 	});
 
 	it("shows a single model's mix once, under its name and without a table", () => {
@@ -334,12 +372,14 @@ describe("usage report markup", () => {
 		expect(html).not.toContain("usage-single");
 		expect(html).toContain('aria-expanded="false"');
 		expect(html).toContain("gpt-5");
-		// Shares ride inside the amount cells; there is no share column or total row.
+		// The overview has one total row, shared by all models.
 		expect(html).toContain("usage-share");
-		expect(html).not.toContain('data-total="true"');
+		expect(html.match(/usage-total-rule/g)).toHaveLength(1);
 
 		const detail = renderToStaticMarkup(createElement(UsageModelDetail, { row: multi.rows[0]! }));
 		expect(detail).toContain("usage-kind-grid");
+		expect(detail).not.toMatch(/usage-total-rule|每条回复|per reply/);
+		expect(detail).toContain("usage-cache");
 		expect(detail).toContain("850");
 		expect(detail).toContain("$0.050");
 	});

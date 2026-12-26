@@ -17,7 +17,9 @@ const HistoryPanel = lazy(() => import("../../history").then((m) => ({ default: 
  */
 export function SessionHistoryControl({
 	beforeAction,
+	disabled,
 }: {
+	disabled?: boolean;
 	/** A background pane must become the active column before its tree is read. */
 	beforeAction?: () => Promise<boolean>;
 }) {
@@ -39,6 +41,7 @@ export function SessionHistoryControl({
 	return (
 		<div className="header-card-control" ref={ref}>
 			<button
+				disabled={disabled}
 				className="text-button icon-toggle"
 				data-open={open ? "true" : "false"}
 				onClick={() => void toggle()}

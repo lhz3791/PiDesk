@@ -37,6 +37,8 @@ export interface StreamingState {
 	hasResponseUsage?: boolean;
 	/** A final thinking snapshot alone does not establish a timed reasoning stream. */
 	streamedThinking?: boolean;
+	/** Local clock for the current reasoning block, independent of the prompt. */
+	thinkingStartedAt?: number;
 	order?: BlockPosition[];
 	text: string;
 	thinking: string;
@@ -89,15 +91,15 @@ export function interruptedItem(state: StreamingState, tools: Record<string, Too
 	};
 }
 
-/** The single block that stays unfolded; everything older folds to a summary line. */
+/** Only the current thought or the most recent tool can have a live preview. */
 export interface ActiveBlock {
-	/** Reasoning opens in full, tool calls keep their bounded result preview. */
+	/** The current activity determines the collapsed row's label. */
 	kind: "thinking" | "tool";
 	/** Item id for reasoning, tool call id for a tool call. */
 	id: string;
 }
 
-/** Finds the one block that stays unfolded in a settled transcript. */
+/** Settled thoughts never reopen, including a turn that ended without an answer. */
 export function activeBlock(
 	items: (Pick<TranscriptItem, "id" | "thinking" | "blocks" | "lastBlock"> & Partial<Pick<TranscriptItem, "kind">>)[],
 ): ActiveBlock | undefined {
@@ -109,9 +111,7 @@ export function activeBlock(
 		if (item.lastBlock === "toolCall") {
 			return last?.id ? { kind: "tool", id: last.id } : undefined;
 		}
-		if (item.lastBlock === "thinking") return { kind: "thinking", id: item.id };
-		if (item.lastBlock === "text") return undefined;
-		return item.thinking?.trim() ? { kind: "thinking", id: item.id } : undefined;
+		return undefined;
 	}
 	return undefined;
 }
@@ -121,16 +121,34 @@ export function activeStreamingBlock(
 	streaming: StreamingState,
 	isRunning: (toolCallId: string) => boolean,
 ): ActiveBlock | undefined {
+	// A preceding tool can still lack its final status when the next thought arrives.
+	const latest = streaming.order?.at(-1);
+	if (latest?.type === "thinking")
+		return latest.finished || streaming.streamError ? undefined : { kind: "thinking", id: streaming.itemId };
 	const calls = Object.values(streaming.toolCalls).filter((call) => call.id);
 	const last = calls.at(-1);
 	if (last && isRunning(last.id)) return { kind: "tool", id: last.id };
-	const latest = streaming.order?.at(-1);
-	if (latest?.type === "thinking") return { kind: "thinking", id: streaming.itemId };
+	if (latest?.type === "text") return undefined;
 	if (latest?.type === "toolCall" && last) return { kind: "tool", id: last.id };
 	if (/\S/.test(streaming.text)) return undefined;
 	if (/\S/.test(streaming.thinking)) return { kind: "thinking", id: streaming.itemId };
 	if (last) return { kind: "tool", id: last.id };
 	return undefined;
+}
+
+// Pi may repeat the last delta verbatim or finish an earlier block after a
+// new one started. Change the order reference so the preview repaints either
+// way when the current thought ends, without copying its text.
+function finishThinking(state: StreamingState, index?: number): StreamingState {
+	const order = state.order;
+	const last = order?.at(-1);
+	if (!order || last?.type !== "thinking" || last.finished || (index !== undefined && index !== last.index))
+		return state;
+	return {
+		...state,
+		thinkingStartedAt: undefined,
+		order: [...order.slice(0, -1), { ...last, finished: true }],
+	};
 }
 
 interface ToolPatch {
@@ -142,7 +160,6 @@ interface ToolPatch {
 	output?: string;
 	images?: ImageContent[];
 	details?: unknown;
-	durationMs?: number;
 }
 
 interface Reduction {
@@ -186,20 +203,52 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 		case "response_usage":
 			return current ? { streaming: { ...current, hasResponseUsage: true } } : {};
 		case "message_update": {
-			const streaming = current ?? createStreamingState();
 			const update = event.assistantMessageEvent;
+			// ACP and Codex can move straight to a tool or prose without thinking_end.
+			// Stop the clock before that work, ignoring late updates to older blocks.
+			const state = current ?? createStreamingState();
+			const streaming =
+				"contentIndex" in update && update.contentIndex > (state.order?.at(-1)?.index ?? -1)
+					? finishThinking(state)
+					: state;
 			switch (update.type) {
 				case "text_delta":
 					return { streaming: updateProse(streaming, "text", update.contentIndex, update.delta) };
 				case "thinking_delta": {
 					const next = updateProse(streaming, "thinking", update.contentIndex, update.delta);
+					if (
+						next !== streaming &&
+						next.order?.at(-1)?.index === update.contentIndex &&
+						streaming.order?.at(-1)?.index !== update.contentIndex
+					)
+						next.thinkingStartedAt = Date.now();
 					if (!next.streamedThinking && update.delta.trim()) return { streaming: { ...next, streamedThinking: true } };
 					return { streaming: next };
 				}
 				case "text_end":
 					return { streaming: updateProse(streaming, "text", update.contentIndex, update.content, true) };
-				case "thinking_end":
-					return { streaming: updateProse(streaming, "thinking", update.contentIndex, update.content, true) };
+				case "thinking_end": {
+					const next = updateProse(streaming, "thinking", update.contentIndex, update.content, true);
+					return { streaming: finishThinking(next, update.contentIndex) };
+				}
+				case "thinking_start": {
+					if (update.contentIndex <= (streaming.order?.at(-1)?.index ?? -1)) return { streaming };
+					return {
+						streaming: {
+							...streaming,
+							thinkingStartedAt: Date.now(),
+							order: insertPosition(streaming.order, {
+								type: "thinking",
+								index: update.contentIndex,
+								start: streaming.thinking.length,
+							}),
+						},
+					};
+				}
+				case "text_start":
+					return { streaming };
+				case "done":
+					return { streaming: finishThinking(streaming) };
 				case "toolcall_start":
 					return {
 						streaming: patchToolCall(streaming, update.contentIndex, {
@@ -225,7 +274,7 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 						}),
 					};
 				case "error":
-					return { streaming: { ...streaming, streamError: update.error || update.reason } };
+					return { streaming: { ...finishThinking(streaming), streamError: update.error || update.reason } };
 				default:
 					return { streaming };
 			}
@@ -245,7 +294,10 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 				};
 			}
 			if (message.role === "assistant") {
-				return { streaming: null, append: itemsFromMessage(message) };
+				const append = itemsFromMessage(message);
+				// Keep the disclosure identity when a live thought settles.
+				if (current && append[0]) append[0].id = current.itemId;
+				return { streaming: null, append };
 			}
 			if (message.role === "toolResult") {
 				return {
@@ -257,6 +309,7 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 							...(message.displayKey ? { displayKey: message.displayKey } : {}),
 							output: textOfContent(message.content),
 							images: imagesOfContent(message.content),
+							details: message.details,
 						},
 					],
 				};
@@ -280,8 +333,9 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 				toolPatches: [
 					{
 						toolCallId: event.toolCallId,
-						output: textOfContent(event.partialResult?.content),
-						images: imagesOfContent(event.partialResult?.content),
+						args: event.args && Object.keys(event.args).length ? event.args : undefined,
+						output: event.partialResult ? textOfContent(event.partialResult.content) : undefined,
+						images: event.partialResult ? imagesOfContent(event.partialResult.content) : undefined,
 					},
 				],
 			};
@@ -296,7 +350,6 @@ export function reduceEvent(event: AgentEvent, current: StreamingState | null): 
 						output: textOfContent(event.result?.content),
 						images: imagesOfContent(event.result?.content),
 						details: event.result?.details,
-						durationMs: event.durationMs,
 					},
 				],
 			};
@@ -324,7 +377,6 @@ export function applyToolPatches(tools: Record<string, ToolRun>, patches: ToolPa
 			!patch.toolName &&
 			!patch.args &&
 			patch.details === undefined &&
-			patch.durationMs === undefined &&
 			!patch.displayKey &&
 			!existing.displayKey &&
 			!patch.images?.length &&
@@ -342,7 +394,6 @@ export function applyToolPatches(tools: Record<string, ToolRun>, patches: ToolPa
 			output,
 			images: patch.images ?? existing.images,
 			details: patch.details ?? existing.details,
-			durationMs: patch.durationMs ?? existing.durationMs,
 		};
 	}
 	return next;

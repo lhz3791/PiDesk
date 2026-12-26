@@ -27,6 +27,11 @@ principles before extending them.
 
 - **Never kill or restart PiDesk.** Doing so can end the current conversation.
   If a restart is needed, finish verification and installation, tell the user and stop.
+- **Verify every new feature across all supported kernels** (currently Pi, OpenCode
+  and Codex). Run the same scenarios on each kernel and compare user-visible behavior.
+  Cover live sessions and reopened history when relevant. Where capabilities differ,
+  verify graceful degradation. Report which kernels were tested, any expected
+  differences and any gaps in verification.
 - Run `npm run verify` before claiming a code change works. It runs ESLint, Prettier,
   TypeScript and Vitest. For Rust or IPC changes, also run
   `cargo test --locked --manifest-path src-tauri/Cargo.toml`. On a clean checkout,

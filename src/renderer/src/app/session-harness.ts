@@ -90,3 +90,9 @@ export function visibleHarnessName(state: PiStore) {
 	if (!target && !state.bootstrap && !state.activeSessionKey && state.status === "starting") return undefined;
 	return harnessDisplayName(target ?? state.activeHarness, state.harnesses);
 }
+
+// A locked conversation occupies the selected column without taking ownership
+// of the writable session or its draft.
+export function readOnlySession(state: PiStore) {
+	return !state.opening?.path && state.sessionPreview?.locked ? state.sessionPreview : undefined;
+}

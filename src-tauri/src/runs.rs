@@ -209,7 +209,7 @@ impl Agents {
         a.tag(&mut v);
         self.events.emit("pi:stderr", v)
     }
-    fn batch(&self, a: &Agent, records: Vec<Value>) {
+    pub(crate) fn batch(&self, a: &Agent, records: Vec<Value>) {
         let key = a.key();
         let path = a.file();
         let mut out = Vec::with_capacity(records.len());

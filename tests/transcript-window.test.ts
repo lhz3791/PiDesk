@@ -38,7 +38,7 @@ describe("windowed transcript list", () => {
 		expect(markup.match(/data-item-id=/g)).toHaveLength(20);
 	});
 
-	it("builds only the active tool preview, using the runs from the displayed pane", () => {
+	it("folds consecutive tool-only rows without loading even the active preview", () => {
 		const tools: Record<string, ToolRun> = {};
 		const list: TranscriptItem[] = ["old", "new"].map((id) => {
 			tools[id] = {
@@ -69,10 +69,12 @@ describe("windowed transcript list", () => {
 					}),
 				),
 			);
-			expect(markup).toContain("cmd-old");
+			expect(markup).toContain("bash ×2");
+			expect(markup.match(/class="tool-chip-header"/g)).toHaveLength(1);
+			expect(markup).not.toContain("cmd-old");
 			expect(markup).not.toContain("output-old");
-			expect(markup).toContain("output-new");
-			expect(preview).toHaveBeenCalledTimes(1);
+			expect(markup).not.toContain("output-new");
+			expect(preview).not.toHaveBeenCalled();
 		} finally {
 			preview.mockRestore();
 		}

@@ -1,10 +1,10 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { useT } from "../../../i18n";
 import { DisclosureIcon, ZoomableImage } from "../../../shared/ui";
-import { countDiffChanges } from "../../../shared/lib/diff";
+import { ToolSummary } from "./ToolSummary";
 import { highlightCode } from "../../../shared/lib/highlight";
 import { splitStreamedSegments } from "../lib/stream-markdown";
 import { cacheSettledMarkdown } from "../lib/markdown-cache";
@@ -13,6 +13,7 @@ import { remarkHtmlAudio } from "../lib/markdown-html-audio";
 import { markdownUrlTransform } from "../lib/markdown-image";
 import { isAudioMarkdownTarget } from "../lib/markdown-audio";
 import { useHistoryContent } from "../lib/use-history-content";
+import { useToolDisclosure } from "./ToolDisclosures";
 import { MarkdownImage } from "./MarkdownImage";
 import { MarkdownLink } from "./MarkdownLink";
 import { MarkdownAudio } from "./MarkdownAudio";
@@ -163,21 +164,33 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({ text }: Markd
 });
 
 interface ToolChipProps {
+	callId?: string;
 	displayKey?: string;
 	name: string;
 	args: Record<string, unknown>;
-	status: "running" | "success" | "error";
+	status: "pending" | "running" | "success" | "error";
 	output: string;
 	/** Image blocks returned by the tool, shown even while the chip is collapsed. */
 	images?: ImageContent[];
 	/** Structured result (`details` on pi's tool result); `edit` carries its patch here. */
 	details?: unknown;
-	durationMs?: number;
-	/** True for the newest call in the transcript; it opens with its details. */
+	compact?: boolean;
+	/** Allow a bounded preview inside an explicitly opened group. */
 	latest?: boolean;
 }
 
-const ARG_PREVIEW_KEYS = ["command", "pattern", "query", "path", "file_path", "url", "name", "description"];
+const ARG_PREVIEW_KEYS = [
+	"command",
+	"cmd",
+	"pattern",
+	"query",
+	"path",
+	"filePath",
+	"file_path",
+	"url",
+	"name",
+	"description",
+];
 /** How much of the heading argument fits one line before it is cut for the summary. */
 const SUMMARY_MAX_CHARS = 160;
 
@@ -208,7 +221,7 @@ function oneLine(value: string): string {
  * text when the heading had to cut it, while a path or pattern stays folded
  * into the result preview it already labels.
  */
-function headlineArgument(args: Record<string, unknown>): { key: string; value: string } | undefined {
+export function headlineArgument(args: Record<string, unknown>): { key: string; value: string } | undefined {
 	for (const key of ARG_PREVIEW_KEYS) {
 		const value = args[key];
 		if (typeof value === "string" && value.trim()) return { key, value };
@@ -237,6 +250,7 @@ function ToolDiff({ name, patch }: { name: string; patch: string }) {
 }
 
 export const ToolChip = memo(function ToolChip({
+	callId,
 	name,
 	args,
 	status,
@@ -244,13 +258,11 @@ export const ToolChip = memo(function ToolChip({
 	output: inlineOutput,
 	images: inlineImages,
 	details,
-	durationMs,
+	compact = false,
 	latest = false,
 }: ToolChipProps) {
 	const t = useT();
-	// Details stay behind the summary until asked for: even the newest call shows
-	// a bounded preview, so no chip is taller than a few lines of output.
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useToolDisclosure(callId);
 	const deferred = useHistoryContent(open || latest ? displayKey : undefined);
 	const output = deferred?.output ?? inlineOutput;
 	const images = deferred?.images ?? inlineImages;
@@ -277,53 +289,41 @@ export const ToolChip = memo(function ToolChip({
 		() => (latest && !open && !patch ? previewToolOutput(name, written ?? output) : undefined),
 		[latest, open, patch, name, written, output],
 	);
-	// The patch doubles as the line tally: bash already shows its command in the
-	// heading, and edit shows its file there, so arguments are not repeated below.
-	const diffStat = useMemo(() => {
-		if (!patch) return undefined;
-		const parsed = countDiffChanges(patch);
-		return parsed.additions + parsed.deletions > 0 ? { added: parsed.additions, removed: parsed.deletions } : undefined;
-	}, [patch]);
 	const showArguments = !HEADLINE_ARG_TOOLS.has(name.toLowerCase());
 	// A command is the one headline the user has to be able to read in full: the
 	// heading is a single ellipsized line, so opening the chip prints the raw
 	// command above the result (a multi-line script stays multi-line). Other
 	// headline arguments stay folded: the result or patch already follows them.
-	const showCommand = open && headline?.key === "command" && !showArguments;
+	const showCommand = open && (headline?.key === "command" || headline?.key === "cmd") && !showArguments;
 
 	return (
-		<div
-			className="tool-chip"
-			data-status={status}
-			data-latest={latest ? "true" : undefined}
-			data-diffstat={diffStat ? "true" : undefined}
-		>
-			<button className="tool-chip-header" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-				<DisclosureIcon expanded={open} />
-				<span className="tool-name" title={name}>
-					{name}
-				</span>
-				<span className="tool-summary" title={headline?.value}>
-					{summary}
-				</span>
-				{diffStat ? (
-					<span className="tool-diffstat" title={t("tool.changedLines", diffStat)}>
-						<span className="tool-diffstat-added">+{diffStat.added}</span>
-						<span className="tool-diffstat-removed">−{diffStat.removed}</span>
-					</span>
-				) : null}
-				{typeof durationMs === "number" && status !== "running" ? (
-					<span className="tool-duration">{(durationMs / 1000).toFixed(1)}s</span>
-				) : null}
-				<span className="tool-status" data-status={status}>
-					{t(
-						status === "running"
-							? "tool.statusRunning"
-							: status === "success"
-								? "tool.statusSuccess"
-								: "tool.statusError",
-					)}
-				</span>
+		<div className="tool-chip" data-status={status} data-latest={latest ? "true" : undefined}>
+			<button type="button" className="tool-chip-header" aria-expanded={open} onClick={() => setOpen(!open)}>
+				{compact && !open ? (
+					<ToolSummary
+						count={1}
+						pending={status === "pending"}
+						title={status === "running" || !summary ? name : `${name} ${summary}`}
+						running={status === "running" ? 1 : 0}
+						failed={status === "error" ? 1 : 0}
+						input={headline?.value || name}
+					/>
+				) : (
+					<>
+						<span className="tool-name" title={name}>
+							{name}
+						</span>
+						<span className="tool-summary" title={headline?.value}>
+							{summary}
+						</span>
+						{status === "running" || status === "error" ? (
+							<span className="tool-status" data-status={status}>
+								{t(status === "running" ? "tool.statusRunning" : "tool.statusError")}
+							</span>
+						) : null}
+						<DisclosureIcon expanded={open} size={12} />
+					</>
+				)}
 			</button>
 			{displayKey && (open || latest) && !deferred ? (
 				<div className="tool-chip-body hint">
@@ -351,8 +351,6 @@ export const ToolChip = memo(function ToolChip({
 						<pre className="tool-pre tool-arguments">{prettyArgs(args)}</pre>
 					) : null}
 					{patch ? (
-						// The heading already names the file and tallies its lines, so the diff opens
-						// without a label or a second set of totals above it.
 						<ToolDiff name={name} patch={patch} />
 					) : written ? (
 						// The header already reports success; the body is the written file.
@@ -389,37 +387,28 @@ export const ToolChip = memo(function ToolChip({
 
 interface ThinkingProps {
 	text: string;
-	streaming?: boolean;
-	/** True for the newest thought; older ones fold down to their summary line. */
-	latest?: boolean;
+	/** Only this block is still receiving reasoning tokens. */
+	active?: boolean;
 }
 
-export const Thinking = memo(function Thinking({ text, streaming, latest = false }: ThinkingProps) {
+export const Thinking = memo(function Thinking({ text, active = false }: ThinkingProps) {
 	const t = useT();
-	// Only the newest reasoning stays opened: a long session would otherwise be a
-	// wall of half-finished thoughts. Older blocks fold to `思考过程 / thought`.
-	const [open, setOpen] = useState(latest);
-	// An explicit click on the summary wins over the automatic unfolding: the
-	// active block follows the transcript, everything the user touched stays put.
-	const touched = useRef(false);
-	useEffect(() => {
-		if (!touched.current) setOpen(latest);
-	}, [latest]);
+	// A manual toggle overrides the default without changing the activity label.
+	const [manual, setManual] = useState<boolean>();
+	const open = manual ?? active;
 	if (!/\S/.test(text)) return null;
 	return (
 		<details
 			className="thinking"
 			open={open}
 			onToggle={(event) => {
-				// `toggle` also fires when the state above closes the block.
-				if (event.currentTarget.open === open) return;
-				touched.current = true;
-				setOpen(event.currentTarget.open);
+				// Native toggle events also fire for programmatic changes to open.
+				if (event.currentTarget.open !== open) setManual(event.currentTarget.open);
 			}}
 		>
 			<summary>
 				<DisclosureIcon expanded={open} />
-				{streaming ? t("message.thinking") : t("message.thought")}
+				{active ? t("message.thinking") : t("message.thought")}
 			</summary>
 			<div className="thinking-body">{text}</div>
 		</details>

@@ -139,7 +139,7 @@ export function SessionSearchDialog({ onClose, onNavigate }: { onClose: () => vo
 							className="session-result"
 							role="option"
 							aria-selected={i === index}
-							aria-current={entry.path === (archive ? previewPath : activePath) ? "true" : undefined}
+							aria-current={entry.path === (archive ? previewPath : (previewPath ?? activePath)) ? "true" : undefined}
 							onMouseMove={() => setCursor(i)}
 							onClick={() => choose(i)}
 						>

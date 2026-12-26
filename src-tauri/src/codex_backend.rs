@@ -29,6 +29,7 @@ mod history;
 mod tests;
 mod threads;
 mod turn;
+pub(crate) use history::read_only_messages;
 use threads::initialize_rpc;
 pub(crate) use threads::is_writer_lock_error;
 pub use threads::{delete_remote_session, rename_remote_session, sync_remote_sessions};
@@ -130,13 +131,10 @@ impl CodexBackend {
                         {
                             continue;
                         }
-                        if method == "turn/started" {
-                            if turn_reader.streaming() {
-                                turn_reader.started(None, &params["turn"]);
-                            } else {
-                                // Do not block the reader thread or interrupt compaction turns.
-                                continue;
-                            }
+                        if matches!(method.as_str(), "turn/started" | "turn/completed")
+                            && !turn_reader.project_turn(&method, &params["turn"])
+                        {
+                            continue;
                         }
                         let (events, settled) = proj_reader
                             .lock()
@@ -302,12 +300,13 @@ impl CodexBackend {
 
     fn build_state(&self) -> Value {
         let p = self.projector.lock().unwrap();
+        let (streaming, compacting) = self.turn.flags();
         let mut state = json!({
             "sessionId": self.thread_id(),
             "sessionFile": self.session_ref(),
             "thinkingLevel": p.current_thinking_level(),
-            "isStreaming": self.turn.streaming(),
-            "isCompacting": false,
+            "isStreaming": streaming,
+            "isCompacting": compacting,
             "autoCompactionEnabled": false,
             "messageCount": p.message_count(),
             "pendingMessageCount": 0,
@@ -347,7 +346,7 @@ impl SessionBackend for CodexBackend {
     }
 
     fn abort(&self) -> Result<Value> {
-        if let Ok(tid) = self.turn.id() {
+        if let Ok(tid) = self.turn.id(false) {
             let _ = self.rpc.request(
                 "turn/interrupt",
                 json!({"threadId": self.thread_id(), "turnId": tid}),
@@ -386,13 +385,7 @@ impl SessionBackend for CodexBackend {
     }
 
     fn compact(&self, _instructions: Option<&str>) -> Result<Value> {
-        ensure!(!self.rpc.ended(), "Codex app-server is not running");
-        self.rpc.request(
-            "thread/compact/start",
-            json!({"threadId": self.thread_id()}),
-            Some(SESSION_TIMEOUT),
-        )?;
-        Ok(json!({"ok": true}))
+        self.compact_turn()
     }
 
     fn set_model(&self, _provider: &Value, model_id: &Value) -> Result<Value> {

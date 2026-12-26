@@ -8,11 +8,13 @@
  */
 import { useMemo } from "react";
 
+import type { SessionSummary } from "@shared/protocol/types";
+
 import { usePiStore } from "../../../app/store";
 import { useUiStore } from "../../../app/settings-store";
 import { activeSessionTitle, sessionTitle } from "./session-title";
 
-export function useActiveSessionTitle(openingPath?: string): string {
+export function useActiveSessionTitle(openingPath?: string, readOnly?: SessionSummary): string {
 	const locale = useUiStore((state) => state.locale);
 	const sessionName = usePiStore((state) => state.session?.sessionName);
 	const activePath = usePiStore((state) => state.activePath);
@@ -32,7 +34,8 @@ export function useActiveSessionTitle(openingPath?: string): string {
 	// streamed token, while the title only changes with the first user message.
 	const firstUserMessage = usePiStore((state) => state.items.find((item) => item.kind === "user")?.text ?? "");
 	return useMemo(() => {
+		if (readOnly) return sessionTitle(readOnly, locale);
 		if (openingPath) return openingEntry ? sessionTitle(openingEntry, locale) : "";
 		return activeSessionTitle({ sessionName, sessionFile: activePath }, sessions, firstUserMessage, locale);
-	}, [openingPath, openingEntry, sessionName, activePath, sessions, firstUserMessage, locale]);
+	}, [readOnly, openingPath, openingEntry, sessionName, activePath, sessions, firstUserMessage, locale]);
 }

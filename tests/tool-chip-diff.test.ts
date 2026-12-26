@@ -31,7 +31,7 @@ describe("ToolChip diffs", () => {
 		expect(html).not.toContain("Successfully replaced");
 	});
 
-	it("puts the edit's line tally on the header and drops the arguments", () => {
+	it("omits file counts, line totals and edit arguments", () => {
 		const html = renderToStaticMarkup(
 			createElement(ToolChip, {
 				name: "edit",
@@ -44,11 +44,11 @@ describe("ToolChip diffs", () => {
 		);
 		// The file is already named in the heading, so the body opens straight on
 		// the change instead of repeating the call's arguments above it.
-		expect(html).toContain("tool-diffstat");
-		expect(html).toContain("+1");
-		expect(html).toContain("−1");
+		expect(html).not.toContain("tool-file-count");
+		expect(html.split("</button>")[0]).not.toContain("+1");
+		expect(html).not.toContain("−1");
 		expect(html).not.toContain("ARG_ONLY_IN_ARGS");
-		// The tally above is the only one: the diff must not print it again.
+		// The expanded diff should not add a line tally either.
 		expect(html).not.toContain("diff-stats");
 		// The patch fills the body instead of sitting in an inner padded box.
 		expect(html).toContain("tool-chip-body tool-chip-preview tool-chip-diff");

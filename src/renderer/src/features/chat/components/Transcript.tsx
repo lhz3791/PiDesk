@@ -7,12 +7,12 @@ import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
 import { ForkIcon, PencilIcon } from "../../../shared/ui";
 import { HistoryImages } from "./HistoryImages";
-import { assistantParts } from "../lib/assistant-content";
-import { Markdown, StreamingMarkdown, Thinking } from "./Markdown";
-import { LiveStreamingToolChip, PreviewStreamingToolChip, ToolBlocks } from "./ToolBlocks";
-import { activeStreamingBlock, promptDurations, promptPositions } from "../lib/transcript";
+import { canContinue, continueParts, displayParts, type DisplayPart, type DisplayRow } from "../lib/activity";
+import { Markdown, StreamingMarkdown } from "./Markdown";
+import { groupToolRows } from "../lib/tool-groups";
+import { ToolBlocks } from "./ToolBlocks";
+import { activeStreamingBlock, promptPositions } from "../lib/transcript";
 import type { ActiveBlock, StreamingState, ToolRun, TranscriptItem } from "../lib/transcript";
-import { formatRunClock } from "../lib/throughput";
 import { PAGE_SIZE, useHistoryWindow } from "../lib/use-history-window";
 import { streamPreview } from "../lib/stream-preview";
 
@@ -33,32 +33,15 @@ function formatTime(timestamp: number, locale: Locale): string {
 	return clocks[locale].format(timestamp);
 }
 
-/**
- * Footer under a finished assistant message: time, the question's length, and on
- * failures the stop reason.
- *
- * The length is the whole answer to one prompt — every model call and every tool
- * run it needed — which is the number a user compares between tasks. A task still
- * being answered has none yet; the status bar shows the running clock.
- *
- * Copy and throughput moved out: the text can be selected directly, and tokens/s
- * is reported live in the status bar instead of per message.
- */
-function MessageFooter({ item, elapsedMs }: { item: TranscriptItem; elapsedMs?: number }) {
+function MessageFooter({ item }: { item: TranscriptItem }) {
 	const t = useT();
 	const locale = useUiStore((state) => state.locale);
 	const isError = item.stopReason === "error";
-	const elapsed = formatRunClock(elapsedMs);
 	if (!item.timestamp && !isError) return null;
 
 	return (
 		<div className="message-footer">
 			<span className="footer-meta">{formatTime(item.timestamp, locale)}</span>
-			{elapsed ? (
-				<span className="footer-meta" data-role="elapsed" title={t("transcript.promptTook")}>
-					{t("transcript.promptElapsed", { duration: elapsed })}
-				</span>
-			) : null}
 			{isError ? (
 				<span className="footer-meta" data-tone="error">
 					{t("message.error")}
@@ -119,7 +102,21 @@ function useStreamPreview(provided: StreamingState | null | undefined, following
 	return frame;
 }
 
+function renderParts(parts: DisplayPart[], latestId?: string, tools?: Record<string, ToolRun>) {
+	return parts.map((part) => {
+		if (part.type === "activity") {
+			return <ToolBlocks key={part.key} activity={part} calls={part.calls} tools={tools} latestId={latestId} />;
+		}
+		return part.streaming ? (
+			<StreamingMarkdown key={part.key} text={part.value} />
+		) : (
+			<Markdown key={part.key} text={part.value} assistant />
+		);
+	});
+}
+
 interface StreamingProps {
+	prefix?: DisplayRow;
 	following?: boolean;
 	streaming?: StreamingState | null;
 	tools?: Record<string, ToolRun>;
@@ -132,17 +129,11 @@ function StreamingItem(props: StreamingProps = {}) {
 	return id ? <StreamingRow key={id} {...props} /> : null;
 }
 
-function StreamingRow({ streaming: supplied, tools: providedTools, following = true }: StreamingProps) {
+function StreamingRow({ streaming: supplied, tools: providedTools, following = true, prefix }: StreamingProps) {
 	const t = useT();
 	const streaming = useStreamPreview(supplied, following);
-	const lastCallId = useMemo(() => {
-		if (!streaming) return undefined;
-		const calls = Object.values(streaming.toolCalls);
-		for (let i = calls.length - 1; i >= 0; i -= 1) {
-			if (calls[i]!.id) return calls[i]!.id;
-		}
-		return undefined;
-	}, [streaming]);
+	const pendingCalls = useMemo(() => Object.values(streaming?.toolCalls ?? {}), [streaming?.toolCalls]);
+	const lastCallId = pendingCalls.findLast((call) => call.id)?.id;
 	// Subscribe only to whether the newest call is still running, never the whole
 	// `state.tools` map: stdout updates inside a tool chip must not re-render the
 	// streaming markdown and thinking blocks beside it.
@@ -157,44 +148,19 @@ function StreamingRow({ streaming: supplied, tools: providedTools, following = t
 		() => (streaming ? activeStreamingBlock(streaming, (id) => id === lastCallId && lastCallRunning) : undefined),
 		[streaming, lastCallId, lastCallRunning],
 	);
+	const before = useMemo(() => (prefix ? displayParts(prefix) : []), [prefix]);
 	if (!streaming) return null;
-
-	const pendingCalls = Object.entries(streaming.toolCalls);
-	const parts = assistantParts(streaming, pendingCalls.length);
-	const lastVisible = parts.findLast((part) => part.type === "tools" || Boolean(part.value.trim()));
+	const thinkingIndex = active?.kind === "thinking" ? (streaming.order?.at(-1)?.index ?? 0) : undefined;
+	const parts = continueParts(before, displayParts(streaming, thinkingIndex));
 	return (
-		<div className="message" data-kind="assistant">
-			{parts.map((part) => {
-				if (part.type === "tools") {
-					return pendingCalls.slice(part.from, part.to).map(([index, call]) => {
-						const latest = active?.kind === "tool" && call.id === active.id;
-						return providedTools ? (
-							<PreviewStreamingToolChip
-								key={index}
-								name={call.name}
-								run={call.id ? providedTools[call.id] : undefined}
-								latest={latest}
-							/>
-						) : (
-							<LiveStreamingToolChip key={index} id={call.id} name={call.name} latest={latest} />
-						);
-					});
-				}
-				if (!part.value.trim()) return null;
-				if (part.type === "thinking") {
-					const latest = active?.kind === "thinking" && part === lastVisible;
-					return <Thinking key={part.index} text={part.value} streaming latest={latest} />;
-				}
-				return <StreamingMarkdown key={part.index} text={part.value} />;
-			})}
+		<div className="message" data-kind="assistant" data-item-id={prefix?.id}>
+			{renderParts(parts, active?.kind === "tool" ? active.id : undefined, providedTools)}
 			{streaming.streamError ? (
 				<div className="notice" data-level="error" style={{ position: "static" }}>
 					<div className="notice-body">{streaming.streamError}</div>
 				</div>
 			) : null}
-			{!streaming.text && !streaming.thinking && pendingCalls.length === 0 && !streaming.streamError ? (
-				<div className="hint">{t("message.waiting")}</div>
-			) : null}
+			{!parts.length && !streaming.streamError ? <div className="hint">{t("message.waiting")}</div> : null}
 		</div>
 	);
 }
@@ -259,14 +225,10 @@ function MessageActions({ text, fromEnd, entryId }: { text: string; fromEnd: num
  */
 export const TranscriptItemView = memo(function TranscriptItemView({
 	item,
-	thinkingId,
 	toolCallId,
 	fromEnd,
-	elapsedMs,
 }: {
-	item: TranscriptItem;
-	/** The one unfolded reasoning block, if the active window is reasoning. */
-	thinkingId?: string;
+	item: DisplayRow;
 	/** The one tool call that keeps its preview, if that is the active window. */
 	toolCallId?: string;
 	/**
@@ -274,8 +236,6 @@ export const TranscriptItemView = memo(function TranscriptItemView({
 	 * is the usual case and the one a recount cannot move.
 	 */
 	fromEnd?: number;
-	/** How long the question this row closes took, when it is known. */
-	elapsedMs?: number;
 }) {
 	const locale = useUiStore((state) => state.locale);
 	const readOnly = useContext(TranscriptReadOnlyContext);
@@ -312,28 +272,15 @@ export const TranscriptItemView = memo(function TranscriptItemView({
 	}
 
 	if (item.kind === "assistant") {
-		const parts = assistantParts(item, item.blocks?.length ?? 0);
-		const lastVisible = parts.findLast((part) => part.type === "tools" || Boolean(part.value.trim()));
 		return (
 			<div className="message" data-kind="assistant" data-item-id={item.id}>
-				{parts.map((part) => {
-					if (part.type === "tools") {
-						const calls = item.blocks?.slice(part.from, part.to);
-						return calls?.length ? <ToolBlocks key={part.index} calls={calls} latestId={toolCallId} /> : null;
-					}
-					if (!part.value.trim()) return null;
-					if (part.type === "thinking") {
-						const latest = thinkingId === item.id && part === lastVisible;
-						return <Thinking key={part.index} text={part.value} latest={latest} />;
-					}
-					return <Markdown key={part.index} text={part.value} assistant />;
-				})}
+				{renderParts(displayParts(item), toolCallId)}
 				{item.errorMessage ? (
 					<div className="notice" data-level="error" style={{ position: "static" }}>
 						<div className="notice-body">{item.errorMessage}</div>
 					</div>
 				) : null}
-				<MessageFooter item={item} elapsedMs={elapsedMs} />
+				<MessageFooter item={item} />
 			</div>
 		);
 	}
@@ -372,12 +319,14 @@ export { StreamingItem };
 export const TranscriptList = memo(function TranscriptList({
 	items,
 	active,
+	live,
 	containerRef,
 	focus,
 	scrollTo,
 }: {
 	items: TranscriptItem[];
 	active?: ActiveBlock;
+	live?: StreamingProps;
 	/** The viewport for observing pages of settled messages. */
 	containerRef: React.RefObject<HTMLElement | null>;
 	/** An item a jump asked to reveal; the nonce re-arms the same target. */
@@ -385,10 +334,15 @@ export const TranscriptList = memo(function TranscriptList({
 	/** Brings the jumped-to item into view; the scroller uses it to stop following. */
 	scrollTo?: (element: HTMLElement) => void;
 }) {
-	const focusIndex = focus ? items.findIndex((item) => item.id === focus.id) : -1;
-	const pages = useHistoryWindow(containerRef, items.length, focusIndex);
+	const { rows, owner } = useMemo(() => groupToolRows(items), [items]);
+	// A new Pi message may continue the last activity. Only that row
+	// subscribes to streaming updates, never the rest of the page.
+	const end = rows.at(-1);
+	const prefix = live && canContinue(end) ? end : undefined;
+	const targetId = focus && (owner.get(focus.id) ?? focus.id);
+	const focusIndex = targetId ? rows.findIndex((item) => item.id === targetId) : -1;
+	const pages = useHistoryWindow(containerRef, rows.length, focusIndex);
 	// Only the rows losing or gaining disclosure should see a changed prop.
-	const thinkingId = active?.kind === "thinking" ? active.id : undefined;
 	const toolId = active?.kind === "tool" ? active.id : undefined;
 
 	// The jump runs after the anchoring above, so a reveal it caused cannot push the
@@ -398,9 +352,14 @@ export const TranscriptList = memo(function TranscriptList({
 	const flashing = useRef<{ timer: number; element: HTMLElement } | null>(null);
 	const pendingJump = useRef(0);
 	useLayoutEffect(() => {
+		// A send can supersede a history jump while its layout retries are still pending.
+		if (!focus && pendingJump.current) {
+			cancelAnimationFrame(pendingJump.current);
+			pendingJump.current = 0;
+		}
 		if (!focus || focusIndex < 0 || focus.nonce === consumedJump.current) return;
 		consumedJump.current = focus.nonce;
-		const selector = `[data-item-id="${focus.id}"]`;
+		const selector = `[data-item-id="${targetId}"]`;
 		// The previous mark comes off before the next one goes on: clearing only the
 		// timer would leave every earlier target highlighted for the rest of the visit.
 		if (flashing.current) {
@@ -442,7 +401,7 @@ export const TranscriptList = memo(function TranscriptList({
 			}
 		};
 		place();
-	}, [focus, focusIndex, containerRef, scrollTo]);
+	}, [focus, focusIndex, targetId, containerRef, scrollTo]);
 
 	useEffect(
 		() => () => {
@@ -456,8 +415,6 @@ export const TranscriptList = memo(function TranscriptList({
 	// over the whole list, not the mounted window: a reveal that mounts older
 	// history must not change what a row on screen points at.
 	const positions = useMemo(() => promptPositions(items), [items]);
-	// Revealing more history does not change per-question lengths either.
-	const durations = useMemo(() => promptDurations(items), [items]);
 
 	return (
 		<>
@@ -466,27 +423,30 @@ export const TranscriptList = memo(function TranscriptList({
 					className="history-page"
 					key={index}
 					data-history-page={index}
-					data-first={items[start]?.kind}
-					data-last={items[Math.min(start + PAGE_SIZE, items.length) - 1]?.kind}
+					data-first={rows[start]?.kind}
+					data-last={rows[Math.min(start + PAGE_SIZE, rows.length) - 1]?.kind}
 					data-folded={height ? "true" : undefined}
 					style={height ? { height } : undefined}
 				>
 					{height
 						? null
-						: items
+						: rows
 								.slice(start, start + PAGE_SIZE)
-								.map((item) => (
-									<TranscriptItemView
-										key={item.id}
-										item={item}
-										thinkingId={item.id === thinkingId ? thinkingId : undefined}
-										toolCallId={toolId && item.blocks?.some((call) => call.id === toolId) ? toolId : undefined}
-										fromEnd={positions.get(item.id)}
-										elapsedMs={durations.get(item.id)}
-									/>
-								))}
+								.map((item) =>
+									item === prefix ? (
+										<StreamingItem key={item.id} {...live} prefix={prefix} />
+									) : (
+										<TranscriptItemView
+											key={item.id}
+											item={item}
+											toolCallId={toolId && item.blocks?.some((call) => call.id === toolId) ? toolId : undefined}
+											fromEnd={positions.get(item.id)}
+										/>
+									),
+								)}
 				</div>
 			))}
+			{live && !prefix ? <StreamingItem {...live} /> : null}
 		</>
 	);
 });

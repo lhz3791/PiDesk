@@ -190,18 +190,57 @@ describe("session controls", () => {
 	});
 });
 
-it.each(["pi", "opencode", "claude", "gemini", "codex"] as const)(
-	"formats live and corrected %s speeds consistently",
+it.each(["pi", "opencode", "codex"] as const)(
+	"shows a steady short %s stream before usage arrives and hides stale speeds",
 	(activeHarness) => {
 		const metrics = () => renderToStaticMarkup(createElement(StatusMetrics));
-		usePiStore.setState({ activeHarness, liveRate: 42 });
+		usePiStore.setState({ activeHarness });
+		const { handleEvent } = usePiStore.getState();
+		const text = (at: number) =>
+			handleEvent(
+				{
+					type: "message_update",
+					assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "a".repeat(35) },
+				},
+				at,
+			);
+		handleEvent({ type: "agent_start" }, 1000);
+		handleEvent({ type: "turn_start" }, 1000);
+		text(2000);
+		text(2150);
+		expect(metrics()).not.toContain("tok/s");
+		text(2300);
+		expect(metrics()).toContain(">67 tok/s<");
+		expect(usePiStore.getState().ttft).toBe(1000);
+		handleEvent({ type: "response_usage" }, 2400);
+		expect(metrics()).not.toContain("tok/s");
+		text(8500);
+		expect(metrics()).not.toContain("tok/s");
+	},
+);
+
+it.each(["pi", "opencode", "claude", "gemini", "codex"] as const)(
+	"shows only available latency and rate readings for %s",
+	(activeHarness) => {
+		const metrics = () => renderToStaticMarkup(createElement(StatusMetrics));
+		usePiStore.setState({ activeHarness });
+		expect(metrics()).toBe("");
+		usePiStore.setState({ liveRate: 42 });
+		expect(metrics()).not.toContain('data-metric="ttft"');
+		expect(metrics()).toMatch(/data-metric="rate"[^>]*><svg/);
 		expect(metrics()).toContain(">42 tok/s<");
 		expect(metrics()).not.toContain("≈");
-		usePiStore.setState({ liveRate: 60.5, rateDetails: { tokens: 121, durationMs: 2000 } });
+		vi.spyOn(Date, "now").mockReturnValue(5000);
+		usePiStore.setState({ rateStartedAt: 4200 });
+		expect(metrics()).toMatch(/data-metric="ttft"[^>]*><svg/);
+		expect(metrics()).toContain(">0.8 s<");
+		expect(metrics()).not.toContain('data-metric="rate"');
+		usePiStore.setState({ ttft: 800, liveRate: 60.5, rateDetails: { tokens: 121, durationMs: 2000 } });
+		expect(metrics()).toContain(">0.8 s<");
 		expect(metrics()).toContain(">61 tok/s<");
 		expect(metrics()).toContain("2.000");
 		usePiStore.getState().handleEvent({ type: "agent_start" });
 		expect(usePiStore.getState().rateDetails).toBeUndefined();
-		expect(metrics()).toContain(">0 tok/s<");
+		expect(metrics()).toBe("");
 	},
 );

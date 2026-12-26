@@ -81,7 +81,8 @@ export const ProjectGroup = memo(function ProjectGroup({
 	const count = source.length;
 	// Long lists fold after the first few families and stay folded until expanded;
 	// the open session is never among the hidden rows.
-	const visible = useMemo(() => splitVisibleRows(rows, openingPath ?? activePath), [rows, openingPath, activePath]);
+	const selectedPath = openingPath ?? previewPath ?? activePath;
+	const visible = useMemo(() => splitVisibleRows(rows, selectedPath), [rows, selectedPath]);
 	const [showAll, setShowAll] = useState(false);
 	const unfolded = selecting || expanded;
 	const displayed = showAll || selecting ? rows : visible.rows;
@@ -184,7 +185,7 @@ export const ProjectGroup = memo(function ProjectGroup({
 								/>
 							);
 						}
-						const isActive = (openingPath ?? activePath) === entry.path;
+						const isActive = selectedPath === entry.path;
 						const isRunning = Boolean(running[entry.path]);
 						// The open session's own completion is visible in the transcript, so
 						// its mark only ever reports work in progress.

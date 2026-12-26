@@ -1,6 +1,7 @@
 //! Native desktop router. Calls use the original renderer request ids; private
 //! helper commands and agent stdin are never exposed to the WebView.
 mod kernels;
+mod preview;
 mod quick_commit;
 use crate::{agent::Agents, files, git, string, tools::Tools};
 use anyhow::{bail, ensure, Context, Result};
@@ -320,7 +321,7 @@ impl Service {
             "pi:browse-workspace" | "pi:resolve-workspace" => self.tools.run(channel, args.clone()),
             "pi:list-sessions" => Ok(self.list_all_sessions(&self.root(first)?)),
             "pi:list-archived-sessions" => Ok(self.agents.sessions.list(&self.root(first)?, true)),
-            "pi:session-messages" => self.agents.stored_messages(string(first)?),
+            "pi:session-messages" => self.preview_messages(string(first)?),
             "pi:list-harnesses" => self.list_harnesses(),
             "pi:skills-list" | "pi:skills-read" | "pi:skills-delete" => self.skills(channel, args),
             "pi:kernel-open-config-folder" => self.open_kernel_config_folder(args),

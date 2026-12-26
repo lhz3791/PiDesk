@@ -23,20 +23,23 @@ export function SessionInsightsControl({
 	contextWindow,
 	contextPercent,
 	enabled,
+	compacting,
 	onCompact,
 	beforeAction,
+	disabled,
 }: {
+	disabled?: boolean;
 	contextTokens: number | null;
 	contextWindow: number | null;
 	contextPercent: number | null;
 	/** The active process is ready; the gauge stays readable while it is not. */
 	enabled: boolean;
+	compacting: boolean;
 	onCompact: () => void;
 	/** A background pane must become the active column before its data is read. */
 	beforeAction?: () => Promise<boolean>;
 }) {
 	const t = useT();
-	const compacting = usePiStore((state) => state.session?.isCompacting ?? false);
 	const canCompact = usePiStore((state) => state.activeCapabilities.compact);
 	const [open, setOpen] = useState(false);
 	const ref = useRef<HTMLDivElement | null>(null);
@@ -72,43 +75,55 @@ export function SessionInsightsControl({
 	return (
 		<div className="header-card-control" ref={ref}>
 			<button
+				disabled={disabled}
 				className="text-button icon-toggle insights-button"
 				data-tone={contextTone(contextPercent)}
 				data-open={open ? "true" : "false"}
 				onClick={() => void toggle()}
 				aria-haspopup="dialog"
 				aria-expanded={open}
-				title={figures}
+				aria-busy={compacting}
+				title={compacting ? t("status.compacting") : figures}
 				aria-label={t("insights.title")}
 			>
-				{/* The ring shows pressure, not the numbers: the card it opens carries
-				    those, so the header row keeps its glyph-only width. */}
-				<ContextRing percent={contextPercent} />
+				<ContextRing percent={contextPercent} compacting={compacting} />
 			</button>
 			{open ? (
 				<div className="header-card" role="dialog" aria-label={t("insights.title")}>
-					{/* One row for the window: its figures, the meter that draws them and the
-					    compaction they call for. The bill sits below it, so no heading is needed
-					    to tell the two readings apart. */}
 					<div className="header-card-body">
 						<div
 							className="insights-context"
 							data-tone={contextTone(contextPercent)}
 							data-state={contextPercent === null ? "unknown" : undefined}
 						>
-							<span className="insights-context-usage">{figures}</span>
-							{/* The same pressure the trigger's ring shows, as a length the eye can
-							    judge against the whole window instead of a bare percentage. */}
-							<span className="insights-meter" aria-hidden="true">
-								<span className="insights-meter-fill" style={{ width: `${meterPercent}%` }} />
-							</span>
+							<div className="insights-context-usage">
+								{params ? (
+									<div className="insights-context-figures">
+										<span>
+											{t("insights.contextLabel")} <strong>{params.percent}</strong>
+										</span>
+										<span className="insights-context-counts">
+											<span>{t("insights.contextUsed", params)}</span>
+											<span>{t("insights.contextLimit", params)}</span>
+										</span>
+									</div>
+								) : (
+									<span>{figures}</span>
+								)}
+								<span className="insights-meter" aria-hidden="true">
+									<span className="insights-meter-fill" style={{ width: `${meterPercent}%` }} />
+								</span>
+							</div>
 							<button
+								type="button"
 								className="insights-compact"
 								onClick={confirm}
 								disabled={!enabled || compacting || !canCompact}
+								aria-label={compacting ? t("status.compacting") : t("context.compactLabel")}
+								aria-busy={compacting}
 								title={t("context.compactHint")}
 							>
-								{compacting ? t("status.compacting") : t("context.compact")}
+								{compacting ? t("context.compacting") : t("context.compact")}
 							</button>
 						</div>
 						<Suspense fallback={null}>

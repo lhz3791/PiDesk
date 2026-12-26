@@ -1,15 +1,27 @@
 import { memo } from "react";
 import { useT } from "../../../i18n";
 import { usePiStore } from "../../../app/store";
-import { cacheHitRate, formatCacheRate } from "../lib/cache";
+import { Icon } from "../../../shared/ui";
 import { useRunClock } from "../lib/use-run-clock";
-import { formatRateValue, formatSeconds, ZERO_RATE, ZERO_TTFT } from "../../chat/model";
+import { currentRate, formatRateValue, formatSeconds } from "../../chat/model";
+
+const stopwatch = (
+	<Icon size={14}>
+		<circle cx="12" cy="14" r="8" />
+		<path d="M10 2h4M12 2v4m6 2 1.8-1.8M12 14l3-4" />
+	</Icon>
+);
+const speedometer = (
+	<Icon size={14}>
+		<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6M6 13h1m5-6v1m5 5h1" />
+		<circle cx="12" cy="14" r="1" />
+	</Icon>
+);
 
 /** Keep rate changes and clock ticks out of the model and thinking pickers. */
 export const StatusMetrics = memo(function StatusMetrics() {
 	const t = useT();
-	const stats = usePiStore((state) => state.stats);
-	const liveRate = usePiStore((state) => state.liveRate);
+	const liveRate = usePiStore((state) => currentRate(state.liveRate, state.rateSample));
 	const details = usePiStore((state) => state.rateDetails);
 	const ttft = usePiStore((state) => state.ttft);
 	const rateStartedAt = usePiStore((state) => state.rateStartedAt);
@@ -22,15 +34,8 @@ export const StatusMetrics = memo(function StatusMetrics() {
 	const waiting = waitingForFirstToken && rateStartedAt !== undefined;
 	const { waitElapsed } = useRunClock(undefined, undefined, waiting ? rateStartedAt : undefined);
 
-	// Cumulative for the session, so it moves with every message pi saves; the
-	// store re-reads the statistics during a run instead of only at its end. It
-	// stays hidden until the provider reports an actual cache read.
-	const cacheRate = cacheHitRate(stats?.tokens);
-	const cachePercent = formatCacheRate(cacheRate);
-	// While a run is active this is the rate of the message in flight; afterwards it
-	// keeps showing the last measurement until the next run resets it. The wait for
-	// the first token is shown beside the rate, not folded into it.
-	const rate = formatRateValue(liveRate) ?? ZERO_RATE;
+	// A new model call can start before the previous rate is cleared.
+	const rate = waiting ? undefined : formatRateValue(liveRate);
 	const rateTitle = details
 		? t("status.rateMeasured", {
 				tokens: details.tokens,
@@ -41,19 +46,19 @@ export const StatusMetrics = memo(function StatusMetrics() {
 	const metrics = [
 		{
 			key: "ttft",
-			text: formatSeconds(timingMs) ?? ZERO_TTFT,
+			icon: stopwatch,
+			text: formatSeconds(timingMs),
 			title: waiting ? t("status.waitingFirstToken") : t("status.ttft"),
 		},
-		{ key: "rate", text: rate, title: rateTitle },
-		// The hit rate is a bare share: the tooltip carries the explanation, and a
-		// session without cache reads shows nothing rather than a misleading `0%`.
-		{ key: "cache", text: cachePercent, title: t("status.cacheHitTitle") },
+		{ key: "rate", icon: speedometer, text: rate, title: rateTitle },
 	].filter((metric) => metric.text !== undefined);
 
+	if (!metrics.length) return null;
 	return (
 		<span className="status-metrics">
 			{metrics.map((metric) => (
 				<span key={metric.key} data-metric={metric.key} title={metric.title}>
+					{metric.icon}
 					{metric.text}
 				</span>
 			))}

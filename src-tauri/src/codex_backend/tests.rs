@@ -1,3 +1,6 @@
+#[cfg(unix)]
+mod compaction;
+
 use super::*;
 use std::fs;
 

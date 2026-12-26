@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, AssistantMessage } from "@shared/protocol/types";
 import { usePiStore } from "../src/renderer/src/app/store";
-import { reduceEvent } from "../src/renderer/src/features/chat/model";
+import { currentRate, reduceEvent } from "../src/renderer/src/features/chat/model";
 import { foldTimingEvent } from "../src/renderer/src/features/chat/timing";
 import { foldPaneEvent, viewFromTranscript } from "../src/renderer/src/features/split/model";
 
@@ -243,6 +243,86 @@ describe("Buffered and partially visible output", () => {
 });
 
 describe("OpenCode per-call calibration", () => {
+	it("shows short streams on both sides of an ACP tool boundary before prompt usage arrives", () => {
+		const run = samples({ ...message, api: "acp" }, "acp://opencode/short");
+		for (const now of [3900, 4000, 4100, 4200]) {
+			run.send(
+				{
+					type: "message_update",
+					assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta: "a".repeat(35) },
+				},
+				now,
+			);
+		}
+		run.check(100);
+		run.send({ type: "response_usage" }, 4300);
+		run.text(14300, 2, 7);
+		expect(currentRate(run.state().liveRate, run.state().rateSample)).toBeUndefined();
+		run.text(14450, 2, 7);
+		run.text(14600, 2, 14);
+		run.check(20);
+		run.send(
+			{
+				type: "response_usage",
+				steps: [
+					{ back: 0, streamedOutput: 9, durationMs: 300 },
+					{ back: 1, streamedOutput: 24, durationMs: 300 },
+				],
+			},
+			15000,
+		);
+		run.check(30);
+		expect(run.state().rateDetails).toEqual({ tokens: 9, durationMs: 300 });
+	});
+
+	it("rejects short coalesced bursts, dominant batches and same-tick tool calls", () => {
+		for (const chunks of [
+			[
+				[0, 35],
+				[1, 35],
+				[450, 35],
+			],
+			[
+				[0, 70],
+				[150, 7],
+				[300, 7],
+			],
+			[
+				[0, 7],
+				[150, 7],
+				[300, 700],
+			],
+			[
+				[0, 35],
+				[100, 35],
+				[299, 35],
+			],
+		] as const) {
+			const run = samples({ ...message, api: "acp" });
+			for (const [ms, chars] of chunks) run.text(3900 + ms, 0, chars);
+			expect(run.state().liveRate).toBeUndefined();
+			run.send({ type: "response_usage" }, 4400);
+			run.send(
+				{
+					type: "message_update",
+					assistantMessageEvent: { type: "toolcall_start", contentIndex: 1, toolName: "read", id: "t" },
+				},
+				6000,
+			);
+			run.send(
+				{
+					type: "response_usage",
+					steps: [
+						{ back: 0, streamedOutput: 80, durationMs: 14 },
+						{ back: 1, streamedOutput: 20, durationMs: 450 },
+					],
+				},
+				7000,
+			);
+			expect(run.state().liveRate).toBeUndefined();
+		}
+	});
+
 	it("rejects native counts inconsistent with a steady stream of short text deltas", () => {
 		const run = samples();
 		for (let i = 0; i <= 10; i++) run.text(3900 + 100 * i, 0, 35);

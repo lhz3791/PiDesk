@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
+import { readOnlySession } from "../../../app/session-harness";
 import { usePiStore } from "../../../app/store";
 import { useT } from "../../../i18n";
 import { ChevronDownIcon, ChevronUpIcon, CrossIcon } from "../../../shared/ui";
@@ -106,7 +107,7 @@ function ActiveSearchBar({
 	onQueryChange(next: string): void;
 	onClose(): void;
 }) {
-	const items = usePiStore((state) => state.items);
+	const items = usePiStore((state) => readOnlySession(state)?.items ?? state.items);
 	const focusTranscriptItem = usePiStore((state) => state.focusTranscriptItem);
 	const [index, setIndex] = useState(0);
 	const [navigateNonce, setNavigateNonce] = useState(0);

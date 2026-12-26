@@ -27,6 +27,7 @@ const session: SessionState = {
 const bridge = {
 	abort: vi.fn(),
 	prompt: vi.fn(),
+	steer: vi.fn(),
 	compact: vi.fn(),
 	getState: vi.fn(),
 	getAvailableModels: vi.fn(),
@@ -69,6 +70,40 @@ const compactEnd = (extra: Partial<AgentEvent>): AgentEvent =>
 	({ type: "compaction_end", sessionKey: "k-a", sessionPath: "/a.jsonl", ...extra }) as AgentEvent;
 
 describe("compaction outcomes", () => {
+	it.each(["codex", "pi"] as const)(
+		"holds %s input until manual compaction finishes and reports the outcome once",
+		async (activeHarness) => {
+			const store = await freshStore();
+			store.setState({ activeHarness });
+			let complete!: () => void;
+			bridge.compact.mockImplementation(
+				() =>
+					new Promise((resolve) => {
+						complete = () => resolve({ ok: true });
+					}),
+			);
+			const { compact, handleEvent, sendPrompt, steerRun } = store.getState();
+			const request = compact();
+			expect(store.getState().session?.isCompacting).toBe(true);
+			await compact();
+			expect(bridge.compact).toHaveBeenCalledOnce();
+			handleEvent({ type: "compaction_start", reason: "manual", sessionKey: "k-a" });
+			expect(await sendPrompt("draft")).toBe(false);
+			expect(await steerRun("draft")).toBe(false);
+			expect(bridge.prompt).not.toHaveBeenCalled();
+			expect(bridge.steer).not.toHaveBeenCalled();
+			expect(store.getState().items).toHaveLength(0);
+			expect(store.getState().notices).toHaveLength(0);
+			handleEvent(compactEnd({ reason: "manual", aborted: false }));
+			complete();
+			await request;
+			expect(store.getState().session?.isCompacting).toBe(false);
+			expect(store.getState().notices.map((n) => n.message)).toEqual(["Context compacted"]);
+			expect(await sendPrompt("draft")).toBe(true);
+			expect(bridge.prompt).toHaveBeenCalledOnce();
+		},
+	);
+
 	it.each(["manual", "threshold", "overflow"] as const)("can stop %s compaction before agent_start", async (reason) => {
 		const store = await freshStore();
 		const { handleEvent, abort } = store.getState();
@@ -230,11 +265,10 @@ describe("compaction outcomes", () => {
 
 	it("still marks the session idle when pi refuses", async () => {
 		const store = await freshStore();
-		store.setState({ session: { ...session, isCompacting: true } });
 		bridge.compact.mockResolvedValue({ ok: false, problem: "too-small" });
-
-		await store.getState().compact();
-		store.getState().handleEvent(compactEnd({ reason: "manual", aborted: false }));
+		const request = store.getState().compact();
+		expect(store.getState().session?.isCompacting).toBe(true);
+		await request;
 
 		expect(store.getState().session?.isCompacting).toBe(false);
 	});

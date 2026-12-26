@@ -81,6 +81,9 @@ export function ProjectTree() {
 
 	const selecting = selection !== null;
 	const selectedCount = selection?.length ?? 0;
+	const selectionLocked = usePiStore(
+		(state) => !!state.sessionPreview?.locked && !!state.selection?.includes(state.sessionPreview.summary.path),
+	);
 	const treeRef = useRef<HTMLDivElement | null>(null);
 	const ghostRef = useRef<HTMLDivElement | null>(null);
 	const drag = useProjectDrag(treeRef, ghostRef, workspaceOrder, reorderWorkspaces, selecting);
@@ -178,7 +181,7 @@ export function ProjectTree() {
 						)}
 						<button
 							className="danger-button"
-							disabled={!ready || selectedCount === 0}
+							disabled={!ready || selectionLocked || selectedCount === 0}
 							onClick={() => void deleteSelected()}
 						>
 							{deletingSessions ? t("sidebar.deleting") : t("sidebar.delete")}

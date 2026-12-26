@@ -3,6 +3,7 @@ import type { QueueKind } from "@shared/domain/queue";
 import { errorMessage } from "@shared/domain/errors";
 
 import { applyDocumentTitle } from "../../app/document-title";
+import { readOnlySession } from "../../app/session-harness";
 import { useUiStore } from "../../app/settings-store";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
@@ -214,7 +215,7 @@ export function createChatActions(
 
 		async sendPrompt(text, images) {
 			const trimmed = text.trim();
-			if (!trimmed && !images?.length) return false;
+			if (get().session?.isCompacting || (!trimmed && !images?.length)) return false;
 
 			if (get().session?.isStreaming) {
 				if (!supportsSteering(get().activeCapabilities)) {
@@ -250,7 +251,7 @@ export function createChatActions(
 
 		async steerRun(text, images) {
 			const trimmed = text.trim();
-			if (!trimmed && !images?.length) return false;
+			if (get().session?.isCompacting || (!trimmed && !images?.length)) return false;
 			const { activeCapabilities, activeSessionKey } = get();
 			const sessionKey = activeSessionKey ?? "";
 			const optimisticId = pushOptimisticUser(trimmed, images);
@@ -310,6 +311,11 @@ export function createChatActions(
 		revertMessage: (text, fromEnd, entryId) => branch("revert", entryId ? { entryId } : { text, fromEnd }),
 
 		focusTranscriptItem(id) {
+			const locked = readOnlySession(get());
+			if (locked) {
+				set({ sessionPreview: { ...locked, focus: { id, nonce: (locked.focus?.nonce ?? 0) + 1 } } });
+				return;
+			}
 			if (!get().items.some((item) => item.id === id) && get().transcriptOffset > 0) {
 				void get().loadEarlierMessages(get().transcriptOffset);
 			}

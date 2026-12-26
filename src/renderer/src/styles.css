@@ -2220,6 +2220,13 @@ span.pill {
 	flex: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+	.compact-ring-fill {
+		transform-origin: center;
+		transition: stroke 320ms ease;
+	}
+}
+
 .compact-ring circle,
 .compact-ring path {
 	fill: none;
@@ -2295,18 +2302,40 @@ span.pill {
 }
 
 .insights-context-usage {
-	flex: none;
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
 	font-size: 12px;
 	line-height: 1.5;
 	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
 	color: var(--text);
 }
 
+.insights-context-figures {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 2px 8px;
+	white-space: nowrap;
+}
+
+.insights-context-figures strong {
+	margin-left: 3px;
+	font-weight: 600;
+}
+
+.insights-context-counts {
+	display: flex;
+	gap: 12px;
+	font-size: 11px;
+	color: var(--text-muted);
+}
+
 .insights-meter {
-	flex: 1;
-	min-width: 96px;
-	height: 8px;
+	height: 6px;
 	border-radius: 4px;
 	background: var(--border);
 	overflow: hidden;
@@ -2332,58 +2361,49 @@ span.pill {
 	background: repeating-linear-gradient(45deg, var(--border) 0 3px, transparent 3px 6px);
 }
 
-/* The button takes the same tone as the meter beside it: accent while the window
-   has room, warning and then danger as it fills. Red is reserved for danger, so
-   a comfortable session never shows a red action. It owns its whole look rather
-   than borrowing `.danger-button`, which would pin it red in every state. */
+/* Keep the action quiet until context pressure warrants a warning. */
 .insights-compact {
 	flex: none;
-	padding: 5px 10px;
-	border: 1px solid var(--accent-border);
-	background: var(--accent-soft);
-	color: var(--accent);
-	font-size: 11px;
-	font-weight: 600;
+	align-self: flex-end;
+	min-height: 28px;
+	padding: 0 10px;
+	border: 1px solid var(--border-strong);
+	border-radius: 7px;
+	background: transparent;
+	color: var(--text);
+	font-size: 12px;
+	font-weight: 500;
 	white-space: nowrap;
 	transition:
 		background 0.12s ease,
-		border-color 0.12s ease,
 		color 0.12s ease;
 }
 
 .insights-compact:disabled {
-	opacity: 0.4;
+	opacity: 0.5;
 	cursor: not-allowed;
 }
 
 .insights-compact:hover:not(:disabled) {
-	border-color: var(--accent-border-strong);
-	background: var(--accent-soft-weak);
-	color: var(--accent);
+	background: var(--hover);
 }
 
 .insights-context[data-tone="warn"] .insights-compact {
 	border-color: var(--warning-border);
-	background: var(--warning-soft);
 	color: var(--warning);
 }
 
 .insights-context[data-tone="warn"] .insights-compact:hover:not(:disabled) {
-	border-color: var(--warning);
-	background: var(--warning-soft-strong);
-	color: var(--warning);
+	background: var(--warning-soft);
 }
 
 .insights-context[data-tone="danger"] .insights-compact {
 	border-color: var(--danger-border);
-	background: var(--danger-soft);
 	color: var(--danger-text);
 }
 
 .insights-context[data-tone="danger"] .insights-compact:hover:not(:disabled) {
-	border-color: var(--danger-border-strong);
-	background: var(--danger-soft-strong);
-	color: var(--danger-text-strong);
+	background: var(--danger-soft);
 }
 
 /* Empty states stay legible without making a sparse session look unfinished. */
@@ -3195,12 +3215,6 @@ button.split-pane-title:hover .split-pane-name {
 	color: var(--danger);
 }
 
-/* The question's length is the reading the footer exists for, so it keeps the
-   plain text colour while the clock beside it stays faint. */
-.footer-meta[data-role="elapsed"] {
-	color: var(--text-muted);
-}
-
 .message[data-kind="user"] .message-body {
 	align-self: flex-end;
 	max-width: 84%;
@@ -3725,101 +3739,127 @@ button.split-pane-title:hover .split-pane-name {
 /* ---------- tool chips ---------- */
 
 .tool-chip {
+	min-width: 0;
+}
+
+/* Widgets share the content surface. Tool disclosures sit directly in the text. */
+.tool-chip:not([data-status]) {
 	border: 1px solid var(--border);
 	border-radius: 12px;
 	background: var(--bg-elevated);
 	overflow: hidden;
 }
 
-.tool-chip[data-status="error"] {
-	border-color: var(--danger-border);
-}
-
 .tool-chip-header {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	width: 100%;
-	padding: 7px 11px;
-	text-align: left;
-	font-family: var(--mono);
-	font-size: 11.5px;
+	gap: 6px;
+	width: fit-content;
+	max-width: 100%;
+	min-height: 24px;
+	padding: 2px 0;
+	border: none;
+	background: transparent;
 	color: var(--text-muted);
+	font: inherit;
+	font-size: var(--font-ui);
+	text-align: left;
 }
 
 .tool-chip-header:hover {
-	background: var(--hover-subtle);
+	color: var(--text);
+}
+
+.tool-count {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	flex: none;
+	/* Align the activity icon with the glyphs inside the taller line box. */
+	transform: translateY(-1px);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.tool-chip-header:has(> .tool-count[data-running="true"]) {
+		animation: tool-breathe 1s ease-in-out infinite alternate;
+	}
+}
+
+@keyframes tool-breathe {
+	to {
+		opacity: 0.58;
+	}
+}
+
+.tool-chip-header > .ui-icon {
+	color: var(--text-muted);
+	flex: none;
+}
+
+.tool-chip-header:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+
+.tool-group-items {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 4px;
+	margin: 4px 0;
+	padding-left: 16px;
+	border-left: 1px solid var(--border);
+}
+
+.tool-group-items .thinking {
+	padding: 4px 8px;
+	border-radius: 8px;
+}
+
+.tool-group-items .tool-chip-header {
+	padding-inline: 8px;
+}
+
+.tool-group-items .tool-chip-header > .ui-icon {
+	order: -1;
+}
+
+.tool-group-items > .thinking-body {
+	margin-top: 0;
+	color: var(--thinking-text);
+	font-size: var(--font-ui);
 }
 
 .tool-name {
-	/* ACP tools can use an entire command as their title. Let the summary
-	   give up space first, then truncate the title before the trailing stats. */
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--tool);
-	font-weight: 600;
 }
 
 .tool-summary {
-	flex: 1;
+	flex: 0 1 auto;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--text-faint);
-}
-
-/* The duration is a fixed trailing stat: sharing `.tool-summary`'s `flex: 1`
-   would hand it half the row and cut the command short. */
-.tool-duration {
-	flex: none;
-	color: var(--text-faint);
-	font-variant-numeric: tabular-nums;
-}
-
-/* An edit names its file in the heading and tallies the changed lines right after
-   it; when the path is long it ellipsizes and the tally lands at the line's end. */
-.tool-chip[data-diffstat="true"] .tool-summary {
-	flex: 0 1 auto;
-	min-width: 0;
-}
-
-.tool-diffstat {
-	display: inline-flex;
-	flex: none;
-	gap: 6px;
-	margin-right: auto;
-	font-variant-numeric: tabular-nums;
-}
-
-.tool-diffstat-added {
-	color: var(--success);
-}
-
-.tool-diffstat-removed {
-	color: var(--danger);
+	color: var(--text-muted);
 }
 
 .tool-status {
 	flex: none;
 	white-space: nowrap;
-	font-size: 10px;
-	text-transform: uppercase;
-	letter-spacing: 0.6px;
+	font-size: var(--font-ui);
 }
 
 .tool-status[data-status="running"] {
-	color: var(--warning);
-}
-
-.tool-status[data-status="success"] {
-	color: var(--success);
+	color: var(--text-muted);
 }
 
 .tool-status[data-status="error"] {
-	color: var(--danger);
+	color: var(--danger-text);
 }
 
 .tool-chip-body {
@@ -4199,26 +4239,35 @@ button.split-pane-title:hover .split-pane-name {
 	}
 }
 
-/* The composer card: the context row and the input share one sunken panel, so
-   the project, the branch and the new-chat shortcut belong to the composer while
-   the white box keeps its single clean line. Outer radius = inner (14px) +
-   padding (6px) so the nested corners curve concentrically. */
+/* One outline for the strip and editor. Keep overflow visible for their menus. */
 .composer-card {
 	container-type: inline-size;
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-	padding: 6px;
-	border-radius: 20px;
-	background: var(--bg-sunken);
+	border: 1px solid var(--border);
+	border-radius: 14px;
+	background: var(--bg-elevated);
+	box-shadow: 0 1px 3px var(--sheen);
+	transition: border-color 0.15s ease;
+}
+
+.composer-card:focus-within {
+	border-color: var(--accent-border-strong);
+}
+
+.composer-card:has(> .composer-box[data-dragging="true"]) {
+	border-color: var(--accent);
 }
 
 .composer-strip {
 	display: flex;
 	align-items: center;
 	gap: 2px;
-	min-height: 26px;
-	padding: 0 3px;
+	min-height: 32px;
+	padding: 3px 6px;
+	border-radius: 13px 13px 0 0;
+	background: var(--hover-subtle);
+	border-bottom: 1px solid var(--hover);
 }
 
 /* The branch chip on this row wears the same button as the project beside it,
@@ -4239,10 +4288,10 @@ button.split-pane-title:hover .split-pane-name {
 
 .strip-wrap {
 	position: relative;
-	flex: none;
+	flex: 0 1 auto;
 	max-width: 25%;
 	display: flex;
-	min-width: 0;
+	min-width: 24px;
 }
 
 .strip-button {
@@ -4274,6 +4323,7 @@ button.split-pane-title:hover .split-pane-name {
 
 .strip-name {
 	min-width: 0;
+	font-weight: 500;
 	overflow: hidden;
 	white-space: nowrap;
 	text-overflow: ellipsis;
@@ -4281,7 +4331,10 @@ button.split-pane-title:hover .split-pane-name {
 
 .strip-action {
 	flex: none;
-	padding: 3px 5px;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
 }
 
 /* A popover, not a dialog: switching project is one click away from the input
@@ -4382,18 +4435,7 @@ button.split-pane-title:hover .split-pane-name {
 
 .composer-box {
 	position: relative;
-	border: 1px solid var(--border);
-	border-radius: 14px;
-	background: var(--bg-elevated);
-	box-shadow: 0 1px 3px var(--sheen);
 	padding: 10px 12px;
-	transition:
-		border-color 0.15s ease,
-		box-shadow 0.15s ease;
-}
-
-.composer-box:focus-within {
-	border-color: var(--accent-border-strong);
 }
 
 .composer-box textarea {
@@ -4410,10 +4452,6 @@ button.split-pane-title:hover .split-pane-name {
 
 .composer-box textarea::placeholder {
 	color: var(--text-faint);
-}
-
-.composer-box[data-dragging="true"] {
-	border-color: var(--accent);
 }
 
 /* Covers the box while a file hovers the window: the drop target is the whole
@@ -4565,6 +4603,7 @@ button.split-pane-title:hover .split-pane-name {
 .composer-submit .send-button {
 	flex: none;
 	margin-left: 6px;
+	border-radius: 50%;
 }
 
 /* Match the 28px send button on the same rail.
@@ -5186,22 +5225,12 @@ button.split-pane-title:hover .split-pane-name {
 	font-size: 11px;
 }
 
-/* The session's three totals, once: the cost leads because it is the number
-   the card is opened for; the tokens and replies trail it. The old report
-   printed these figures in two section heads and again in a table total row. */
 .usage-headline {
 	display: flex;
 	align-items: baseline;
 	justify-content: space-between;
 	gap: 12px;
-	padding-bottom: 6px;
-	border-bottom: 1px solid var(--border);
-}
-
-.usage-headline-cost {
-	flex: none;
-	font-variant-numeric: tabular-nums;
-	font-size: 14px;
+	font-size: 13px;
 	font-weight: 600;
 	color: var(--text);
 }
@@ -5210,20 +5239,16 @@ button.split-pane-title:hover .split-pane-name {
 	flex: none;
 	font-variant-numeric: tabular-nums;
 	font-size: 11px;
-	text-align: right;
+	font-weight: 400;
 	white-space: nowrap;
 	color: var(--text-muted);
 }
 
-/* A single-model session names its model on the cost's line, so the model is
-   stated once and no row repeats it; a long name gives way before the figures. */
 .usage-single {
-	flex: 1;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--text-muted);
 }
 
 /* One labelled bar for the token mix: a single stacked whole, not four meters to
@@ -5261,8 +5286,8 @@ button.split-pane-title:hover .split-pane-name {
 	gap: 2px 10px;
 }
 
-/* A provider that reports no per-kind cost drops the column instead of
-   filling it with dashes; the meta line says why. */
+/* Without pricing the token count is the last column in both tables. */
+.usage-list[data-cost="false"] .usage-row,
 .usage-kind-grid[data-cost="false"] {
 	grid-template-columns: minmax(0, 1fr) var(--usage-col-tokens);
 }
@@ -5302,6 +5327,38 @@ button.split-pane-title:hover .split-pane-name {
 	text-align: right;
 	white-space: nowrap;
 	color: var(--text);
+}
+
+/* Keep totals in the same grid as the figures above them. */
+.usage-total-rule {
+	grid-column: 1 / -1;
+	border-top: 1px solid var(--border);
+	margin: 5px 0 4px;
+}
+
+.usage-total {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text);
+}
+
+.usage-cache {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 10px;
+	border-top: 1px solid var(--border);
+	padding-top: 8px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--text);
+	cursor: help;
+}
+
+.usage-cache strong {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	color: var(--usage-cache-read);
 }
 
 /* The trailing share, in kind cells and model rows alike. */
@@ -5388,9 +5445,7 @@ button.usage-row:hover {
 	background: var(--hover);
 }
 
-/* The header is a rule, not a row: it labels the list without competing with
-   the figures below it. There is no total row — the headline already carries
-   the totals, and a 100% share beside them said nothing. */
+/* The overview above the model list already includes the session totals. */
 .usage-row[data-head="true"] {
 	padding-bottom: 2px;
 	border-bottom: 1px solid var(--border);
@@ -5542,19 +5597,25 @@ button.usage-row:hover {
 	display: inline-flex;
 	align-items: center;
 	flex: none;
+	gap: 13px;
 	margin-left: auto;
-	padding: 0 8px;
-	font-family: var(--mono);
-	font-size: var(--font-caption);
+	padding: 0 6px;
+	font-size: 11.5px;
+	line-height: 16px;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	color: var(--text-muted);
 }
 
-.status-metrics > span + span::before {
-	content: "·";
-	margin: 0 6px;
-	color: var(--text-faint);
+.status-metrics > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.status-metrics .ui-icon {
+	opacity: 0.88;
+	stroke-width: 1.8;
 }
 
 /* The center column can be narrow even on a wide screen with both rails open.
@@ -5562,10 +5623,6 @@ button.usage-row:hover {
 @container (max-width: 520px) {
 	.session-config-control {
 		position: static;
-	}
-
-	.status-metrics > [data-metric="cache"] {
-		display: none;
 	}
 
 	.composer-strip .strip-button {
@@ -5579,21 +5636,13 @@ button.usage-row:hover {
 		display: none;
 	}
 
-	.composer-row[data-busy="true"] {
-		flex-wrap: wrap;
-	}
-
-	.composer-row[data-busy="true"] .composer-submit {
-		flex-basis: 100%;
-		justify-content: flex-end;
-	}
-
 	.session-config-control > button {
 		padding-inline: 4px;
 		gap: 2px;
 	}
 
 	.status-metrics {
+		gap: 8px;
 		padding-inline: 3px;
 	}
 }
@@ -5615,8 +5664,8 @@ button.usage-row:hover {
 		margin-left: 2px;
 	}
 
-	.status-metrics > span + span::before {
-		margin-inline: 3px;
+	.status-metrics > span {
+		gap: 3px;
 	}
 }
 

@@ -119,7 +119,7 @@ impl AcpProjector {
             return;
         }
         if update["sessionUpdate"] == "tool_call" {
-            if self.tool_names.is_empty() && !self.response.closed.is_empty() {
+            if self.tool_indices.is_empty() && !self.response.closed.is_empty() {
                 self.flush_steers(out);
             }
             return;

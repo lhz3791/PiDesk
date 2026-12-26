@@ -50,8 +50,8 @@ export interface ToolRun {
 	/** Image blocks of the tool result (e.g. `read` on a picture); kept out of `output`. */
 	images?: ImageContent[];
 	details?: unknown;
-	durationMs?: number;
-	startedAt: number;
+	/** Used only to choose the newest running command. */
+	startedAt?: number;
 }
 
 export interface TranscriptItem {
@@ -80,12 +80,6 @@ export interface TranscriptItem {
 	streaming?: boolean;
 	stopReason?: string;
 	errorMessage?: string;
-	/**
-	 * Milliseconds the one model response took, from pi's own monotonic clock. A
-	 * prompt spans several of these — one per turn of the agent loop — so this is
-	 * what a per-question length is summed from.
-	 */
-	durationMs?: number;
 }
 
 const IMAGE_MIME_TYPE = /^image\/[a-z0-9.+-]+$/i;
@@ -177,7 +171,6 @@ export function itemsFromMessage(message: TranscriptMessage, locale: Locale = "e
 						: undefined,
 					stopReason: message.stopReason,
 					errorMessage: message.errorMessage,
-					durationMs: message.durationMs,
 				},
 			];
 		}
@@ -274,53 +267,6 @@ export function promptPositions(items: readonly TranscriptItem[]): Map<string, n
 	return positions;
 }
 
-/**
- * How long each question in the transcript took, keyed by the assistant row that
- * closes it — the row whose footer quotes the number.
- *
- * A prompt is not one response: pi walks it through a loop of model calls and tool
- * runs, and every assistant message reports only its own share (`durationMs` from
- * pi's monotonic clock). The question's length is therefore wall clock, from the
- * first response of the group to the end of the last one, which charges the tool
- * time in between: the part of a task the user actually sits through.
- *
- * The first response's `timestamp` is when its model call began, not when the user
- * typed. That is deliberate — pi stamps a queued follow-up with the moment it was
- * sent but only delivers it after the run ahead of it settles, so measuring from
- * the prompt would count a wait the question never had.
- *
- * Nothing is recorded for a question still being answered, or one whose closing
- * response carried no duration (a stream that died, or a session pi stored before
- * it recorded the field): a partial span would read as a fast answer.
- */
-export function promptDurations(items: readonly TranscriptItem[]): Map<string, number> {
-	const durations = new Map<string, number>();
-	let startedAt: number | undefined;
-	// The closing response of the group so far; only the last one ends the question.
-	let last: TranscriptItem | undefined;
-
-	const close = () => {
-		const end = last?.durationMs === undefined ? undefined : last.timestamp + last.durationMs;
-		if (last && startedAt !== undefined && end !== undefined && Number.isFinite(end) && end >= startedAt) {
-			durations.set(last.id, end - startedAt);
-		}
-		startedAt = undefined;
-		last = undefined;
-	};
-
-	for (const item of items) {
-		if (item.kind === "user") {
-			close();
-			continue;
-		}
-		if (item.kind !== "assistant") continue;
-		startedAt ??= item.timestamp;
-		last = item;
-	}
-	close();
-	return durations;
-}
-
 /** Tool runs derived from settled toolResult messages. */
 export function toolsFromMessages(messages: TranscriptMessage[]): Record<string, ToolRun> {
 	const tools: Record<string, ToolRun> = {};
@@ -338,7 +284,6 @@ export function toolsFromMessages(messages: TranscriptMessage[]): Record<string,
 			output: clampOutput(textOfContent(result.content)),
 			images: imagesOfContent(result.content),
 			details: result.details,
-			startedAt: result.timestamp,
 		};
 	}
 	return tools;

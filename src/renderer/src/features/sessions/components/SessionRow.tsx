@@ -305,6 +305,9 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 	const openWorkspaceSession = usePiStore((state) => state.openWorkspaceSession);
 	const toggleSelection = usePiStore((state) => state.toggleSelection);
 	const renameSession = usePiStore((state) => state.renameSession);
+	const locked = usePiStore(
+		(state) => state.sessionPreview?.locked === true && state.sessionPreview.summary.path === entry.path,
+	);
 	const archivable = usePiStore((state) => canArchive(state, entry.path));
 	const archiveOne = usePiStore((state) => state.archiveOne);
 	const deleteOne = usePiStore((state) => state.deleteOne);
@@ -332,7 +335,7 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 	}
 
 	const harness = harnessOfSession(entry);
-	const canRename = harness !== "gemini" && harness !== "claude";
+	const canRename = !locked && harness !== "gemini" && harness !== "claude";
 	const draggable = !renaming && !isActive;
 	return (
 		<div
@@ -389,7 +392,7 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 				onRename={canRename ? startRename : undefined}
 				onArchive={archivable ? () => void archiveOne(entry.path) : undefined}
 				onDelete={() => void deleteOne(entry.path)}
-				disabled={!ready}
+				disabled={!ready || locked}
 			/>
 		</div>
 	);

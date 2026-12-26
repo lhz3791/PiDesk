@@ -6,39 +6,27 @@ import { useT } from "../../../i18n";
 import { formatCost, formatShare, formatTokenCount } from "../lib/format";
 import { USAGE_KIND_LABELS } from "../lib/labels";
 
-/**
- * One billed whole as a kind table: each kind's tokens and cost on the same
- * line, with the token mix bar above it when it is the report's headline mix.
- * The bar needs no caption of its own: the headline already says "tokens", and
- * the column heads, when there are two columns to tell apart, name the rest.
- * The cost distribution is read from the cost column's shares, so a second bar
- * over the same four kinds would only repeat it.
- *
- * A model's expansion sits under the list whose head already names the columns,
- * so it drops the head row rather than naming them a second time.
- */
-export function UsageKindTable({ totals, bars = false }: { totals: UsageTotals; bars?: boolean }) {
+/** Model expansions already have a header and totals on their parent row. */
+export function UsageKindTable({ totals, overview = false }: { totals: UsageTotals; overview?: boolean }) {
 	const t = useT();
 	const tokens = tokenShares(totals);
 	const costs = costShares(totals);
 	const tokenMap = new Map(tokens.map((slice) => [slice.key, slice]));
 	const costMap = new Map(costs.map((slice) => [slice.key, slice]));
 	const kinds = USAGE_KINDS.filter((kind) => tokenMap.has(kind) || costMap.has(kind));
-	// A provider that reports only a total has no per-kind cost to fill a column
-	// with; the headline still carries the amount and the meta line says why.
-	const hasCost = costs.length > 0;
-	if (kinds.length === 0) return null;
-	const showHead = bars && hasCost;
+	// A provider can supply a single total without a per-kind breakdown.
+	const hasCost = costs.length > 0 || (overview && totals.cost > 0);
+	if (!overview && kinds.length === 0) return null;
 
 	return (
 		<div className="usage-kinds">
-			{bars ? <UsageBar slices={tokens} formatAmount={formatTokenCount} /> : null}
+			{overview && tokens.length > 0 ? <UsageBar slices={tokens} formatAmount={formatTokenCount} /> : null}
 			<div className="usage-kind-grid" data-cost={hasCost ? "true" : "false"}>
-				{showHead ? (
+				{overview ? (
 					<>
 						<span className="usage-kind-head" />
 						<span className="usage-kind-head">{t("usage.tokens")}</span>
-						<span className="usage-kind-head">{t("usage.cost")}</span>
+						{hasCost ? <span className="usage-kind-head">{t("usage.cost")}</span> : null}
 					</>
 				) : null}
 				{kinds.map((kind) => (
@@ -51,6 +39,23 @@ export function UsageKindTable({ totals, bars = false }: { totals: UsageTotals; 
 						{hasCost ? <AmountCell slice={costMap.get(kind)} format={formatCost} /> : null}
 					</Fragment>
 				))}
+				{overview ? (
+					<>
+						<span className="usage-total-rule" aria-hidden="true" />
+						<span className="usage-total">{t("usage.total")}</span>
+						<span
+							className="usage-total usage-kind-amount"
+							title={t("usage.exactTokens", { count: totals.tokens.toLocaleString("en-US") })}
+						>
+							{totals.tokens.toLocaleString("en-US")}
+						</span>
+						{hasCost ? (
+							<span className="usage-total usage-kind-amount" title={t("usage.hint")}>
+								{formatCost(totals.cost)}
+							</span>
+						) : null}
+					</>
+				) : null}
 			</div>
 		</div>
 	);

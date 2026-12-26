@@ -62,14 +62,14 @@ export interface AutoContinueState {
 /**
  * Saved history, rendered in place of the chat.
  *
- * The summary comes from the sidebar listing and the messages from the file on
- * disk, so the preview neither needs nor touches a pi process.
+ * The preview reads saved messages independently of the current live session.
  */
 export interface SessionPreview {
 	summary: SessionSummary;
 	historyEntryId?: string;
-	/** True when previewing a live (non-archived) session read-only while pi is missing. */
+	/** Hide archive actions for a live session preview. */
 	readOnly?: boolean;
+	locked?: boolean;
 	focus?: { id: string; nonce: number };
 	loading: boolean;
 	items: TranscriptItem[];
@@ -199,10 +199,10 @@ export interface PiStore {
 	 */
 	charsPerToken: number;
 	/**
-	 * A transcript item a jump asked to reveal, with the nonce that makes the same
-	 * item focusable twice in a row. The transcript owns the scroll and the flash.
+	 * A history jump or a local send that resumes following the bottom.
+	 * The nonce lets consecutive requests target the same place.
 	 */
-	transcriptFocus?: { id: string; nonce: number };
+	transcriptFocus?: { id: string; nonce: number } | { bottom: true; nonce: number };
 	/** True while the transcript's find bar is open; ⌘/Ctrl+F opens it, Esc closes. */
 	searchOpen: boolean;
 	queue: { steering: string[]; followUp: string[] };
@@ -368,7 +368,11 @@ export interface PiStore {
 	openCommitFile(change: GitChange): void;
 	closeCommitFile(): void;
 	/** Reads an archive or a history entry outside the active context without switching pi sessions. */
-	previewSession(entry: SessionSummary, historyEntryId?: string, options?: { readOnly?: boolean }): Promise<void>;
+	previewSession(
+		entry: SessionSummary,
+		historyEntryId?: string,
+		options?: { readOnly?: boolean; locked?: boolean },
+	): Promise<void>;
 	closeSessionPreview(): void;
 	/** Re-reads the working-tree status and recent commits; the git tab and the diff pane both feed on them. */
 	refreshGit(): Promise<void>;

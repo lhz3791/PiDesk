@@ -2,6 +2,24 @@
 use super::*;
 use crate::acp_rpc::FRAME_LIMIT_ERROR;
 
+/// A separate reader never subscribes to the thread or requests its writer lock.
+pub(crate) fn read_only_messages(executable: &Path, cwd: &str, tid: &str) -> Result<Value> {
+    let (rpc, rx) = AcpRpc::spawn(executable, &["app-server", "--stdio"], Path::new(cwd))?;
+    thread::spawn(move || for _ in rx {});
+    initialize_rpc(&rpc, INIT_TIMEOUT)?;
+    let read = rpc.request(
+        "thread/read",
+        json!({"threadId": tid, "includeTurns": false}),
+        Some(SESSION_TIMEOUT),
+    )?;
+    let thread = &read["thread"];
+    ensure!(thread["id"] == tid, "Unexpected Codex thread");
+    ensure!(thread["cwd"] == cwd, "Session belongs to another workspace");
+    let projector = Mutex::new(CodexProjector::new());
+    replay(&rpc, &projector, tid, thread)?;
+    Ok(projector.into_inner().unwrap().messages())
+}
+
 pub(super) fn replay(
     rpc: &AcpRpc,
     projector: &Mutex<CodexProjector>,
@@ -106,6 +124,56 @@ fn advance(page: &Value, params: &mut Value, seen: &mut HashSet<String>) -> Resu
 mod tests {
     use super::*;
     use std::fs;
+
+    #[cfg(unix)]
+    #[test]
+    fn preview_reads_both_history_formats_without_resuming_or_subscribing() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir()?;
+        let cli = dir.path().join("codex");
+        fs::write(
+            &cli,
+            r#"#!/usr/bin/env node
+const fs = require("node:fs");
+const turns = [{id:"a",items:[{type:"userMessage",content:[{type:"text",text:"question"}]},
+    {type:"commandExecution",id:"c",command:"pwd",status:"completed",aggregatedOutput:"result",exitCode:0},
+    {type:"agentMessage",text:"answer"}]}];
+require("node:readline").createInterface({input:process.stdin}).on("line", line => {
+  const {id,method,params:p} = JSON.parse(line);
+  if (method === "initialized") return;
+  const reply = result => console.log(JSON.stringify({id,result}));
+  if (method === "initialize") return reply({});
+  if (method === "thread/read") return reply({thread:{
+    id:p.threadId, cwd:p.threadId==="other" ? "/other" : process.cwd(),
+    historyMode:p.threadId==="paged" ? "paginated" : undefined, turns:p.includeTurns ? turns : []
+  }});
+  if (method === "thread/turns/list" && p.threadId==="paged") return reply({data:turns});
+  fs.writeFileSync("unexpected",method);
+  process.exit(1);
+});
+"#,
+        )?;
+        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
+        let root = dir.path().canonicalize()?;
+        let cwd = root.to_str().unwrap();
+        for id in ["paged", "legacy"] {
+            let rows = read_only_messages(&cli, cwd, id)?;
+            assert_eq!(rows[0]["content"], "question");
+            let rows = rows.as_array().unwrap();
+            assert!(rows
+                .iter()
+                .any(|r| r["role"] == "toolResult" && r["toolCallId"] == "c"));
+            assert!(rows.iter().any(|r| r["role"] == "assistant"
+                && r["content"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["text"] == "answer")));
+        }
+        assert!(read_only_messages(&cli, cwd, "other").is_err());
+        assert!(!dir.path().join("unexpected").exists());
+        Ok(())
+    }
 
     #[test]
     fn oversized_history_retries_the_cursor_and_pages_a_single_large_turn() -> Result<()> {

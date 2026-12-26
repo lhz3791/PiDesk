@@ -20,8 +20,8 @@ function opened(html: string): boolean {
 }
 
 describe("transcript disclosure defaults", () => {
-	it("opens the newest thinking block", () => {
-		const html = renderToStaticMarkup(createElement(Thinking, { text: "reasoning", streaming: true, latest: true }));
+	it("opens the active thinking block", () => {
+		const html = renderToStaticMarkup(createElement(Thinking, { text: "reasoning", active: true }));
 		expect(opened(html)).toBe(true);
 		expect(html).toContain("thinking-body");
 	});

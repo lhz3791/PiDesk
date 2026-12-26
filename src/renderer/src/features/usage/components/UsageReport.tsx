@@ -9,50 +9,33 @@ import { UsageKindTable } from "./UsageKindTable";
 import { UsageMeta } from "./UsageMeta";
 import { UsageModelDetail } from "./UsageModelDetail";
 
-/**
- * The loaded usage report, deduplicated around one rule: every figure is
- * printed once. The headline carries the session's cost, tokens and replies —
- * the old section totals, the summary line and the table's total row were the
- * same three numbers twice over.
- *
- * A session billed to a single model is that model: its mix is shown once under
- * its name, with no table whose one row would repeat the overview and expand
- * into it again. Only a session that switched models grows the list, and a row
- * there expands into that model's own split.
- */
+/** Only sessions with multiple billing buckets need the expandable breakdown. */
 export function UsageReport({ usage }: { usage: SessionUsage }) {
 	const t = useT();
 	const [openKey, setOpenKey] = useState<string | null>(null);
 	const { rows, totals } = usage;
 	const single = rows.length === 1 ? rows[0] : undefined;
-	const subject = single ?? totals;
 
 	return (
 		<div className="usage-content">
 			<div className="usage-headline">
-				{/* The pricing note rides on the cost itself, so the card closes on the
-				    outline's instruction rather than a second explanatory paragraph. A
-				    single model's name sits on the same line as the cost it explains. */}
-				<span className="usage-headline-cost" title={t("usage.hint")}>
-					{formatCost(totals.cost)}
-				</span>
 				{single ? (
 					<span className="usage-single" title={single.key}>
 						{single.key === TOOLS_USAGE_KEY ? t("usage.tools") : usageRowLabel(single)}
 					</span>
-				) : null}
-				<span className="usage-headline-meta">
-					{t("usage.headline", { tokens: formatTokenCount(totals.tokens), messages: totals.messages })}
-				</span>
+				) : (
+					<span className="usage-title">{t("usage.title")}</span>
+				)}
+				<span className="usage-headline-meta">{t("usage.replies", { count: totals.messages })}</span>
 			</div>
-			<UsageKindTable totals={subject} bars />
-			<UsageMeta totals={subject} />
+			<UsageKindTable totals={totals} overview />
+			<UsageMeta totals={totals} />
 			{rows.length > 1 ? (
-				<div className="usage-list">
+				<div className="usage-list" data-cost={totals.cost > 0 ? "true" : "false"}>
 					<div className="usage-row" data-head="true">
 						<span className="usage-model">{t("usage.colModel")}</span>
 						<span className="usage-tokens">{t("usage.tokens")}</span>
-						<span className="usage-cost">{t("usage.cost")}</span>
+						{totals.cost > 0 ? <span className="usage-cost">{t("usage.cost")}</span> : null}
 					</div>
 					{rows.map((row) => {
 						const open = openKey === row.key;
@@ -71,14 +54,19 @@ export function UsageReport({ usage }: { usage: SessionUsage }) {
 										<ChevronRightIcon size={10} />
 										<span className="usage-model-name">{tools ? t("usage.tools") : usageRowLabel(row)}</span>
 									</span>
-									<span className="usage-tokens">
+									<span
+										className="usage-tokens"
+										title={t("usage.exactTokens", { count: row.tokens.toLocaleString("en-US") })}
+									>
 										{formatTokenCount(row.tokens)}
 										{totals.tokens > 0 ? <span className="usage-share">{formatShare(row.tokenShare)}</span> : null}
 									</span>
-									<span className="usage-cost">
-										{formatCost(row.cost)}
-										{totals.cost > 0 ? <span className="usage-share">{formatShare(row.costShare)}</span> : null}
-									</span>
+									{totals.cost > 0 ? (
+										<span className="usage-cost">
+											{row.cost > 0 ? formatCost(row.cost) : "—"}
+											{row.cost > 0 ? <span className="usage-share">{formatShare(row.costShare)}</span> : null}
+										</span>
+									) : null}
 								</button>
 								{open ? <UsageModelDetail row={row} /> : null}
 							</div>
