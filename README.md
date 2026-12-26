@@ -36,16 +36,15 @@
 
 ## Why PiDesk?
 
-PiDesk gives your local coding agents (`pi`, `codex`, and `opencode`) a calm, fast desktop interface without getting in the way of the agents themselves.
+PiDesk brings your local Pi, Codex CLI, and OpenCode sessions into one desktop window. Review a change in one pane while following tests in another project.
 
-- **Lightweight & Native (Tauri + Rust)** — ~2 MB installer, instant dormant startup, and low idle memory. No Electron overhead.
-- **Multi-Harness Native Compatibility** — Drives `pi` via `pi --mode rpc`, Codex CLI via `codex app-server --stdio`, and OpenCode via `opencode acp`. Your existing models, auth credentials, extensions, skills, MCP servers, and sessions remain authoritative — zero hidden prompt injection, zero migration.
-- **Instant Session Switching & Parallel Workflows** — Path-indexed transcript previews paint immediately on click, idle live processes are reused in place across Pi/Codex/OpenCode, long sessions load their latest tail first with on-demand pagination, and up to 4 live panes run side by side across multiple repositories.
-- **Zero-Friction Signed Updates** — Automatic Ed25519-verified in-app updates powered by GitHub Releases across Linux, Windows, and macOS.
+- **Keep your CLI setup.** PiDesk connects through `pi --mode rpc`, `codex app-server`, and `opencode acp`. Each CLI manages its own models, credentials, extensions, and history. You can pick up the same work in a terminal.
+- **Open long conversations quickly.** PiDesk loads recent messages first and fetches earlier ones as you scroll up. Keep up to four conversations visible at once.
+- **Native desktop app.** Built with Tauri and Rust. In-app updates verify the manifest signature and check the package size and SHA-256 digest.
 
 ## Download
 
-Grab the latest prebuilt installer for your platform from **[GitHub Releases](https://github.com/lhz3791/PiDesk/releases/latest)**:
+Check the [latest release](https://github.com/lhz3791/PiDesk/releases/latest) for available installers. If your platform is missing, check [earlier releases](https://github.com/lhz3791/PiDesk/releases).
 
 | Platform | Installer | Notes |
 | --- | --- | --- |
@@ -71,19 +70,32 @@ Automatic updates are off by default and never install missing CLIs. When enable
 Review an inline diff alongside the Git file tree and commit history. Drag another session from the sidebar into the conversation to split the view, then drag pane headers to rearrange them.
 
 <p align="center">
-  <img src="docs/images/preview-light.png" alt="A PiDesk session showing a search fix, its regression tests and Git changes" width="100%" />
+  <img src="docs/images/preview-light.png" alt="Collapsed activity, a path search diff, regression tests and the Git panel in PiDesk" width="100%" />
   <br />
   <sub>Light theme · English · <a href="docs/images/preview-dark.png">View in dark mode (简体中文)</a></sub>
 </p>
 
-### What You Can Do
+### Follow a reply or read back
 
-- **Multi-Harness & Multi-Project Split View** — Switch between Pi, Codex CLI, and OpenCode per session from the composer or choose your default CLI in Settings → Kernel manager. Keep multiple repositories open in one sidebar with harness badges, remote session sync, pinned sessions, and live background activity indicators. Open up to 4 sessions side by side, even across different projects and harnesses.
-- **Instant Switching & Readable Transcripts** — Path-indexed transcript previews appear immediately while idle live processes reuse in place across Pi, Codex, and OpenCode. Long conversations load their latest tail first and page earlier messages smoothly as you scroll up. Includes streaming Markdown, syntax highlighting, auto-folded reasoning, and inline red/green unified diffs.
-- **Built-in Files & Git Panel** — Browse and edit workspace files with syntax highlighting, switch Git branches, inspect unified or split diffs, search commit history, and trigger one-click AI commits.
-- **Unified Controls, Models, Cost & MCP Settings** — Adjust model, thinking/effort level, mode, approval, and sandbox options right from the composer, inspect per-model token & cost breakdowns, respond to native permission dialogs, and visually manage providers and MCP servers for Pi (`models.json` / `mcp.json`), Codex (`config.toml`), and OpenCode.
-- **Full Session Control** — Fork from any earlier turn or revert prompts cleanly across supported harnesses, explore the session tree, archive/restore or batch-clean sessions (OS trash first), search inside transcripts (`Ctrl/⌘+F`), and auto-continue interrupted turns.
-- **Rich Input & Native Extension UI** — Paste or attach up to 8 images (10 MB each), attach file path references from the file picker or workspace panels, steer active runs mid-stream (queue or direct steering depending on harness), and answer `pi` extension prompts through native dialogs.
+- **Check progress.** Consecutive reasoning steps and tool calls share one expandable row. See the current command while it runs, then review the counts or expand the row for details in order.
+- **Control scrolling.** Scroll up to pause following. Send a message or steer a running reply to return to the bottom and follow new output. Scroll up again to pause.
+- **Read a busy Codex thread.** When Codex reports another writer and saved history is available, PiDesk opens the thread read-only in the same pane and hides the composer. Reopen the session after the lock clears to continue.
+
+### Check context and usage
+
+Click the ring beside the session title to compare current context usage with total tokens for the conversation. The panel shows cache hit rate and total cost when the CLI reports the necessary data. Use **Compact** here if the CLI supports manual compaction.
+
+<p align="center">
+  <img src="docs/images/usage-light.png" alt="Sample context usage, token breakdown, total cost and cache hit rate" width="410" />
+</p>
+
+The composer shows time to first token. Tokens per second appear only when enough output arrives to estimate the rate. Short replies delivered in one burst may have no speed reading.
+
+### Work with your projects
+
+- Choose the CLI, model, and reasoning effort in the composer. Manage providers and MCP servers in Settings.
+- Open and edit files, switch branches, compare diffs, and browse commits in the right panel. Drag files into the composer or paste images.
+- Search the current conversation with `Ctrl/⌘+F`. Where supported, fork from an earlier turn, revert a message, or steer a running reply.
 
 ## Keyboard Shortcuts
 
