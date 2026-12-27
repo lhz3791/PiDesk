@@ -6,6 +6,12 @@ package-lock.json
 dist
 src-tauri/target
 src-tauri/gen
+relay/target
+mobile/.gradle
+mobile/build
+mobile/app/build
+mobile/app/src/main/assets/web
+mobile/local.properties
 README.md
 
 # Transcript exports land in the workspace as generated HTML.

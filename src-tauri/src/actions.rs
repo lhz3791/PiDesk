@@ -57,10 +57,10 @@ impl Agents {
     ) -> Result<Value> {
         let lookup = || {
             let book = self.book.lock().unwrap();
-            ensure!(
-                book.active == key || book.pinned.contains(key),
-                "Session changed"
-            );
+            let retained = book.active == key
+                || book.pinned.contains(key)
+                || book.remote_pinned.values().any(|s| s.contains(key));
+            ensure!(retained, "Session changed");
             let agent = book.list.get(key).context("Session changed")?;
             ensure!(
                 !agent.switching.load(SeqCst) && agent.key() == key,
@@ -76,6 +76,16 @@ impl Agents {
     }
 
     pub fn action(&self, channel: &str, args: &Value) -> Result<Value> {
+        self.action_for(channel, args, None)
+    }
+
+    pub fn action_for(
+        &self,
+        channel: &str,
+        args: &Value,
+        target_key: Option<&str>,
+    ) -> Result<Value> {
+        let targeted = target_key.is_some_and(|s| !s.is_empty());
         let first = &args[0];
         let second = &args[1];
         match channel {
@@ -95,10 +105,12 @@ impl Agents {
                 return Ok(Value::Null);
             }
             "pi:get-state" => {
-                return self
-                    .find(first.as_str())
-                    .context("agent is not running")?
-                    .state()
+                let target = if first.as_str().is_some_and(|s| !s.is_empty()) {
+                    self.find(first.as_str())
+                } else {
+                    self.resolve_target(target_key).ok()
+                };
+                return target.context("agent is not running")?.state();
             }
             "pi:get-messages-page" => {
                 let key = string(first)?;
@@ -138,7 +150,7 @@ impl Agents {
             | "pi:delete-sessions" => return self.edit_sessions(channel, args),
             _ => {}
         }
-        let a = self.active().context("agent is not running")?;
+        let a = self.resolve_target(target_key)?;
         ensure!(a.ready.load(SeqCst), "Session is loading");
         let call = |name: &str| a.ask(json!({"type":name}));
         let data = match channel {
@@ -155,7 +167,7 @@ impl Agents {
                 {
                     let _guard = self.switch.lock().unwrap();
                     ensure!(
-                        self.is_active(&a) && !self.draining.load(SeqCst),
+                        self.target_ok(&a, targeted) && !self.draining.load(SeqCst),
                         "Session changed"
                     );
                     if a.harness == crate::harness::HarnessId::Codex {
@@ -202,7 +214,7 @@ impl Agents {
                 // An idle pi child can change sessions during the read. Wait for
                 // its new key to be published without locking across the RPC.
                 let _guard = self.switch.lock().unwrap();
-                ensure!(a.key() == key && self.is_active(&a), "Session changed");
+                ensure!(a.key() == key && self.target_ok(&a, targeted), "Session changed");
                 messages
             }
             "pi:get-models" => a.backend()?.get_models()?,
@@ -236,11 +248,11 @@ impl Agents {
                 // without blocking session switches or issuing Pi-only RPCs.
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 while !a.confirmed_idle() && std::time::Instant::now() < deadline {
-                    ensure!(self.is_active(&a), "Session changed");
+                    ensure!(self.target_ok(&a, targeted), "Session changed");
                     std::thread::sleep(std::time::Duration::from_millis(25));
                 }
                 let _guard = self.switch.lock().unwrap();
-                ensure!(self.is_active(&a) && a.confirmed_idle(), "Session is busy");
+                ensure!(self.target_ok(&a, targeted) && a.confirmed_idle(), "Session is busy");
                 let backend = a.backend()?;
                 if channel == "pi:fork" {
                     backend.fork(string(first)?)?
@@ -251,7 +263,7 @@ impl Agents {
             "pi:fork" => {
                 self.stop_for_branch_action(&a)?;
                 let _guard = self.switch.lock().unwrap();
-                ensure!(self.is_active(&a) && a.confirmed_idle(), "Session is busy");
+                ensure!(self.target_ok(&a, targeted) && a.confirmed_idle(), "Session is busy");
                 let answer = a.ask(json!({"type":"fork","entryId":first}))?;
                 let _ = a.state();
                 answer
@@ -261,7 +273,7 @@ impl Agents {
                 let pi = a.harness == crate::harness::HarnessId::Pi;
                 {
                     let _guard = self.switch.lock().unwrap();
-                    ensure!(self.is_active(&a) && a.confirmed_idle(), "Session is busy");
+                    ensure!(self.target_ok(&a, targeted) && a.confirmed_idle(), "Session is busy");
                     // Pi emits its own lifecycle events. Adapt the other backends
                     // here so the end event reaches the UI before the IPC reply.
                     if pi {

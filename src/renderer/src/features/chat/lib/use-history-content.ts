@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isMobileRemote, mobileHistoryContent } from "../../../app/bridge-mobile";
 import { tauriCore } from "../../../app/bridge-tauri";
 import { clampOutput, imagesOfContent, textOfContent } from "./transcript";
 
@@ -17,9 +18,10 @@ const pending = new Map<string, Promise<Content>>();
 function load(key: string) {
 	const previous = pending.get(key);
 	if (previous) return previous;
-	const request = Promise.resolve(tauriCore()?.invoke("history_content", { key }))
-		.then(decodeHistoryContent)
-		.finally(() => pending.delete(key));
+	const raw = isMobileRemote()
+		? mobileHistoryContent(key)
+		: Promise.resolve(tauriCore()?.invoke("history_content", { key }));
+	const request = raw.then(decodeHistoryContent).finally(() => pending.delete(key));
 	pending.set(key, request);
 	return request;
 }

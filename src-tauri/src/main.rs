@@ -25,6 +25,7 @@ mod native_tests;
 mod pi_backend;
 mod process_tree;
 mod proxy;
+mod remote;
 mod report_entries;
 mod reports;
 mod rpc;
@@ -180,32 +181,45 @@ fn main() {
                 // Exit tears down WebKit and stops pumping GTK. Keep both alive
                 // while pi finishes so a second launch can recover the same view
                 // and the user can still stop a long summary.
-                if service.wait_for_turn() && window.hide().is_ok() {
+                if (service.wait_for_turn() || service.keep_alive_for_remote())
+                    && window.hide().is_ok()
+                {
                     api.prevent_close();
-                    let window = window.clone();
-                    #[cfg(target_os = "linux")]
-                    gtk::glib::timeout_add(std::time::Duration::from_millis(250), move || {
-                        use gtk::glib::ControlFlow;
-                        if window.is_visible().unwrap_or(true) {
-                            return ControlFlow::Break;
-                        }
-                        if window.state::<std::sync::Arc<Service>>().wait_for_turn() {
-                            return ControlFlow::Continue;
-                        }
-                        let _ = window.close();
-                        ControlFlow::Break
-                    });
-                    #[cfg(not(target_os = "linux"))]
-                    std::thread::spawn(move || loop {
-                        std::thread::sleep(std::time::Duration::from_millis(250));
-                        if window.is_visible().unwrap_or(true) {
-                            break;
-                        }
-                        if !window.state::<std::sync::Arc<Service>>().wait_for_turn() {
+                    if service.wait_for_turn() {
+                        let window = window.clone();
+                        #[cfg(target_os = "linux")]
+                        gtk::glib::timeout_add(std::time::Duration::from_millis(250), move || {
+                            use gtk::glib::ControlFlow;
+                            if window.is_visible().unwrap_or(true) {
+                                return ControlFlow::Break;
+                            }
+                            if window.state::<std::sync::Arc<Service>>().wait_for_turn() {
+                                return ControlFlow::Continue;
+                            }
+                            if window
+                                .state::<std::sync::Arc<Service>>()
+                                .keep_alive_for_remote()
+                            {
+                                return ControlFlow::Break;
+                            }
                             let _ = window.close();
-                            break;
-                        }
-                    });
+                            ControlFlow::Break
+                        });
+                        #[cfg(not(target_os = "linux"))]
+                        std::thread::spawn(move || loop {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                            if window.is_visible().unwrap_or(true) {
+                                break;
+                            }
+                            let svc = window.state::<std::sync::Arc<Service>>();
+                            if !svc.wait_for_turn() {
+                                if !svc.keep_alive_for_remote() {
+                                    let _ = window.close();
+                                }
+                                break;
+                            }
+                        });
+                    }
                 }
             }
         })

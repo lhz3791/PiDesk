@@ -1,18 +1,30 @@
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { useT } from "../../../i18n";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
+import { isMobileRemote } from "../../../app/bridge-mobile";
 import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
 import { ChevronRightIcon, GearIcon } from "../../../shared/ui";
 import { KernelDialog } from "./KernelDialog";
 import { useKernelUpdates } from "../lib/use-kernel-updates";
 import { AppVersionButton, useAppUpdate } from "./AppVersionButton";
-import { ContrastIcon, GlobeIcon, KernelIcon, McpIcon, MoonIcon, ProviderIcon, SkillsIcon, SunIcon } from "./icons";
+import {
+	ContrastIcon,
+	GlobeIcon,
+	KernelIcon,
+	McpIcon,
+	MoonIcon,
+	ProviderIcon,
+	RemoteIcon,
+	SkillsIcon,
+	SunIcon,
+} from "./icons";
 
 const SkillsDialog = lazy(() => import("./SkillsDialog").then((m) => ({ default: m.SkillsDialog })));
 const McpDialog = lazy(() => import("./McpDialog").then((m) => ({ default: m.McpDialog })));
 const ProviderDialog = lazy(() => import("./ProviderDialog").then((m) => ({ default: m.ProviderDialog })));
+const RemoteDialog = lazy(() => import("./RemoteDialog").then((m) => ({ default: m.RemoteDialog })));
 
 /**
  * Language and theme change the shell, never the session, so they do not belong
@@ -20,6 +32,7 @@ const ProviderDialog = lazy(() => import("./ProviderDialog").then((m) => ({ defa
  */
 export function SettingsMenu() {
 	const t = useT();
+	const mobile = isMobileRemote();
 	const locale = useUiStore((state) => state.locale);
 	const theme = useUiStore((state) => state.theme);
 	const setLocale = useUiStore((state) => state.setLocale);
@@ -32,15 +45,113 @@ export function SettingsMenu() {
 	const update = useAppUpdate();
 	const [open, setOpen] = useState(false);
 	const [kernelsOpen, setKernelsOpen] = useState(false);
-	const kernels = useKernelUpdates(kernelsOpen);
+	const kernels = useKernelUpdates(kernelsOpen && !mobile);
 	const kernelCount = kernels.state.rows.filter((row) => row.status === "available").length;
 	const indicator = update.available ?? (kernelCount ? t("kernel.count", { count: kernelCount }) : undefined);
+	const gearIndicator = mobile ? undefined : indicator;
 	const [skillsOpen, setSkillsOpen] = useState(false);
 	const [mcpOpen, setMcpOpen] = useState(false);
 	const [providersOpen, setProvidersOpen] = useState(false);
+	const [remoteOpen, setRemoteOpen] = useState(false);
+	const [remoteCount, setRemoteCount] = useState(0);
+	const [remoteEnabled, setRemoteEnabled] = useState(false);
 	const ref = useRef<HTMLDivElement | null>(null);
 	const close = useCallback(() => setOpen(false), []);
 	useDismissPopover(open, ref, close);
+
+	useEffect(() => {
+		if (mobile) return;
+		let alive = true;
+		void window.pi
+			?.getRemoteStatus?.()
+			.then((status) => {
+				if (alive) {
+					setRemoteCount(status.activeConnections.length);
+					setRemoteEnabled(status.enabled);
+				}
+			})
+			.catch(() => {});
+		const unsub = window.pi?.onRemoteChanged?.((status) => {
+			if (alive) {
+				setRemoteCount(status.activeConnections.length);
+				setRemoteEnabled(status.enabled);
+			}
+		});
+		return () => {
+			alive = false;
+			unsub?.();
+		};
+	}, [mobile]);
+
+	if (mobile) {
+		return (
+			<div className="settings-menu" ref={ref}>
+				{open ? (
+					<div className="rail-popover settings-popover" role="group" aria-label={t("app.settings")}>
+						<div className="settings-appearance">
+							<div className="settings-pref">
+								<span className="settings-link-icon">
+									<GlobeIcon />
+								</span>
+								<span className="settings-pref-name">{t("app.language")}</span>
+								<div className="settings-choices">
+									<button
+										aria-pressed={locale === "zh"}
+										data-active={locale === "zh"}
+										onClick={() => void setLocale("zh")}
+									>
+										{t("app.languageZh")}
+									</button>
+									<button
+										aria-pressed={locale === "en"}
+										data-active={locale === "en"}
+										onClick={() => void setLocale("en")}
+									>
+										{t("app.languageEn")}
+									</button>
+								</div>
+							</div>
+							<div className="settings-pref">
+								<span className="settings-link-icon">
+									<ContrastIcon />
+								</span>
+								<span className="settings-pref-name">{t("app.theme")}</span>
+								<div className="settings-choices">
+									<button
+										aria-pressed={theme === "light"}
+										data-active={theme === "light"}
+										onClick={() => void setTheme("light")}
+									>
+										<SunIcon />
+										{t("app.themeLight")}
+									</button>
+									<button
+										aria-pressed={theme === "dark"}
+										data-active={theme === "dark"}
+										onClick={() => void setTheme("dark")}
+									>
+										<MoonIcon />
+										{t("app.themeDark")}
+									</button>
+								</div>
+							</div>
+						</div>
+					</div>
+				) : null}
+				<button
+					className="sidebar-link footer-settings"
+					data-open={open}
+					aria-expanded={open}
+					onClick={() => setOpen((value) => !value)}
+				>
+					<span className="settings-gear">
+						<GearIcon />
+					</span>
+					{t("app.settings")}
+				</button>
+			</div>
+		);
+	}
 
 	return (
 		<div className="settings-menu" ref={ref}>
@@ -56,6 +167,12 @@ export function SettingsMenu() {
 							{ label: t("app.providers"), icon: <ProviderIcon />, open: setProvidersOpen },
 							{ label: t("app.mcp"), icon: <McpIcon />, open: setMcpOpen },
 							...(kernel ? [{ label: t("app.skills"), icon: <SkillsIcon />, open: setSkillsOpen }] : []),
+							{
+								label: remoteCount ? t("remote.connectedCount", { count: remoteCount }) : t("remote.title"),
+								icon: <RemoteIcon />,
+								open: setRemoteOpen,
+								active: remoteEnabled,
+							},
 						].map((entry) => (
 							<button
 								key={entry.label}
@@ -65,7 +182,9 @@ export function SettingsMenu() {
 									entry.open(true);
 								}}
 							>
-								<span className="settings-link-icon">{entry.icon}</span>
+								<span className="settings-link-icon" data-active={entry.active || undefined}>
+									{entry.icon}
+								</span>
 								<span className="settings-link-name">{entry.label}</span>
 								<ChevronRightIcon size={11} />
 							</button>
@@ -126,8 +245,8 @@ export function SettingsMenu() {
 				className="sidebar-link footer-settings"
 				data-open={open}
 				aria-expanded={open}
-				aria-label={indicator ? `${t("app.settings")} · ${indicator}` : undefined}
-				title={indicator}
+				aria-label={gearIndicator ? `${t("app.settings")} · ${gearIndicator}` : undefined}
+				title={gearIndicator}
 				onClick={() => setOpen((value) => !value)}
 			>
 				<span className="settings-gear">
@@ -150,6 +269,11 @@ export function SettingsMenu() {
 			{providersOpen ? (
 				<Suspense fallback={null}>
 					<ProviderDialog key={activeHarness} onClose={() => setProvidersOpen(false)} />
+				</Suspense>
+			) : null}
+			{remoteOpen ? (
+				<Suspense fallback={null}>
+					<RemoteDialog onClose={() => setRemoteOpen(false)} />
 				</Suspense>
 			) : null}
 		</div>

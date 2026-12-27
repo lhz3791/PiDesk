@@ -1242,7 +1242,61 @@ export interface TranscriptPage {
 	hasMore: boolean;
 }
 
+export interface RemoteConfigPatch {
+	enabled?: boolean;
+	hostName?: string;
+	lanPort?: number;
+	relayUrl?: string;
+	relaySecret?: string;
+	keepAliveInBackground?: boolean;
+}
+
+export interface RemotePairedDevice {
+	deviceId: string;
+	deviceName: string;
+	devicePub: string;
+	pairedAt: number;
+}
+
+export interface RemoteActiveConnection {
+	connId: string;
+	deviceId: string;
+	deviceName: string;
+	transport: "lan" | "relay" | string;
+	connectedAt: number;
+}
+
+export interface RemotePairingInfo {
+	uri: string;
+	svg: string;
+	expiresAt: number;
+	lan: string[];
+}
+
+export interface RemoteStatus {
+	enabled: boolean;
+	hostId: string;
+	hostName: string;
+	lanPort: number;
+	lanRunning: boolean;
+	lan: string[];
+	relayUrl: string;
+	hasRelaySecret: boolean;
+	relayState: "offline" | "connecting" | "connected" | "error" | string;
+	relayError?: string | null;
+	keepAliveInBackground: boolean;
+	devices: RemotePairedDevice[];
+	activeConnections: RemoteActiveConnection[];
+	pairing?: RemotePairingInfo | null;
+}
+
 export interface PiBridge {
+	getRemoteStatus(): Promise<RemoteStatus>;
+	configureRemote(patch: RemoteConfigPatch): Promise<RemoteStatus>;
+	createRemotePairing(): Promise<RemotePairingInfo>;
+	cancelRemotePairing(): Promise<RemoteStatus>;
+	revokeRemoteDevice(deviceId: string): Promise<RemoteStatus>;
+	onRemoteChanged(listener: (status: RemoteStatus) => void): () => void;
 	openKernelConfigFolder(id: KernelId): Promise<void>;
 	addKernel(id: KernelId): Promise<KernelAddResult>;
 	checkKernelUpdates(): Promise<KernelUpdate[]>;

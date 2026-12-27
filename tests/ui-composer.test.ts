@@ -25,7 +25,7 @@ describe("composer controls", () => {
 	it("puts model and thinking controls immediately before stop and send", () => {
 		const submit = composer.slice(composer.indexOf('className="composer-submit"'));
 		expect(submit).toMatch(
-			/<SessionConfigControl kind="model" \/>\s*\{activeHarness === "pi" \? <SessionConfigControl kind="thinking" \/> : null\}[\s\S]*?<HarnessOptionControl key=\{option\.id\} option=\{option\} \/>\s*\)\)\}\s*\{busy \?/,
+			/<SessionConfigControl kind="model" \/>\s*<div className="composer-inline-options">\s*\{activeHarness === "pi" \? <SessionConfigControl kind="thinking" \/> : null\}[\s\S]*?<HarnessOptionControl key=\{option\.id\} option=\{option\} \/>\s*\)\)\}\s*<\/div>\s*<SessionOptionsTray \/>\s*\{busy \?/,
 		);
 		expect(submit).toContain('className="stop-button"');
 		expect(submit).toContain('className="send-button"');
@@ -38,6 +38,8 @@ describe("composer controls", () => {
 		expect(beforeSubmit).not.toContain('className="stop-button"');
 		expect(composer).not.toContain("composer.steer");
 		expect(rule(".composer-submit")).toContain("margin-left: auto");
+		expect(rule(".composer-inline-options")).toContain("display: contents");
+		expect(rule('.session-config-control[data-kind="tray"]')).toContain("display: none");
 		expect(rule(".session-config-control > button span")).toContain("text-overflow: ellipsis");
 	});
 

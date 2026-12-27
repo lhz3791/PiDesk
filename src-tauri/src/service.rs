@@ -3,12 +3,14 @@
 mod kernels;
 mod preview;
 mod quick_commit;
-use crate::{agent::Agents, files, git, string, tools::Tools};
+mod remote_api;
+use crate::{agent::Agents, files, git, remote::RemoteHost, string, tools::Tools};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
-    sync::{atomic::Ordering::SeqCst, Arc, Mutex},
+    sync::{atomic::Ordering::SeqCst, mpsc::SyncSender, Arc, Mutex},
     thread,
     time::Duration,
 };
@@ -17,6 +19,7 @@ use tauri::{ipc::Channel, State};
 #[derive(Default, Clone)]
 pub struct Events {
     channel: Arc<Mutex<Option<Channel<Value>>>>,
+    remote_sinks: Arc<Mutex<HashMap<String, SyncSender<Value>>>>,
     pub history: Arc<crate::history::History>,
 }
 impl Events {
@@ -25,6 +28,12 @@ impl Events {
         if let Some(c) = channel {
             let _ = c.send(v);
         }
+    }
+    pub fn add_remote_sink(&self, id: String, tx: SyncSender<Value>) {
+        self.remote_sinks.lock().unwrap().insert(id, tx);
+    }
+    pub fn remove_remote_sink(&self, id: &str) {
+        self.remote_sinks.lock().unwrap().remove(id);
     }
     pub fn emit(&self, channel: &str, mut payload: Value) {
         if channel == "pi:event" {
@@ -37,6 +46,15 @@ impl Events {
         // json! serializes embedded Values by reference, duplicating the tree.
         let mut frame = json!({"kind":"event","channel":channel});
         frame["payload"] = payload;
+        let has_remote = !self.remote_sinks.lock().unwrap().is_empty();
+        if has_remote {
+            let remote_frame = frame.clone();
+            let mut sinks = self.remote_sinks.lock().unwrap();
+            sinks.retain(|_, tx| match tx.try_send(remote_frame.clone()) {
+                Ok(()) | Err(std::sync::mpsc::TrySendError::Full(_)) => true,
+                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => false,
+            });
+        }
         self.send(frame)
     }
 }
@@ -45,12 +63,13 @@ pub struct Service {
     tools: Arc<Tools>,
     profile: PathBuf,
     app: Option<tauri::AppHandle>,
-    agents: Arc<Agents>,
-    events: Events,
+    pub(crate) agents: Arc<Agents>,
+    pub(crate) events: Events,
     roots: Mutex<Vec<String>>,
     active: Mutex<String>,
     workspaces: Mutex<()>,
     kernels: kernels::Updates,
+    pub(crate) remote: Arc<RemoteHost>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     pending_update: Mutex<Option<PathBuf>>,
 }
@@ -63,6 +82,7 @@ impl Service {
         let tools = Arc::new(Tools::new(profile.clone(), script)?);
         let events = Events::default();
         let agents = Agents::new(events.clone(), tools.clone());
+        let remote = RemoteHost::load(profile.clone(), events.clone())?;
         let weak = Arc::downgrade(&agents);
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
@@ -74,7 +94,7 @@ impl Service {
             agents.reap();
             agents.collect_idle();
         });
-        Ok(Arc::new(Self {
+        let service = Arc::new(Self {
             tools,
             profile,
             app,
@@ -84,9 +104,15 @@ impl Service {
             active: Mutex::default(),
             workspaces: Mutex::new(()),
             kernels: kernels::Updates::default(),
+            remote,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             pending_update: Mutex::new(None),
-        }))
+        });
+        service.remote.attach_and_start(&service);
+        Ok(service)
+    }
+    pub fn keep_alive_for_remote(&self) -> bool {
+        self.remote.keep_alive_in_background()
     }
     pub fn wait_for_turn(&self) -> bool {
         self.agents.all().iter().any(|a| {
@@ -98,6 +124,7 @@ impl Service {
         })
     }
     pub fn shutdown(&self) {
+        self.remote.shutdown();
         self.events.channel.lock().unwrap().take();
         self.agents.shutdown()
     }
@@ -424,6 +451,11 @@ impl Service {
                 crate::update::schedule_relaunch(app)?;
                 Ok(Value::Null)
             }
+            "pi:remote-status" => Ok(self.remote.status()),
+            "pi:remote-configure" => self.remote.configure(first),
+            "pi:remote-pair-create" => self.remote.create_pairing(),
+            "pi:remote-pair-cancel" => Ok(self.remote.cancel_pairing()),
+            "pi:remote-device-revoke" => self.remote.revoke_device(string(first)?),
             name if name.starts_with("pi:") => self.agents.action(channel, args),
             _ => bail!("Invalid desktop call"),
         }

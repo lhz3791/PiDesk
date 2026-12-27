@@ -38,6 +38,9 @@ describe("settings popover", () => {
 		expect(settings).not.toContain("ResourcesDialog");
 		expect(settings).not.toContain("EnvironmentDialog");
 		expect(settings).not.toContain("WebAccessMenu");
+		expect(settings).toMatch(
+			/icon: <KernelIcon \/>[\s\S]*icon: <ProviderIcon \/>[\s\S]*icon: <McpIcon \/>[\s\S]*icon: <SkillsIcon \/>[\s\S]*icon: <RemoteIcon \/>/,
+		);
 		const link = rule(".settings-link");
 		expect(link).toMatch(/display:\s*flex/);
 		expect(link).toMatch(/align-items:\s*center/);

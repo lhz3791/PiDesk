@@ -34,7 +34,9 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"update:keygen": "node scripts/update-keygen.mjs",
-		"release:linux": "node scripts/release-desktop.mjs"
+		"release:linux": "node scripts/release-desktop.mjs",
+		"mobile:assets": "npm run tauri:assets && rm -rf mobile/app/src/main/assets/web && mkdir -p mobile/app/src/main/assets/web && cp -r dist/tauri/renderer/* mobile/app/src/main/assets/web/",
+		"mobile:apk": "npm run mobile:assets && cd mobile && ./gradlew testDebugUnitTest assembleRelease --no-daemon"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",

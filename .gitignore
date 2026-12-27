@@ -10,6 +10,14 @@ build/tmp/
 .zcode/
 src-tauri/target/
 src-tauri/gen/
+relay/target/
+mobile/.gradle/
+mobile/build/
+mobile/app/build/
+mobile/app/src/main/assets/web/
+mobile/local.properties
+mobile/*.jks
+mobile/*.keystore
 .env
 .env.*
 *.key

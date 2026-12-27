@@ -7,6 +7,7 @@ import type {
 	ExtensionUiRequest,
 	PiBridge,
 	PiStatusPayload,
+	RemoteStatus,
 	SessionsChangedPayload,
 	StderrLine,
 } from "@shared/protocol/types";
@@ -164,6 +165,14 @@ export function createTauriBridge(
 			transport.subscribe<UiSettings>("pi:ui-settings", listener),
 		onBootstrapChanged: (listener: (bootstrap: BootstrapPayload) => void) =>
 			transport.subscribe<BootstrapPayload>("pi:bootstrap-changed", listener),
+		onRemoteChanged: (listener: (status: RemoteStatus) => void) =>
+			transport.subscribe<RemoteStatus>("pi:remote-changed", listener),
+
+		getRemoteStatus: invoke("pi:remote-status"),
+		configureRemote: invoke("pi:remote-configure"),
+		createRemotePairing: invoke("pi:remote-pair-create"),
+		cancelRemotePairing: invoke("pi:remote-pair-cancel"),
+		revokeRemoteDevice: invoke("pi:remote-device-revoke"),
 
 		getBootstrap: invoke("pi:get-bootstrap"),
 		getUiSettings: invoke("pi:get-ui-settings"),

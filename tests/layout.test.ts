@@ -765,6 +765,7 @@ describe("usage pane", () => {
 		expect(rule(".usage-total-rule")).toContain("grid-column: 1 / -1");
 		expect(rule(".usage-total")).toContain("font-weight: 600");
 		expect(rule(".usage-cache")).toContain("justify-content: space-between");
+		expect(rule(".usage-cache")).toContain("padding-top: 12px");
 		expect(rule(".usage-cache strong")).toContain("color: var(--usage-cache-read)");
 	});
 
@@ -1785,5 +1786,70 @@ describe("multi-harness layout contracts", () => {
 		expect(meta).toContain("color: var(--text-faint)");
 		expect(meta).not.toContain("--font-xs");
 		expect(meta).not.toContain("--text-subtle");
+	});
+
+	it("keeps the remote access dialog bounded with opaque modal surface, scrollable body, and QR container", () => {
+		expect(rule(".dialog")).toContain("background: var(--bg-elevated)");
+		const dialog = rule(".remote-dialog");
+		expect(dialog).toContain("width: min(650px, calc(100vw - 24px))");
+		expect(dialog).toContain("max-height: calc(100vh - 32px)");
+		expect(rule(".remote-header")).toContain("justify-content: space-between");
+		expect(rule(".remote-body")).toContain("overflow-y: auto");
+		const columns = rule(".remote-columns");
+		expect(columns).toContain("display: grid");
+		expect(columns).toContain("grid-template-columns: 252px minmax(0, 1fr)");
+		expect(rule(".remote-pane-qr")).toContain("justify-content: center");
+		expect(rule(".remote-pane-qr")).toContain("align-items: center");
+		expect(rule(".remote-pane-config")).toContain("border-left: 1px solid var(--border)");
+		expect(mediaBlock("(max-width: 600px)")).toContain(".remote-columns");
+		expect(rule(".remote-status-list")).toContain("justify-content: center");
+		expect(rule('.remote-status-dot[data-state="connected"]')).toContain("background: var(--accent)");
+		expect(rule('.remote-status-dot[data-state="error"]')).toContain("background: var(--danger-text)");
+		expect(rule(".remote-pair-box")).toContain("flex-direction: column");
+		expect(rule(".remote-pair-box")).toContain("align-items: center");
+		expect(rule(".remote-qr")).toContain("width: 216px");
+		expect(rule(".remote-qr")).toContain("background: var(--bg-sunken)");
+		expect(rule(".remote-qr svg")).toContain("width: 100%");
+		expect(rule(".remote-qr svg")).toContain("shape-rendering: crispEdges");
+		expect(rule(".remote-qr-off")).toContain("border-style: dashed");
+		expect(rule(".remote-qr-off svg")).toContain("width: 40px");
+		expect(rule(".remote-qr-off svg")).toContain("shape-rendering: geometricPrecision");
+		expect(rule('.settings-link-icon[data-active="true"]')).toContain("color: var(--accent)");
+		expect(rule('.remote-title-icon[data-active="true"]')).toContain("color: var(--accent)");
+		expect(rule(".dialog-footer .primary:disabled")).toContain("opacity: 0.55");
+		expect(rule(".dialog-footer .primary:disabled")).toContain("cursor: not-allowed");
+		expect(rule(".remote-footer")).toContain("justify-content: space-between");
+		expect(rule(".remote-footer-error")).toContain("color: var(--danger-text)");
+		expect(rule(".remote-device-strip")).toContain("justify-content: flex-end");
+		expect(rule(".remote-device-chip")).toContain("width: 34px");
+		expect(rule(".remote-device-popover")).toContain("background: var(--bg-elevated)");
+		expect(rule(".remote-device-unlink:hover")).toContain("color: var(--danger-text)");
+	});
+
+	it("keeps safe-area bottom padding and touch ergonomics for the mobile remote shell", () => {
+		expect(rule('[data-remote="mobile"] .composer')).toContain("env(safe-area-inset-bottom)");
+		expect(rule('[data-remote="mobile"] .composer-inner')).toContain("padding: 0 8px");
+		expect(rule('[data-remote="mobile"] .session-config-control > .session-options-trigger')).toContain("width: 34px");
+		expect(rule('[data-remote="mobile"] .app')).toContain("touch-action: manipulation");
+	});
+
+	it("folds secondary composer dropdowns into a full-width tray on narrow cards without clipping top strip menus", () => {
+		expect(rule(".composer-inline-options")).toContain("display: contents");
+		expect(rule('.session-config-control[data-kind="tray"]')).toContain("display: none");
+		expect(rule(".session-options-choices")).toContain("flex-wrap: wrap");
+		expect(rule('.session-options-pill[data-current="true"]')).toContain("color: var(--accent)");
+		expect(css).toMatch(
+			/@container \(max-width: 520px\)[\s\S]*?\.composer-strip \.status-metrics\s*\{[^}]*position:\s*absolute;[^}]*bottom:\s*calc\(100% \+ 6px\);[^}]*border-radius:\s*999px/,
+		);
+		expect(css).toMatch(/@container \(max-width: 520px\)[\s\S]*?\.composer-inline-options\s*\{\s*display:\s*none;/);
+		expect(css).toMatch(
+			/@container \(max-width: 520px\)[\s\S]*?\.session-config-control\[data-kind="tray"\]\s*\{\s*display:\s*inline-flex;/,
+		);
+		expect(css).toMatch(
+			/@container \(max-width: 520px\)[\s\S]*?\.composer-strip \.strip-wrap\s*\{[^}]*max-width:\s*none/,
+		);
+		expect(css).toMatch(
+			/\.session-config-popover\[data-kind="tray"\][\s\S]*?@container \(max-width: 520px\)\s*\{\s*\.session-config-popover\s*\{[^}]*left:\s*0;[^}]*right:\s*0;/,
+		);
 	});
 });

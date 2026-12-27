@@ -1,0 +1,18 @@
+[Unit]
+Description=PiDesk encrypted WebSocket relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/pidesk-relay.env
+ExecStart=/usr/local/bin/pidesk-relay
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

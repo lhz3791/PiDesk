@@ -225,7 +225,7 @@ it.each(["pi", "opencode", "codex"] as const)(
 );
 
 it.each(["pi", "opencode", "claude", "gemini", "codex"] as const)(
-	"shows only available latency and rate readings for %s",
+	"shows latency and rate readings only when speed is available for %s",
 	(activeHarness) => {
 		const metrics = () => renderToStaticMarkup(createElement(StatusMetrics));
 		usePiStore.setState({ activeHarness });
@@ -237,9 +237,8 @@ it.each(["pi", "opencode", "claude", "gemini", "codex"] as const)(
 		expect(metrics()).not.toContain("≈");
 		vi.spyOn(Date, "now").mockReturnValue(5000);
 		usePiStore.setState({ rateStartedAt: 4200 });
-		expect(metrics()).toMatch(/data-metric="ttft"[^>]*><svg/);
-		expect(metrics()).toContain(">0.8 s<");
-		expect(metrics()).not.toContain('data-metric="rate"');
+		// Without a speed reading, metrics stay hidden (no dangling latency-only badge).
+		expect(metrics()).toBe("");
 		usePiStore.setState({ ttft: 800, liveRate: 60.5, rateDetails: { tokens: 121, durationMs: 2000 } });
 		expect(metrics()).toContain(">0.8 s<");
 		expect(metrics()).toContain(">61 tok/s<");

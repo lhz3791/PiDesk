@@ -185,6 +185,7 @@ impl Agent {
 pub(crate) struct Book {
     pub(crate) active: String,
     pub(crate) pinned: HashSet<String>,
+    pub(crate) remote_pinned: HashMap<String, HashSet<String>>,
     pub(crate) list: HashMap<String, Arc<Agent>>,
 }
 pub struct Agents {
@@ -248,8 +249,91 @@ impl Agents {
         self.active()
             .is_some_and(|active| std::ptr::eq(active.as_ref(), a))
     }
+    pub fn resolve_target(&self, key: Option<&str>) -> Result<Arc<Agent>> {
+        let Some(k) = key.filter(|s| !s.is_empty()) else {
+            return self.active().context("agent is not running");
+        };
+        let book = self.book.lock().unwrap();
+        let agent = book.list.get(k).context("Session is not open")?;
+        anyhow::ensure!(
+            !agent.closed.load(SeqCst) && !agent.switching.load(SeqCst) && agent.key() == k,
+            "Session changed"
+        );
+        Ok(agent.clone())
+    }
+    pub fn target_ok(&self, a: &Agent, targeted: bool) -> bool {
+        if !targeted {
+            return self.is_active(a);
+        }
+        let key = a.key();
+        !a.closed.load(SeqCst)
+            && !a.switching.load(SeqCst)
+            && self
+                .book
+                .lock()
+                .unwrap()
+                .list
+                .get(&key)
+                .is_some_and(|cur| std::ptr::eq(cur.as_ref(), a))
+    }
     pub fn pinned(&self, a: &Agent) -> bool {
-        self.book.lock().unwrap().pinned.contains(&a.key())
+        let key = a.key();
+        let book = self.book.lock().unwrap();
+        book.pinned.contains(&key) || book.remote_pinned.values().any(|s| s.contains(&key))
+    }
+    pub fn pin_remote(&self, conn_id: &str, key: &str) {
+        let mut book = self.book.lock().unwrap();
+        if book.list.contains_key(key) {
+            book.remote_pinned
+                .entry(conn_id.to_owned())
+                .or_default()
+                .insert(key.to_owned());
+        }
+    }
+    pub fn unpin_remote(&self, conn_id: &str, key: &str) {
+        let mut book = self.book.lock().unwrap();
+        let mut remove_conn = false;
+        if let Some(set) = book.remote_pinned.get_mut(conn_id) {
+            set.remove(key);
+            remove_conn = set.is_empty();
+        }
+        if remove_conn {
+            book.remote_pinned.remove(conn_id);
+        }
+        if let Some(entry) = book.list.get(key) {
+            entry.touch();
+        }
+    }
+    pub fn release_remote(&self, conn_id: &str) {
+        let mut book = self.book.lock().unwrap();
+        if let Some(keys) = book.remote_pinned.remove(conn_id) {
+            for k in keys {
+                if let Some(entry) = book.list.get(&k) {
+                    entry.touch();
+                }
+            }
+        }
+    }
+    pub fn retain_remote(&self, conn_id: &str, keys: &Value) {
+        let mut book = self.book.lock().unwrap();
+        let next: HashSet<_> = keys
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|k| k.as_str().map(str::to_owned))
+            .collect();
+        if let Some(prev) = book.remote_pinned.get(conn_id).cloned() {
+            for k in prev.difference(&next) {
+                if let Some(entry) = book.list.get(k) {
+                    entry.touch();
+                }
+            }
+        }
+        if next.is_empty() {
+            book.remote_pinned.remove(conn_id);
+        } else {
+            book.remote_pinned.insert(conn_id.to_owned(), next);
+        }
     }
     pub fn retain(&self, keys: &Value) {
         let mut book = self.book.lock().unwrap();
@@ -272,6 +356,10 @@ impl Agents {
             let mut book = self.book.lock().unwrap();
             book.list.remove(&key);
             book.pinned.remove(&key);
+            book.remote_pinned.values_mut().for_each(|s| {
+                s.remove(&key);
+            });
+            book.remote_pinned.retain(|_, s| !s.is_empty());
             if book.active == key {
                 book.active.clear();
             }
@@ -345,6 +433,10 @@ impl Agents {
             let mut book = self.book.lock().unwrap();
             book.list.remove(&key);
             book.pinned.remove(&key);
+            book.remote_pinned.values_mut().for_each(|s| {
+                s.remove(&key);
+            });
+            book.remote_pinned.retain(|_, s| !s.is_empty());
             if book.active == key {
                 book.active.clear();
             }

@@ -26,7 +26,7 @@ import {
 import { DraftChips } from "./DraftChips";
 import { usePiStore } from "../../../app/store";
 import { visibleHarnessName } from "../../../app/session-harness";
-import { SessionConfigControl, HarnessOptionControl } from "../../models";
+import { SessionConfigControl, HarnessOptionControl, SessionOptionsTray } from "../../models";
 import { StatusMetrics } from "../../status";
 import { ProjectStrip } from "../../workspace";
 
@@ -362,14 +362,17 @@ export function Composer() {
 							</button>
 							<div className="composer-submit">
 								<SessionConfigControl kind="model" />
-								{activeHarness === "pi" ? <SessionConfigControl kind="thinking" /> : null}
-								{configOptions
-									.filter(
-										(option) => option.category !== "model" && (activeHarness !== "pi" || option.id !== "thinking"),
-									)
-									.map((option) => (
-										<HarnessOptionControl key={option.id} option={option} />
-									))}
+								<div className="composer-inline-options">
+									{activeHarness === "pi" ? <SessionConfigControl kind="thinking" /> : null}
+									{configOptions
+										.filter(
+											(option) => option.category !== "model" && (activeHarness !== "pi" || option.id !== "thinking"),
+										)
+										.map((option) => (
+											<HarnessOptionControl key={option.id} option={option} />
+										))}
+								</div>
+								<SessionOptionsTray />
 								{busy ? (
 									<button
 										type="button"

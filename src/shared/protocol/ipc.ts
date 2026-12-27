@@ -61,6 +61,9 @@ import type {
 	WorkspaceBrowse,
 	WorkspaceResolution,
 	QuickCommitResult,
+	RemoteConfigPatch,
+	RemotePairingInfo,
+	RemoteStatus,
 	SendPromptPayload,
 } from "./types";
 
@@ -90,6 +93,12 @@ export interface PiInvokeMap {
 	"pi:app-update-check": { args: []; result: AppUpdateCheckResult };
 	"pi:app-update-install": { args: []; result: AppUpdateInstallResult };
 	"pi:app-update-restart": { args: []; result: void };
+
+	"pi:remote-status": { args: []; result: RemoteStatus };
+	"pi:remote-configure": { args: [patch: RemoteConfigPatch]; result: RemoteStatus };
+	"pi:remote-pair-create": { args: []; result: RemotePairingInfo };
+	"pi:remote-pair-cancel": { args: []; result: RemoteStatus };
+	"pi:remote-device-revoke": { args: [deviceId: string]; result: RemoteStatus };
 
 	"pi:skills-list": { args: [kernel: KernelId, cwd: string]; result: SkillSummary[] };
 	"pi:skills-read": { args: [kernel: KernelId, cwd: string, id: string]; result: SkillPreview };

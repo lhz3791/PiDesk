@@ -84,3 +84,61 @@ export function MoonIcon() {
 		</Icon>
 	);
 }
+
+export function RemoteIcon({ size = 16 }: { size?: number }) {
+	return (
+		<Icon size={size}>
+			<rect className="icon-surface" x="7" y="2.5" width="10" height="19" rx="2.5" />
+			<path d="M10.5 18.5h3" />
+			<path d="M3.5 9.5a5 5 0 0 0 0 5M20.5 9.5a5 5 0 0 1 0 5" />
+		</Icon>
+	);
+}
+
+export function PhoneIcon({ size = 16 }: { size?: number }) {
+	return (
+		<Icon size={size}>
+			<rect className="icon-surface" x="6.5" y="2.5" width="11" height="19" rx="2.5" />
+			<path d="M10.5 18.5h3" />
+		</Icon>
+	);
+}
+
+export function UnlinkIcon({ size = 16 }: { size?: number }) {
+	return (
+		<Icon size={size}>
+			<path d="M10 13a4.5 4.5 0 0 0 6.3.5l2.2-2.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1" />
+			<path d="M14 11a4.5 4.5 0 0 0-6.3-.5l-2.2 2.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1" />
+			<path d="M3.5 3.5l17 17" />
+		</Icon>
+	);
+}
+
+export function QrPlaceholderIcon({ size = 40 }: { size?: number }) {
+	return (
+		<svg
+			className="ui-icon"
+			width={size}
+			height={size}
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth={1.35}
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+			focusable="false"
+		>
+			<rect x="3" y="3" width="7" height="7" rx="1.75" />
+			<rect x="14" y="3" width="7" height="7" rx="1.75" />
+			<rect x="3" y="14" width="7" height="7" rx="1.75" />
+			<rect x="5.5" y="5.5" width="2" height="2" rx="0.5" fill="currentColor" stroke="none" />
+			<rect x="16.5" y="5.5" width="2" height="2" rx="0.5" fill="currentColor" stroke="none" />
+			<rect x="5.5" y="16.5" width="2" height="2" rx="0.5" fill="currentColor" stroke="none" />
+			<rect x="14" y="14" width="2.75" height="2.75" rx="0.8" fill="currentColor" stroke="none" />
+			<rect x="18.25" y="14" width="2.75" height="2.75" rx="0.8" fill="currentColor" stroke="none" />
+			<rect x="14" y="18.25" width="2.75" height="2.75" rx="0.8" fill="currentColor" stroke="none" />
+			<rect x="18.25" y="18.25" width="2.75" height="2.75" rx="0.8" fill="currentColor" stroke="none" />
+		</svg>
+	);
+}

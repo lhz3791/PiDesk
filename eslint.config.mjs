@@ -5,7 +5,16 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
 	{
-		ignores: ["release/**", "dist/**", "src-tauri/**", "build/**", "node_modules/**", "*.tsbuildinfo"],
+		ignores: [
+			"release/**",
+			"dist/**",
+			"src-tauri/**",
+			"relay/**",
+			"mobile/**",
+			"build/**",
+			"node_modules/**",
+			"*.tsbuildinfo",
+		],
 	},
 	js.configs.recommended,
 	...tseslint.configs.recommended,

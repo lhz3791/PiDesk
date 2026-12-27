@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { ErrorBoundary } from "./error-boundary";
 import { installErrorReporting } from "./error-report";
+import { installMobileBridge } from "./bridge-mobile";
 import { installTauriBridge } from "./bridge-tauri";
 import { installScrollbarReveal } from "../shared/lib/scroll-reveal";
 import { applyInitialUi } from "./settings-store";
@@ -14,7 +15,11 @@ const container = document.getElementById("root");
 if (!container) throw new Error("Root container missing");
 
 function boot(root: HTMLElement): void {
-	installTauriBridge();
+	if (installMobileBridge()) {
+		document.documentElement.dataset.remote = "mobile";
+	} else {
+		installTauriBridge();
+	}
 	applyInitialUi();
 
 	const platform =

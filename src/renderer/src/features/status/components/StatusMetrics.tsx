@@ -34,6 +34,10 @@ export const StatusMetrics = memo(function StatusMetrics() {
 	const waiting = waitingForFirstToken && rateStartedAt !== undefined;
 	const { waitElapsed } = useRunClock(undefined, undefined, waiting ? rateStartedAt : undefined);
 
+	// Only show metrics once a throughput reading exists, keeping desktop and
+	// mobile consistent and avoiding a dangling latency-only badge while idle.
+	if (rate.text === undefined) return null;
+
 	const timingMs = waitElapsed ?? ttft;
 	const metrics = [
 		{
@@ -45,7 +49,6 @@ export const StatusMetrics = memo(function StatusMetrics() {
 		{ key: "rate", icon: speedometer, ...rate },
 	].filter((metric) => metric.text !== undefined);
 
-	if (!metrics.length) return null;
 	return (
 		<span className="status-metrics">
 			{metrics.map((metric) => (
