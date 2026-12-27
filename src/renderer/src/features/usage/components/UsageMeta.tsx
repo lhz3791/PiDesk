@@ -1,21 +1,15 @@
-import { costShares, promptCacheShare, promptTokens, reasoningShare, type UsageTotals } from "@shared/domain/usage";
+import { costShares, promptCacheShare, promptTokens, type UsageTotals } from "@shared/domain/usage";
 
 import { useT } from "../../../i18n";
-import { formatCacheRate, formatShare, formatTokenCount } from "../lib/format";
+import { formatCacheRate, formatTokenCount } from "../lib/format";
 
 /** Session or model cache hits use billed prompt tokens only. */
 export function UsageMeta({ totals, replies = false }: { totals: UsageTotals; replies?: boolean }) {
 	const t = useT();
 	const cache = formatCacheRate(promptCacheShare(totals));
-	const reasoning = reasoningShare(totals);
 	const noSplit = totals.cost > 0 && costShares(totals).length === 0;
 	const items: string[] = [];
 	if (replies && totals.messages > 0) items.push(t("usage.replies", { count: totals.messages }));
-	if (reasoning !== undefined) {
-		items.push(
-			t("usage.reasoningDetail", { tokens: formatTokenCount(totals.reasoning), share: formatShare(reasoning) }),
-		);
-	}
 	if (totals.cacheWrite1h > 0)
 		items.push(t("usage.cacheWrite1hDetail", { tokens: formatTokenCount(totals.cacheWrite1h) }));
 	if (noSplit) items.push(t("usage.noCostSplit"));

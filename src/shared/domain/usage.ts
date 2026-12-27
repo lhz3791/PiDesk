@@ -283,15 +283,3 @@ export function promptCacheShare(totals: Pick<UsageTotals, "input" | "cacheRead"
 	// whole is clamped rather than printed as 120%.
 	return Math.min(1, totals.cacheRead / prompt);
 }
-
-/**
- * Share of the output the provider reported as reasoning, 0–1, or `undefined`
- * when it reported none.
- *
- * Reasoning is already inside `output`, so this is a split of the output bill, not
- * another quantity to add to it.
- */
-export function reasoningShare(totals: Pick<UsageTotals, "output" | "reasoning">): number | undefined {
-	if (!(totals.output > 0) || !(totals.reasoning > 0)) return undefined;
-	return Math.min(1, totals.reasoning / totals.output);
-}

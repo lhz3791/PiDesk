@@ -15,7 +15,6 @@ import { UsageReport } from "../src/renderer/src/features/usage/components/Usage
 import {
 	costShares,
 	promptCacheShare,
-	reasoningShare,
 	sessionUsageByModel,
 	sessionUsageWithStats,
 	tokenShares,
@@ -225,7 +224,7 @@ describe("usage by model", () => {
 		]);
 		expect(totals).toMatchObject({ output: 100, reasoning: 40, tokens: 110 });
 		expect(tokenShares(totals).find((slice) => slice.key === "output")?.amount).toBe(100);
-		expect(reasoningShare(rows[0]!)).toBeCloseTo(0.4);
+		expect(rows[0]).toMatchObject({ output: 100, reasoning: 40, tokens: 110 });
 	});
 
 	it("keeps the 1h cache-write split inside the cache-write total", () => {
@@ -323,6 +322,18 @@ describe("usage report markup", () => {
 		expect(html).toContain("86,000 ÷ 100,000");
 		expect(html).toContain("<strong>86.0%</strong>");
 		expect(html.replace(/<[^>]*>/g, "")).not.toMatch(/86,000|100,000|每条回复|per reply/);
+	});
+
+	it("keeps the cache rate without a reasoning caption in the overview and model detail", () => {
+		const report = sessionUsageByModel([assistant("test", "model", usage(0, 653, 0, 1000, 0, { reasoning: 503 }))]);
+		const overview = renderToStaticMarkup(createElement(UsageReport, { usage: report }));
+		const detail = renderToStaticMarkup(createElement(UsageModelDetail, { row: report.rows[0]! }));
+		expect(overview).not.toContain("usage-meta");
+		expect(overview).toContain(">1,653<");
+		for (const html of [overview, detail]) {
+			expect(html).toContain("<strong>100.0%</strong>");
+			expect(html.replace(/<[^>]*>/g, "")).not.toMatch(/503|77%|推理|reasoning/i);
+		}
 	});
 
 	it("keeps totals without itemized pricing or cached tokens", () => {
