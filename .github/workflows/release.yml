@@ -71,12 +71,17 @@ jobs:
       - run: npm ci
       - run: npm run tauri:deb
       - run: npm run tauri:rpm
+      - name: Build Linux relay binary
+        run: |
+          cargo build --locked --release --manifest-path relay/Cargo.toml
+          cp relay/target/release/pidesk-relay "release/pidesk-relay_${{ needs.prepare.outputs.version }}_linux-x86_64"
       - uses: actions/upload-artifact@v6
         with:
           name: linux-packages
           path: |
             release/pidesk-desktop_${{ needs.prepare.outputs.version }}_amd64.deb
             release/pidesk-desktop-${{ needs.prepare.outputs.version }}-1.x86_64.rpm
+            release/pidesk-relay_${{ needs.prepare.outputs.version }}_linux-x86_64
           if-no-files-found: error
 
   build-windows:
@@ -201,7 +206,12 @@ jobs:
             --rpm "release/ci-artifacts/linux-packages/pidesk-desktop-${version}-1.x86_64.rpm"
             --win-installer "${win_exe}"
             --extra-asset "${win_msi}"
+            --extra-asset "release/ci-artifacts/linux-packages/pidesk-relay_${version}_linux-x86_64"
           )
+          # Preserve a locally signed Android APK if already uploaded to this release tag.
+          if gh release download "v${version}" --pattern "pidesk-mobile_${version}.apk" --dir release --clobber 2>/dev/null; then
+            args+=(--android-apk "release/pidesk-mobile_${version}.apk")
+          fi
           if [[ "${{ needs.build-macos.result }}" == "success" ]]; then
             args+=(
               --mac-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz"

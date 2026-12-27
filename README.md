@@ -12,7 +12,7 @@
     <a href="https://github.com/lhz3791/PiDesk/actions/workflows/ci.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/lhz3791/PiDesk/ci.yml?style=flat-square&label=CI" alt="CI" />
     </a>
-    <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-475569?style=flat-square" alt="Platforms" />
+    <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-475569?style=flat-square" alt="Platforms" />
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" />
     </a>
@@ -20,6 +20,7 @@
   <p>
     <a href="#download">Download</a> ·
     <a href="#highlights">Highlights</a> ·
+    <a href="#remote-access--mobile-app">Remote Access</a> ·
     <a href="#why-pidesk">Why PiDesk</a> ·
     <a href="#keyboard-shortcuts">Shortcuts</a> ·
     <a href="#build-from-source">Build from Source</a>
@@ -41,6 +42,7 @@ PiDesk brings your local Pi, Codex CLI, and OpenCode sessions into one desktop w
 - **Keep your CLI setup.** PiDesk connects through `pi --mode rpc`, `codex app-server`, and `opencode acp`. Each CLI manages its own models, credentials, extensions, and history. You can pick up the same work in a terminal.
 - **Open long conversations quickly.** PiDesk loads recent messages first and fetches earlier ones as you scroll up. Keep up to four conversations visible at once.
 - **Native desktop app.** Built with Tauri and Rust. In-app updates verify the manifest signature and check the package size and SHA-256 digest.
+- **Continue from mobile.** Pair your phone with a QR code to access your desktop sessions over LAN or your own end-to-end encrypted relay (`pidesk-relay`), manage multiple computers, and keep working away from your desk.
 
 ## Download
 
@@ -52,6 +54,8 @@ Check the [latest release](https://github.com/lhz3791/PiDesk/releases/latest) fo
 | **Linux (Fedora / RHEL / openSUSE)** | `pidesk-desktop-*.x86_64.rpm` | `sudo rpm -Uvh pidesk-desktop-*.rpm` |
 | **Windows 10 / 11 (x64)** | `pidesk-desktop_*_x86_64-setup.exe` / `.msi` | Per-user installer, supports silent in-app updates |
 | **macOS 12+ (Apple Silicon / Intel)** | `PiDesk_*_aarch64.dmg` / `PiDesk_*_x64.dmg` | Drag `PiDesk.app` into Applications |
+| **Android 8.0+ (Mobile App)** | `pidesk-mobile_*.apk` | Direct install; supports multi-host management, QR pairing & signed in-app updates |
+| **Relay Server (Linux x64)** | `pidesk-relay_*_linux-x86_64` | Optional self-hosted stateless E2EE WebSocket relay (see [`relay/README.md`](./relay/README.md)) |
 
 > **Prerequisites** — [Node.js 22.12+](https://nodejs.org/) and npm for in-app CLI installation. PiDesk detects existing CLI installations.
 
@@ -89,7 +93,16 @@ Click the ring beside the session title to compare current context usage with to
   <img src="docs/images/usage-light.png" alt="Sample context usage, token breakdown, total cost and cache hit rate" width="410" />
 </p>
 
-The composer shows time to first token. Tokens per second appear only when enough output arrives to estimate the rate. Short replies delivered in one burst may have no speed reading.
+Latency and tokens per second appear once a speed reading is available — inline on wide desktop windows, and as a compact floating badge above the top-right corner of the composer on narrow or mobile screens. Short replies delivered in one burst may have no speed reading.
+
+### Remote access & mobile app
+
+Pick up any desktop Pi, Codex CLI, or OpenCode session from your phone without exposing your machine to a third-party cloud:
+
+- **QR pairing & multi-host management.** Enable **Settings → Remote access** on desktop and scan the pairing QR code in the mobile app. Save multiple computers, switch between them, keep the desktop running in the background when closing the window, and revoke paired devices at any time.
+- **LAN direct + optional self-hosted relay.** Connects directly over your local network whenever possible, and seamlessly falls back to your own lightweight [`pidesk-relay`](./relay/README.md) (~800 KB single Rust binary) deployed on any Linux VPS behind Caddy or Nginx (`wss://`) when away from home.
+- **End-to-end encrypted.** All prompts, replies, tool outputs, and history are encrypted between your desktop and phone using ECDH P-256 + HKDF-SHA256 + AES-256-GCM. The relay only forwards opaque ciphertext frames and supports an optional shared token (`PIDESK_RELAY_SECRET`).
+- **Mobile-first composer & in-app updates.** Secondary kernel options (thinking level, mode, approval policy, sandbox) fold cleanly into a single options tray on mobile screens without dropping any capability, and the Android APK checks and verifies signed updates directly from GitHub Releases.
 
 ### Work with your projects
 
@@ -155,6 +168,18 @@ npm run tauri:mac:installer
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
+### Android Mobile App & Relay Server
+
+Building the Android APK requires JDK 17 and Android SDK (API 35). Building the standalone relay server requires only stable Rust/Cargo.
+
+```bash
+npm run mobile:apk                                      # build WebView assets, run unit tests & assemble APK
+cargo build --locked --release --manifest-path relay/Cargo.toml
+cargo test --locked --manifest-path relay/Cargo.toml
+```
+
+See [`relay/README.md`](./relay/README.md) for systemd, Caddy, and Nginx deployment templates.
+
 </details>
 
 <details>
@@ -169,6 +194,9 @@ src-tauri/              Cross-platform Tauri/Rust host, native agent drivers, an
     harness*            Built-in harness registry, CLI probing, and capabilities
     session_index*      Local index & remote sync for Codex/ACP sessions
     agent*              Three-phase open, idle process reuse, reaping, and lifecycle
+    remote/             LAN WebSocket host, E2EE pairing/crypto, QR generator & relay client
+mobile/                 Native Android client (Jetpack Compose + WebViewAssetLoader + signed updater)
+relay/                  Standalone stateless E2EE WebSocket relay binary & deploy configs (systemd/Caddy/Nginx)
 src/
   main/                 One-shot Node compatibility helper (config.cjs)
     tauri.ts            stdin JSON helper invoked by the Rust host

@@ -12,7 +12,7 @@
     <a href="https://github.com/lhz3791/PiDesk/actions/workflows/ci.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/lhz3791/PiDesk/ci.yml?style=flat-square&label=CI" alt="CI" />
     </a>
-    <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS-475569?style=flat-square" alt="支持平台" />
+    <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-475569?style=flat-square" alt="支持平台" />
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT 许可证" />
     </a>
@@ -20,6 +20,7 @@
   <p>
     <a href="#下载安装">下载安装</a> ·
     <a href="#核心特性">核心特性</a> ·
+    <a href="#远程访问与手机客户端">远程访问</a> ·
     <a href="#为什么选择-pidesk">为什么选择 PiDesk</a> ·
     <a href="#快捷键">快捷键</a> ·
     <a href="#从源码构建">从源码构建</a>
@@ -41,17 +42,20 @@ PiDesk 把本机的 Pi、Codex CLI 和 OpenCode 会话放在同一个桌面窗�
 - **沿用已有配置。** PiDesk 通过 `pi --mode rpc`、`codex app-server` 和 `opencode acp` 连接各内核。模型、凭证、扩展和历史仍由各自的 CLI 管理，随时可以切回终端继续工作。
 - **按需加载。** 打开长会话时先展示最近的消息，向上翻阅时再加载更早的记录。最多可以同时查看四个会话。
 - **原生桌面应用。** 基于 Tauri 和 Rust 构建。应用内更新会校验发布清单的签名和安装包的大小及 SHA-256 摘要。
+- **手机端远程接续。** 扫码即可配对电脑，支持局域网直连与自建端到端加密中继服务器（`pidesk-relay`），在手机上管理多台设备并随时接续桌面会话。
 
 ## 下载安装
 
 前往 **[GitHub Releases](https://github.com/lhz3791/PiDesk/releases/latest)** 查看本次发布提供的安装包。如果缺少对应平台的版本，可查看[历史发布](https://github.com/lhz3791/PiDesk/releases)。
 
-| 平台                                  | 安装包                                       | 说明                                 |
-| ------------------------------------- | -------------------------------------------- | ------------------------------------ |
-| **Linux (Debian / Ubuntu)**           | `pidesk-desktop_*_amd64.deb`                 | `sudo dpkg -i pidesk-desktop_*.deb`  |
-| **Linux (Fedora / RHEL / openSUSE)**  | `pidesk-desktop-*.x86_64.rpm`                | `sudo rpm -Uvh pidesk-desktop-*.rpm` |
-| **Windows 10 / 11 (x64)**             | `pidesk-desktop_*_x86_64-setup.exe` / `.msi` | 用户级安装，支持静默应用内升级       |
-| **macOS 12+ (Apple Silicon / Intel)** | `PiDesk_*_aarch64.dmg` / `PiDesk_*_x64.dmg`  | 拖入 Applications 即可使用           |
+| 平台                                  | 安装包                                       | 说明                                                                    |
+| ------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------- |
+| **Linux (Debian / Ubuntu)**           | `pidesk-desktop_*_amd64.deb`                 | `sudo dpkg -i pidesk-desktop_*.deb`                                     |
+| **Linux (Fedora / RHEL / openSUSE)**  | `pidesk-desktop-*.x86_64.rpm`                | `sudo rpm -Uvh pidesk-desktop-*.rpm`                                    |
+| **Windows 10 / 11 (x64)**             | `pidesk-desktop_*_x86_64-setup.exe` / `.msi` | 用户级安装，支持静默应用内升级                                          |
+| **macOS 12+ (Apple Silicon / Intel)** | `PiDesk_*_aarch64.dmg` / `PiDesk_*_x64.dmg`  | 拖入 Applications 即可使用                                              |
+| **Android 8.0+（手机客户端）**        | `pidesk-mobile_*.apk`                        | 直接安装，支持多设备管理、扫码配对与在线升级                            |
+| **中继服务器（Linux x64）**           | `pidesk-relay_*_linux-x86_64`                | 可选单文件无状态 E2EE 中继，详见 [`relay/README.md`](./relay/README.md) |
 
 > **运行前提** — 本机需安装 [Node.js 22.12+](https://nodejs.org/)。在应用内安装 CLI 还需要 npm。PiDesk 会自动检测已有的 CLI。
 
@@ -89,7 +93,16 @@ PiDesk 把本机的 Pi、Codex CLI 和 OpenCode 会话放在同一个桌面窗�
   <img src="docs/images/usage-dark.png" alt="示例会话的上下文占用、Token 分类、费用合计与缓存命中率" width="410" />
 </p>
 
-输入框顶部显示首个 Token 的等待时间。只有在输出足以估算速率时，才会显示每秒生成的 Token 数。整批返回的短回复可能没有速率读数。
+当输出产生速率读数时，会同步显示首字延迟与每秒生成 Token 数——桌面宽屏下位于输入框上下文栏右侧，手机端或窄屏下自动转为悬浮在输入框右上角的轻巧浮标；没有速率读数时自动隐藏。
+
+### 远程访问与手机客户端
+
+无需依赖第三方云服务，随时在手机上访问并接续电脑端的 Pi、Codex CLI 与 OpenCode 会话：
+
+- **扫码配对与多设备管理。** 在桌面端打开 **设置 → 远程访问** 开启开关，手机 App 扫码即可完成配对；支持同时管理多台电脑、窗口关闭后后台驻留响应，以及随时在桌面端吊销已配对设备。
+- **局域网直连 + 可选自建中继。** 同局域网优先加密直连；外出跨网时可配置自建的轻量级中继服务器 [`pidesk-relay`](./relay/README.md)（单文件 Rust 二进制，约 800 KB，可部署在任意 Linux 云主机并搭配 Caddy / Nginx 提供 `wss://`）。
+- **端到端加密（E2EE）。** 所有对话、工具输出与历史记录在电脑和手机之间通过 ECDH P-256 + HKDF-SHA256 + AES-256-GCM 端到端加密，中继服务器仅转发密文帧，并支持配置共享令牌（`PIDESK_RELAY_SECRET`）防止未授权接入。
+- **移动端适配与在线升级。** 手机客户端复用 PiDesk 完整对话体验，窄屏下自动将思考级别、审批策略、沙盒权限等次级下拉收纳进统一参数面板（不精简任何功能），Android APK 支持签名校验的应用内在线升级。
 
 ### 项目与会话操作
 
@@ -155,6 +168,18 @@ npm run tauri:mac:installer
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
+### Android 手机客户端与中继服务器
+
+编译 Android APK 需要 JDK 17 与 Android SDK（API 35）；编译独立中继服务器仅需稳定版 Rust/Cargo。
+
+```bash
+npm run mobile:apk                                      # 构建移动端前端资源、运行单测并打包 APK
+cargo build --locked --release --manifest-path relay/Cargo.toml
+cargo test --locked --manifest-path relay/Cargo.toml
+```
+
+中继服务器的 systemd、Caddy 与 Nginx 部署模板详见 [`relay/README.md`](./relay/README.md)。
+
 </details>
 
 <details>
@@ -169,6 +194,9 @@ src-tauri/              跨平台 Tauri/Rust 宿主、多引擎原生驱动与�
     harness*            内置引擎注册表、CLI 探测与能力描述
     session_index*      Codex / ACP 会话本地索引与远端同步
     agent*              三阶段打开、空闲进程原地复用、回收与生命周期
+    remote/             局域网 WebSocket 宿主、E2EE 配对加密、二维码生成与中继客户端
+mobile/                 原生 Android 客户端（Jetpack Compose + WebViewAssetLoader + 签名在线更新）
+relay/                  独立无状态 E2EE WebSocket 中继二进制及部署模板（systemd / Caddy / Nginx）
 src/
   main/                 一次性 Node 兼容辅助脚本（config.cjs）
     tauri.ts            由 Rust 通过 stdin JSON 调用的入口

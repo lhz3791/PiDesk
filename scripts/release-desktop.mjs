@@ -42,6 +42,7 @@ const valueFlags = new Set([
 	"--mac-app",
 	"--mac-arch",
 	"--mac-x64-tar",
+	"--android-apk",
 	"--extra-asset",
 ]);
 const flagValues = new Map();
@@ -66,6 +67,7 @@ const macTarArg = flagValues.get("--mac-tar");
 const macAppArg = flagValues.get("--mac-app");
 const macArchArg = flagValues.get("--mac-arch") || "aarch64";
 const macX64TarArg = flagValues.get("--mac-x64-tar");
+const androidApkArg = flagValues.get("--android-apk");
 const DEPLOY_HOST = process.env.PIDESK_DEPLOY_HOST?.trim() || "";
 const DEPLOY_DIR = process.env.PIDESK_DEPLOY_DIR?.trim() || "";
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new"];
@@ -107,6 +109,16 @@ if (version !== conf.version) {
 		lock.version = version;
 		if (lock.packages?.[""]) lock.packages[""].version = version;
 		writeFileSync(join(root, PACKAGE_LOCK), `${JSON.stringify(lock, null, "\t")}\n`);
+	}
+	const gradlePath = "mobile/app/build.gradle.kts";
+	if (existsSync(join(root, gradlePath))) {
+		replaceVersion(gradlePath, /(versionName = )"[^"]+"/, `$1"${version}"`);
+		const gradleBefore = readFileSync(join(root, gradlePath), "utf8");
+		const codeMatch = /versionCode = (\d+)/.exec(gradleBefore);
+		if (codeMatch) {
+			const nextCode = Number(codeMatch[1]) + 1;
+			writeFileSync(join(root, gradlePath), gradleBefore.replace(/versionCode = \d+/, `versionCode = ${nextCode}`));
+		}
 	}
 	console.log(`Bumped PiDesk version to ${version}`);
 }
@@ -230,6 +242,24 @@ if (macX64TarArg) {
 		size: statSync(macX64Path).size,
 	};
 	filesToUpload.push({ name: macX64Name, source: macX64Path });
+}
+
+const defaultApkPath = join(root, "release", `pidesk-mobile_${version}.apk`);
+const androidApkPath = androidApkArg
+	? resolve(root, androidApkArg)
+	: existsSync(defaultApkPath)
+		? defaultApkPath
+		: undefined;
+if (androidApkPath) {
+	if (!existsSync(androidApkPath)) throw new Error(`Missing Android APK: ${androidApkPath}`);
+	const apkName = `pidesk-mobile_${version}.apk`;
+	const apkBytes = readFileSync(androidApkPath);
+	assets["android-apk"] = {
+		url: new URL(apkName, assetBaseUrl).href,
+		sha256: createHash("sha256").update(apkBytes).digest("hex"),
+		size: statSync(androidApkPath).size,
+	};
+	filesToUpload.push({ name: apkName, source: androidApkPath });
 }
 
 // Attach manual-install artifacts (such as .dmg and .msi) to the release
