@@ -132,7 +132,8 @@ private suspend fun openRawSocket(
     }
     val ws = client.newWebSocket(Request.Builder().url(url).build(), listener)
     try {
-        opened.await()
+        // A TCP connection can succeed while the WebSocket upgrade never arrives.
+        withTimeout(8_000L) { opened.await() }
         if (isRelay) {
             val first = withTimeout(5_000L) { incoming.receive() }
             if (first != "__RELAY_CONNECTED__") {
@@ -232,19 +233,22 @@ private suspend fun openPairingSocket(
     throw (lastError ?: IllegalStateException("Host unreachable"))
 }
 
-private const val INITIAL_RETRY_MS = 30_000L
+private const val FIRST_RETRY_MS = 1_000L
+private const val SECOND_RETRY_MS = 3_000L
+private const val BACKGROUND_RETRY_MS = 30_000L
 private const val MAX_RETRY_MS = 300_000L
 
-class RemoteClient(
+internal class RemoteClient(
     initialHost: BoundHost,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val connect: suspend (BoundHost) -> Pair<HostConnection, List<String>> = ::connectHost,
     private val onConnected: (BoundHost) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     @Volatile
     private var host: BoundHost = initialHost
 
-    private val _state = MutableStateFlow(ConnectionState.OFFLINE)
+    private val _state = MutableStateFlow(ConnectionState.CONNECTING)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
     private val _transport = MutableStateFlow(TransportKind.NONE)
@@ -273,6 +277,12 @@ class RemoteClient(
         loopJob = scope.launch { connectLoop() }
     }
 
+    // Foreground/network notifications must never tear down a working socket.
+    fun retryIfOffline() {
+        val signal = retrySignal
+        if (!closed && state.value == ConnectionState.OFFLINE) signal.complete(Unit)
+    }
+
     fun reconnectNow() {
         val signal = retrySignal
         if (closed || state.value == ConnectionState.CONNECTING) return
@@ -289,39 +299,45 @@ class RemoteClient(
     }
 
     private suspend fun connectLoop() {
-        var backoffMs = INITIAL_RETRY_MS
+        var backoffMs = FIRST_RETRY_MS
         while (!closed) {
             _state.value = ConnectionState.CONNECTING
             retrySignal = CompletableDeferred()
             try {
                 val target = host
-                val (connection, endpoints) = connectHost(target)
+                val (connection, endpoints) = connect(target)
                 activeSocket = connection.socket
                 if (target.deviceId != host.deviceId) continue
                 sendCipher = connection.send
                 _transport.value = if (connection.socket.isRelay) TransportKind.RELAY else TransportKind.LAN
                 _state.value = ConnectionState.ONLINE
                 _lastError.value = null
-                backoffMs = INITIAL_RETRY_MS
+                backoffMs = BACKGROUND_RETRY_MS
                 val updated = host.copy(lan = endpoints, lastConnectedAt = System.currentTimeMillis())
                 host = updated
                 onConnected(updated)
                 readLoop(connection.socket, connection.receive)
             } catch (err: Throwable) {
                 if (closed) break
-                _lastError.value = err.message ?: "Connection failed"
-                _state.value = ConnectionState.ERROR
-                _transport.value = TransportKind.NONE
+                if (backoffMs >= BACKGROUND_RETRY_MS) _lastError.value = err.message ?: "Connection failed"
                 failAll(err)
             } finally {
                 activeSocket?.close()
                 activeSocket = null
                 sendCipher = null
             }
-            if (!closed) {
-                _state.value = ConnectionState.OFFLINE
-                withTimeoutOrNull(backoffMs) { retrySignal.await() }
-                backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_MS)
+            if (closed) break
+            _transport.value = TransportKind.NONE
+            // Cold starts can race Wi-Fi readiness. Keep showing "connecting" for
+            // two quick retries, then return to the quiet background schedule.
+            if (backoffMs >= BACKGROUND_RETRY_MS) _state.value = ConnectionState.OFFLINE
+            val woken = withTimeoutOrNull(backoffMs) { retrySignal.await() } != null
+            if (woken) _lastError.value = null
+            backoffMs = when {
+                woken -> FIRST_RETRY_MS
+                backoffMs == FIRST_RETRY_MS -> SECOND_RETRY_MS
+                backoffMs == SECOND_RETRY_MS -> BACKGROUND_RETRY_MS
+                else -> (backoffMs * 2).coerceAtMost(MAX_RETRY_MS)
             }
         }
     }

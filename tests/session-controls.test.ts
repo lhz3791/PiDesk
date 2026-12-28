@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePiStore } from "../src/renderer/src/app/store";
+import { TranscriptView } from "../src/renderer/src/features/chat";
+import { t } from "../src/renderer/src/i18n";
 import { Titlebar } from "../src/renderer/src/app/Titlebar";
 import { StatusMetrics, StatusPill } from "../src/renderer/src/features/status";
 import { UsagePanel } from "../src/renderer/src/features/usage";
@@ -58,6 +60,17 @@ afterEach(() => {
 });
 
 describe("session controls", () => {
+	it.each(["pi", "opencode", "codex"] as const)(
+		"shows recovery instructions when an empty %s session stops",
+		(activeHarness) => {
+			usePiStore.setState({ activeHarness, activePath: undefined, session: null });
+			usePiStore.getState().handleStatus({ status: "stopped", sessionKey: "active" });
+			const html = renderToStaticMarkup(createElement(TranscriptView));
+			expect(html).toContain(t("error.agentStopped"));
+			expect(html).toContain(t("error.agentStoppedHint"));
+		},
+	);
+
 	it("starts an unseen session with a fresh throughput estimate", () => {
 		usePiStore.setState({ charsPerToken: 1.5, liveRate: 120 });
 		usePiStore.getState().activateSession("unseen");

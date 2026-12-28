@@ -1,6 +1,8 @@
 //! Native desktop router. Calls use the original renderer request ids; private
 //! helper commands and agent stdin are never exposed to the WebView.
 mod kernels;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod notifications;
 mod preview;
 mod quick_commit;
 mod remote_api;
@@ -63,6 +65,8 @@ pub struct Service {
     active: Mutex<String>,
     workspaces: Mutex<()>,
     kernels: kernels::Updates,
+    #[cfg(target_os = "linux")]
+    notifications: notifications::Notifications,
     pub(crate) remote: Arc<RemoteHost>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     pending_update: Mutex<Option<PathBuf>>,
@@ -98,6 +102,8 @@ impl Service {
             active: Mutex::default(),
             workspaces: Mutex::new(()),
             kernels: kernels::Updates::default(),
+            #[cfg(target_os = "linux")]
+            notifications: notifications::Notifications::default(),
             remote,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             pending_update: Mutex::new(None),
@@ -282,7 +288,11 @@ impl Service {
             name if name.starts_with("pi:git-") => {
                 git::call(channel, Path::new(&self.root(first)?), args)
             }
-            "pi:open-path" | "pi:notify" | "app:copy-text" => {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            "pi:notify" => self.notify(first),
+            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+            "pi:notify" => crate::desktop::call(self.app.as_ref(), channel, first, &[]),
+            "pi:open-path" | "app:copy-text" => {
                 let roots = if channel == "pi:open-path" {
                     self.roots.lock().unwrap().clone()
                 } else {

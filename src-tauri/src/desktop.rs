@@ -105,15 +105,6 @@ pub fn call(
 ) -> Result<Value> {
     use std::{io::Write, process::Stdio, time::Duration};
     match channel {
-        "pi:notify" => {
-            let _ = crate::child("notify-send")
-                .args([
-                    "--",
-                    string(&value["title"])?,
-                    value["body"].as_str().unwrap_or_default(),
-                ])
-                .status();
-        }
         "pi:open-path" => {
             let path = validate_open_target(string(value)?, roots)?;
             let mut opened = crate::child("xdg-open").arg(&path).status()?.success();
@@ -167,38 +158,6 @@ pub fn call(
     roots: &[String],
 ) -> Result<Value> {
     match channel {
-        "pi:notify" => {
-            let title = string(&value["title"])?.to_owned();
-            let body = value["body"].as_str().unwrap_or_default().to_owned();
-            // Dispatch the WinRT toast asynchronously so IPC never waits on PowerShell startup.
-            std::thread::spawn(move || {
-                let script = r#"
-[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
-$nodes = $xml.GetElementsByTagName('text')
-$nodes.Item(0).AppendChild($xml.CreateTextNode($env:PIDESK_NOTIFY_TITLE)) | Out-Null
-$nodes.Item(1).AppendChild($xml.CreateTextNode($env:PIDESK_NOTIFY_BODY)) | Out-Null
-$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('dev.pidesk.desktop').Show($toast)
-"#;
-                let _ = crate::child("powershell.exe")
-                    .args([
-                        "-NoProfile",
-                        "-NonInteractive",
-                        "-WindowStyle",
-                        "Hidden",
-                        "-Command",
-                        script,
-                    ])
-                    .env("PIDESK_NOTIFY_TITLE", title)
-                    .env("PIDESK_NOTIFY_BODY", body)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
-            });
-        }
         "pi:open-path" => {
             use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr};
             use windows_sys::Win32::UI::{

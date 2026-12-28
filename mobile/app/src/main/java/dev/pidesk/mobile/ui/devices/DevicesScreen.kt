@@ -347,15 +347,17 @@ private fun HostCard(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val isDark = isSystemInDarkTheme()
-    // Keep the card stable while a connection attempt runs in the background.
+    // Show the initial check, but keep later background retries quiet.
+    val checking = snap.state == ConnectionState.CONNECTING && snap.error == null
     val online = snap.state == ConnectionState.ONLINE
     val (statusColor, statusLabel) = when {
+        checking -> MaterialTheme.colorScheme.primary to "连接中"
         !online -> PiDeskColors.StatusOffline to "离线"
         snap.transport == TransportKind.LAN ->
             (if (isDark) PiDeskColors.StatusOnlineDark else PiDeskColors.StatusOnlineLight) to "局域网直连"
         else -> (if (isDark) PiDeskColors.StatusRelayDark else PiDeskColors.StatusRelayLight) to "中继连接"
     }
-    val runningCount = snap.liveSessions.count { it.isStreaming }
+    val runningCount = snap.runningCount
     val availableHarnesses = snap.harnesses.filter { it.available }.map { it.name }
 
     Surface(
@@ -441,7 +443,7 @@ private fun HostCard(
                     StatusPill(text = "运行中 $runningCount", color = MaterialTheme.colorScheme.primary)
                 }
                 Spacer(Modifier.weight(1f))
-                if (!online) {
+                if (!online && !checking) {
                     TextButton(
                         onClick = onReconnect,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),

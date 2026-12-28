@@ -25,11 +25,11 @@ import java.util.concurrent.atomic.AtomicReference
 internal fun isExternalLink(target: String): Boolean =
     target.startsWith("https://", true) || target.startsWith("http://", true) || target.startsWith("mailto:", true)
 
-private val SESSION_OPEN_CHANNELS = setOf(
+// Opening a split pane must leave the main composer targeted at its current session.
+private val FOREGROUND_OPEN_CHANNELS = setOf(
     "pi:start",
     "pi:switch-session",
     "pi:new-session",
-    "pi:open-background",
 )
 
 internal class MobileJsBridge(
@@ -151,7 +151,7 @@ internal class MobileJsBridge(
 
         val reply = manager.callRaw(hostId, channel, args, sessionKey = activeSessionKey.get())
         if (channel == "pi:get-bootstrap" && reply is JsonObject) return onBootstrap(reply)
-        if (channel in SESSION_OPEN_CHANNELS && reply is JsonObject) {
+        if (channel in FOREGROUND_OPEN_CHANNELS && reply is JsonObject) {
             reply["sessionKey"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
                 activeSessionKey.set(it)
             }

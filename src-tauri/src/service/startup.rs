@@ -32,7 +32,18 @@ fn startup_session(
 
 impl Service {
     /// A hidden main window keeps its WebView. Only the desktop should follow a relaunch.
-    pub fn relaunch(&self) {
+    pub fn relaunch(&self, hidden: bool, _arg: Option<&str>) {
+        #[cfg(target_os = "windows")]
+        if let Some(uri) = _arg.filter(|arg| arg.starts_with(super::notifications::SCHEME)) {
+            // An expired or dismissed toast must never replace the view with a blank.
+            if let Some(target) = self.take_notification(uri) {
+                self.send_relaunch(target);
+            }
+            return;
+        }
+        if !hidden {
+            return;
+        }
         let active = self.agents.active();
         let cwd = self.active.lock().unwrap().clone();
         let target = startup_session(
@@ -41,6 +52,10 @@ impl Service {
             &cwd,
             &self.roots.lock().unwrap(),
         );
+        self.send_relaunch(target);
+    }
+
+    pub(super) fn send_relaunch(&self, target: Value) {
         self.events
             .send(json!({"kind":"event", "channel":"pi:relaunch", "payload":target}));
     }
@@ -70,6 +85,18 @@ impl Service {
         let agents = self.agents.all();
         v["startupSession"] =
             startup_session(&agents, active.as_ref(), &cwd, &self.roots.lock().unwrap());
+        // A toast may have started the desktop before the WebView had a listener.
+        #[cfg(target_os = "windows")]
+        if include_active {
+            let arg = std::env::args_os().nth(1);
+            if let Some(target) = arg
+                .as_ref()
+                .and_then(|s| s.to_str())
+                .and_then(|uri| self.take_notification(uri))
+            {
+                v["startupSession"] = target;
+            }
+        }
         // An idle or unresponsive old view must not block the selected session.
         if let Some(a) = active.filter(|a| {
             include_active

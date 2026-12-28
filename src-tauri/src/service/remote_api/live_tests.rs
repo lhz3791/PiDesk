@@ -1,6 +1,11 @@
 use super::*;
 use crate::{agent::Agent, harness::HarnessId};
-use std::{fs, os::unix::fs::PermissionsExt, sync::mpsc, time::Duration};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    sync::{mpsc, Arc},
+    time::Duration,
+};
 
 // Hold a turn longer than a history page open until both views have joined.
 const CLI: &str = r#"#!/usr/bin/env node
@@ -48,6 +53,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   if (!id) return;
   const reply = result => send({jsonrpc:'2.0',id,result});
   if (method === 'initialize') return reply({agentCapabilities:{loadSession:true}});
+  if (method === 'thread/start') return reply({thread:{id:'fresh',turns:[]}});
+  if (method === 'session/new') return reply({sessionId:'fresh'});
   if (method === 'thread/resume') return reply({thread:{id:params.threadId,turns:[]}});
   if (method === 'turn/start') {
     const turn = {id:'t',status:'inProgress'};
@@ -74,16 +81,82 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 });
 "#;
 
+fn fixture(dir: &tempfile::TempDir) -> Result<Arc<Service>> {
+    let cwd = dir.path().to_str().unwrap();
+    let cli = dir.path().join("mock.cjs");
+    fs::write(&cli, CLI)?;
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
+    let service = Service::start(cli.clone(), dir.path().into(), None)?;
+    service.set_roots(&json!([{"cwd":cwd}]))?;
+    Ok(service)
+}
+
+fn boot(
+    service: &Arc<Service>,
+    cwd: &str,
+    harness: HarnessId,
+    key: &str,
+    path: Option<String>,
+) -> Result<Arc<Agent>> {
+    let cli = std::path::Path::new(cwd).join("mock.cjs");
+    let runtime = json!({"executable":cli,"protocol":harness.protocol().as_str(),
+            "nodePath":"node","cliPath":cli});
+    let agent = Agent::for_test(key.into(), harness, cwd.into(), runtime, path);
+    service
+        .agents
+        .book
+        .lock()
+        .unwrap()
+        .list
+        .insert(agent.key(), agent.clone());
+    service.agents.boot(&agent)?;
+    Ok(agent)
+}
+
+#[test]
+fn mobile_composer_survives_idle_collection_until_released() -> Result<()> {
+    for harness in HarnessId::VISIBLE {
+        let dir = tempfile::tempdir()?;
+        let cwd = dir.path().to_str().unwrap();
+        let service = fixture(&dir)?;
+        let agent = boot(&service, cwd, harness, "blank", None)?;
+        let reply = service.call_remote(
+            "phone",
+            "pi:new-session",
+            &json!([cwd, harness.as_str()]),
+            None,
+        )?;
+        assert_eq!(reply["sessionKey"], "blank", "{harness:?}");
+        assert!(service.agents.active().is_none());
+
+        // Older mobile renderers supply only extra panes in the list and the main key on the frame.
+        service.call_remote("phone", "pi:retain-sessions", &json!([[]]), Some("blank"))?;
+        let reap = || {
+            *agent.touched.lock().unwrap() = std::time::Instant::now() - Duration::from_secs(180);
+            service.agents.reap();
+        };
+        reap();
+        assert!(service.agents.pinned(&agent), "{harness:?} while typing");
+        assert!(service
+            .call_remote("phone", "pi:get-state", &json!([]), Some("blank"))
+            .is_ok());
+        service.on_remote_disconnect("phone");
+        reap();
+        assert!(
+            service.agents.all().is_empty(),
+            "{harness:?} after disconnect"
+        );
+        service.shutdown();
+    }
+    Ok(())
+}
+
 #[test]
 fn remote_join_restores_in_flight_response_then_only_settled_history() -> Result<()> {
     for harness in HarnessId::VISIBLE {
         let dir = tempfile::tempdir()?;
         let cwd = dir.path().to_str().unwrap();
-        let cli = dir.path().join("mock.cjs");
-        fs::write(&cli, CLI)?;
-        fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
-        let service = Service::start(cli.clone(), dir.path().into(), None)?;
-        service.set_roots(&json!([{"cwd":cwd}]))?;
+        let service = fixture(&dir)?;
         let path = if harness == HarnessId::Pi {
             service
                 .agents
@@ -95,23 +168,7 @@ fn remote_join_restores_in_flight_response_then_only_settled_history() -> Result
         } else {
             format!("acp://{}/saved", harness.as_str())
         };
-        let runtime = json!({"executable":cli,"protocol":harness.protocol().as_str(),
-            "nodePath":"node","cliPath":cli});
-        let agent = Agent::for_test(
-            "live".into(),
-            harness,
-            cwd.into(),
-            runtime,
-            Some(path.clone()),
-        );
-        service
-            .agents
-            .book
-            .lock()
-            .unwrap()
-            .list
-            .insert(agent.key(), agent.clone());
-        service.agents.boot(&agent)?;
+        let agent = boot(&service, cwd, harness, "live", Some(path.clone()))?;
         let (tx, rx) = mpsc::sync_channel(1024);
         service.events.add_remote_sink("observer".into(), tx);
         let wait_for = |kind: &str| -> Result<Value> {
@@ -175,6 +232,15 @@ fn remote_join_restores_in_flight_response_then_only_settled_history() -> Result
         assert_eq!(event["sessionPath"], path);
         assert_eq!(event["sessionKey"], "live");
         let settled = open()?;
+        service.call_remote(
+            "phone",
+            "pi:retain-sessions",
+            &json!([["live"]]),
+            Some("live"),
+        )?;
+        assert!(service.agents.pinned(&agent), "{harness:?} reopened");
+        service.call_remote("phone", "remote:release-session", &json!([]), None)?;
+        assert!(!service.agents.pinned(&agent), "{harness:?} released");
         assert_eq!(download()?["data"], "AP8q", "{harness:?} reopened");
         assert_eq!(settled["liveReplay"]["events"], json!([]));
         check_activity(&settled, harness);

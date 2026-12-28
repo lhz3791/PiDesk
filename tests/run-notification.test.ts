@@ -8,7 +8,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AgentEvent, PiStatusPayload, SessionSummary } from "../src/shared/protocol/types";
+import type { AgentEvent, PiStatusPayload, SessionSummary, StartupSession } from "../src/shared/protocol/types";
 import { sessionState } from "./helpers/session";
 import { emptyWorkspaceView } from "../src/renderer/src/features/workspace/model";
 
@@ -208,6 +208,62 @@ describe("run completion notification", () => {
 		await store.getState().switchSession("/a.jsonl");
 
 		expect(store.getState().activeSessionKey).toBe("k-a");
+		expect(bridge.notify).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe.each([
+	["pi", "/other/history.jsonl"],
+	["opencode", "acp://opencode/history"],
+	["codex", "acp://codex/history"],
+] as const)("%s desktop notification clicks", (harnessId, sessionPath) => {
+	it.each(["live", "reopened"])("selects the finished %s session in its own project", async (mode) => {
+		const store = await freshStore();
+		const { attachBridgeListeners } = await import("../src/renderer/src/app/store-lifecycle");
+		const onRelaunch = vi.fn<(listener: (target: StartupSession | null) => void) => void>();
+		Object.assign(window.pi, {
+			onRelaunch,
+			onStatus: vi.fn(),
+			onEvent: vi.fn(),
+			onExtensionUi: vi.fn(),
+			onStderr: vi.fn(),
+			onSessionOpen: vi.fn(),
+			onSessionsChanged: vi.fn(),
+			onBootstrapChanged: vi.fn(),
+		});
+		attachBridgeListeners({ get: store.getState, set: store.setState });
+		const cwd = "/other";
+		store.setState({
+			activePath: "/a.jsonl",
+			activeWorkspaceKey: "/w",
+			workspaceOrder: ["/w", cwd],
+			workspaces: {
+				"/w": emptyWorkspaceView({ key: "/w", cwd: "/w", label: "w" }),
+				[cwd]: emptyWorkspaceView({ key: cwd, cwd, label: "other" }),
+			},
+		});
+		store.getState().handleEvent({ type: "agent_settled", sessionKey: "finished", sessionPath, cwd });
+		const notification = bridge.notify.mock.calls[0]![0];
+		const sessionKey = mode === "live" ? "finished" : "new-key";
+		bridge.switchSession.mockResolvedValue({
+			...ready(sessionKey, sessionPath),
+			cwd,
+			state: sessionState(sessionPath),
+			transcript: [{ role: "user", content: "question", timestamp: 1 }],
+		});
+		bridge.getState.mockResolvedValue(sessionState(sessionPath));
+		bridge.listSessions.mockResolvedValue([]);
+		store.getState().openPreview("readme.md");
+		onRelaunch.mock.calls[0]![0]({ cwd: notification.cwd, sessionPath: notification.sessionPath });
+		await vi.waitFor(() => expect(store.getState().activeSessionKey).toBe(sessionKey));
+		expect(bridge.switchSession).toHaveBeenCalledExactlyOnceWith(sessionPath, cwd);
+		expect(store.getState()).toMatchObject({
+			activeHarness: harnessId,
+			activePath: sessionPath,
+			activeWorkspaceKey: cwd,
+			previewPath: null,
+			items: [{ text: "question" }],
+		});
 		expect(bridge.notify).toHaveBeenCalledTimes(1);
 	});
 });

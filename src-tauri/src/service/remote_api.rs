@@ -136,7 +136,7 @@ impl Service {
                 self.open_for_remote(conn_id, channel, args)
             }
             "pi:retain-sessions" => {
-                self.agents.retain_remote(conn_id, &args[0]);
+                self.agents.retain_remote(conn_id, &args[0], session_key);
                 Ok(Value::Null)
             }
             "pi:wake" => {

@@ -314,14 +314,19 @@ impl Agents {
             }
         }
     }
-    pub fn retain_remote(&self, conn_id: &str, keys: &Value) {
+    pub fn retain_remote(&self, conn_id: &str, keys: &Value, active: Option<&str>) {
         let mut book = self.book.lock().unwrap();
-        let next: HashSet<_> = keys
+        let mut next: HashSet<_> = keys
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|k| k.as_str().map(str::to_owned))
             .collect();
+        // Older phones send only split panes in keys. Their main view is a background
+        // agent on the desktop, identified by the request's session key.
+        if let Some(key) = active.filter(|key| book.list.contains_key(*key)) {
+            next.insert(key.to_owned());
+        }
         if let Some(prev) = book.remote_pinned.get(conn_id).cloned() {
             for k in prev.difference(&next) {
                 if let Some(entry) = book.list.get(k) {

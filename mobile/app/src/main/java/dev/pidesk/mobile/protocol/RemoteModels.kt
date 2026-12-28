@@ -110,7 +110,7 @@ data class HarnessInfo(
 @Serializable
 data class LiveSession(
     val sessionFile: String = "",
-    val sessionId: String = "",
+    val sessionId: String? = null,
     val sessionName: String? = null,
     val cwd: String? = null,
     val sessionKey: String? = null,

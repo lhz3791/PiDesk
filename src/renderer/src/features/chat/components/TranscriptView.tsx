@@ -109,6 +109,11 @@ function TranscriptSurface({ pending }: { pending: boolean }) {
 								</div>
 							) : runtimeMissing ? (
 								<PiSetupGuide />
+							) : status === "stopped" && !opening ? (
+								<div className="empty-state" role="status">
+									<h2>{t("error.agentStopped")}</h2>
+									<p>{t("error.agentStoppedHint")}</p>
+								</div>
 							) : !harnessName ? (
 								<div className="empty-state" role="status">
 									<h2>{t("status.starting")}</h2>

@@ -293,6 +293,19 @@ fn cross_kernel_live_service() {
                 let key = info["sessionKey"].as_str().unwrap_or_default().to_owned();
                 println!("KERNEL {kernel}: status={status} key={key}");
                 if status == "ready" && !key.is_empty() {
+                    // A phone can spend longer than the idle grace composing its first prompt.
+                    let agent = service.agents.resolve_target(Some(&key)).unwrap();
+                    for retained in [json!([[]]), json!([[key]])] {
+                        service
+                            .call_remote("conn-1", "pi:retain-sessions", &retained, Some(&key))
+                            .unwrap();
+                        *agent.touched.lock().unwrap() = Instant::now() - Duration::from_secs(180);
+                        service.agents.reap();
+                        assert!(service.agents.pinned(&agent), "{kernel}");
+                        service
+                            .call_remote("conn-1", "pi:get-state", &json!([]), Some(&key))
+                            .unwrap();
+                    }
                     let download = service
                         .call_remote(
                             "conn-1",

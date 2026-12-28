@@ -69,8 +69,6 @@ import dev.pidesk.mobile.protocol.TransportKind
 import dev.pidesk.mobile.service.SessionAlerts
 import dev.pidesk.mobile.ui.theme.PiDeskBrandMark
 import dev.pidesk.mobile.ui.theme.PiDeskColors
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -161,17 +159,8 @@ internal fun RemoteHostWebViewScreen(
         onDispose {
             pendingChooser.value?.onReceiveValue(null)
             pendingChooser.value = null
-            activeSessionKey.getAndSet(null)?.let { key ->
-                scope.launch {
-                    runCatching {
-                        manager.callRaw(
-                            snapshot.host.hostId,
-                            "remote:release-session",
-                            JsonArray(listOf(JsonPrimitive(key))),
-                        )
-                    }
-                }
-            }
+            activeSessionKey.set(null)
+            manager.releaseViews(snapshot.host.hostId)
             webViewRef?.destroy()
             webViewRef = null
         }

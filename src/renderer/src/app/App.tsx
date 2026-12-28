@@ -97,13 +97,14 @@ export default function App() {
 	}, []);
 
 	useEffect(() => {
-		if (!isMobileRemote()) return;
 		return window.pi.onRelaunch?.(() => {
 			setSearchOpen(false);
-			setSidebarCollapsed(true);
-			setRightbarCollapsed(true);
+			if (compactLayout || isMobileRemote()) {
+				setSidebarCollapsed(true);
+				setRightbarCollapsed(true);
+			}
 		});
-	}, []);
+	}, [compactLayout]);
 
 	useEffect(() => {
 		void initializeUi();

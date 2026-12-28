@@ -83,6 +83,29 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("split history", () => {
+	it.each(["pi", "opencode", "codex"] as const)(
+		"retains the mobile %s composer with and without split panes",
+		async (harnessId) => {
+			vi.stubGlobal("window", { pi: bridge, __PIDESK_MOBILE__: {} });
+			const path = harnessId === "pi" ? "/w/saved.jsonl" : `acp://${harnessId}/saved`;
+			bridge.newSession.mockResolvedValue({
+				status: "ready",
+				harnessId,
+				sessionKey: "fresh",
+				state: sessionState(path, { messageCount: 0 }),
+			});
+			await store.getState().newSession({ harnessId });
+			expect(bridge.retainSessions).toHaveBeenLastCalledWith(["fresh"]);
+			await store.getState().switchSession(path);
+			expect(bridge.retainSessions).toHaveBeenLastCalledWith([key]);
+			bridge.openBackground.mockResolvedValue(ready(main, "main"));
+			await store.getState().addSplitPane(main);
+			expect(bridge.retainSessions).toHaveBeenLastCalledWith([key, "main"]);
+			store.getState().closeSplitPane(main);
+			expect(bridge.retainSessions).toHaveBeenLastCalledWith([key]);
+		},
+	);
+
 	it.each(paths)("keeps every page across focus changes for %s", async (path) => {
 		const { addSplitPane, loadEarlierMessages, focusSplitPane } = store.getState();
 		bridge.getSessionStats.mockResolvedValue(stats(path, 800));

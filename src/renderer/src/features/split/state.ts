@@ -9,6 +9,7 @@
 import type { PiStatusPayload } from "@shared/protocol/types";
 import { errorMessage } from "@shared/domain/errors";
 
+import { isMobileRemote } from "../../app/bridge-mobile";
 import { unavailable, harnessCapabilities } from "../../app/session-harness";
 import { useUiStore } from "../../app/settings-store";
 import type { StoreApi } from "../../app/store-api";
@@ -27,19 +28,6 @@ import {
 	mergePaneHistory,
 	type SplitPane as SplitPaneState,
 } from "./model";
-
-/** The session keys the main process must keep alive for the panes on screen. */
-function retention(panes: readonly SplitPaneState[]): string[] {
-	return panes.map((pane) => pane.sessionKey).filter((key): key is string => Boolean(key));
-}
-
-async function syncRetention(panes: readonly SplitPaneState[]): Promise<void> {
-	// Older test bridges and a browser tab on an old desktop may not expose the
-	// retention call; a missing pin only costs the background grace period.
-	const bridge = window.pi as { retainSessions?: (keys: string[]) => Promise<void> };
-	if (typeof bridge.retainSessions !== "function") return;
-	await bridge.retainSessions(retention(panes)).catch(() => undefined);
-}
 
 function replacePane(
 	panes: readonly SplitPaneState[],
@@ -91,6 +79,18 @@ export function createSplitActions(
 	| "syncSplitRetention"
 > {
 	const { get, set } = api;
+
+	const syncRetention = async (): Promise<void> => {
+		const bridge = window.pi;
+		if (typeof bridge.retainSessions !== "function") return;
+		const { activeSessionKey, extraPanes } = get();
+		const keys = new Set<string>();
+		// Only the desktop's main session is implicitly protected. Older hosts
+		// replace all mobile pins with this list, including the phone's main view.
+		if (isMobileRemote() && activeSessionKey) keys.add(activeSessionKey);
+		for (const pane of extraPanes) if (pane.sessionKey) keys.add(pane.sessionKey);
+		await bridge.retainSessions([...keys]).catch(() => undefined);
+	};
 
 	const opening = new Map<symbol, Promise<void>>();
 	const statsReads = new Map<string, symbol>();
@@ -155,7 +155,7 @@ export function createSplitActions(
 							: entry.view.session,
 				},
 			}));
-			void syncRetention(get().extraPanes)
+			void syncRetention()
 				.then(async () => {
 					const current = get().extraPanes.find((entry) => entry.openId === pane.openId);
 					if (!current || current.status !== "ready" || opening.has(current.openId)) return;
@@ -270,7 +270,7 @@ export function createSplitActions(
 					if (presentedErr) get().pushNotice("error", presentedErr.message, presentedErr.detail);
 					return;
 				}
-				await syncRetention(get().extraPanes);
+				await syncRetention();
 				const opened = current();
 				if (!opened) return;
 				if (opened.status === "ready") {
@@ -318,11 +318,11 @@ export function createSplitActions(
 			}
 			// Pin before newSession can claim the idle child for a different session.
 			set({ extraPanes: [...before.extraPanes, captured] });
-			await syncRetention(get().extraPanes);
+			await syncRetention();
 			await before.newSession({ cwd });
 			if (get().activePath === previous.path) {
 				set((state) => ({ extraPanes: state.extraPanes.filter((entry) => entry.path !== previous.path) }));
-				void syncRetention(get().extraPanes);
+				void syncRetention();
 			} else {
 				set((state) => ({
 					splitOrder: splitPaths(
@@ -346,7 +346,7 @@ export function createSplitActions(
 			// is already in place and no cell blinks empty. The order itself never moves.
 			if (captured && added) {
 				set((state) => ({ extraPanes: [...state.extraPanes, captured] }));
-				void syncRetention(get().extraPanes);
+				void syncRetention();
 			}
 			// `fromSplit` keeps switchSession from routing back into this action; the
 			// pane's folder rides along, because promoting a column of another project
@@ -355,13 +355,13 @@ export function createSplitActions(
 			if (get().activePath !== path) {
 				if (captured && added && get().activePath === captured.path) {
 					set((state) => ({ extraPanes: state.extraPanes.filter((pane) => pane.path !== captured.path) }));
-					void syncRetention(get().extraPanes);
+					void syncRetention();
 				}
 				return;
 			}
 			// The promoted pane is the active column now; it must not stay in the grid.
 			set((state) => ({ extraPanes: state.extraPanes.filter((pane) => pane.path !== path) }));
-			syncRetention(get().extraPanes);
+			syncRetention();
 		},
 
 		async closeActivePane() {
@@ -385,7 +385,7 @@ export function createSplitActions(
 			// `closeActive` tells commitOpen to drop the closed path from the order in
 			// the same update that promotes the next pane.
 			await before.switchSession(next, { fromSplit: true, closeActive: true, cwd: nextPane.cwd });
-			syncRetention(get().extraPanes);
+			syncRetention();
 		},
 
 		closeSplitPane(path) {
@@ -395,7 +395,7 @@ export function createSplitActions(
 				extraPanes: state.extraPanes.filter((pane) => pane.path !== path),
 				splitOrder: state.splitOrder.filter((entry) => entry !== path),
 			}));
-			syncRetention(get().extraPanes);
+			syncRetention();
 		},
 
 		reorderSplitPanes(from, to, after) {
@@ -414,7 +414,7 @@ export function createSplitActions(
 				extraPanes: state.extraPanes.filter((pane) => !drop.has(pane.path)),
 				splitOrder: state.splitOrder.filter((path) => !drop.has(path)),
 			}));
-			syncRetention(get().extraPanes);
+			syncRetention();
 		},
 
 		async refreshSplitStats(path) {
@@ -458,7 +458,7 @@ export function createSplitActions(
 		},
 
 		syncSplitRetention() {
-			syncRetention(get().extraPanes);
+			syncRetention();
 		},
 	};
 }
