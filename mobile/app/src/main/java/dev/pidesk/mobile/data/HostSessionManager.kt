@@ -151,7 +151,10 @@ class HostSessionManager(private val appContext: Context) {
             return
         }
         val client = RemoteClient(host) { updated ->
-            deviceStore.update(updated.hostId) { it.copy(lastConnectedAt = updated.lastConnectedAt) }
+            deviceStore.update(updated.hostId) {
+                if (it.deviceId != updated.deviceId) it
+                else it.copy(lan = updated.lan, lastConnectedAt = updated.lastConnectedAt)
+            }
         }
         clients[host.hostId] = client
 

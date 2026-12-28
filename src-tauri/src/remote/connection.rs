@@ -1,5 +1,7 @@
 //! Per-connection E2EE session state machine shared by LAN and relay transports.
-use super::{now_ms, protocol, save_config, ActiveConn, PairedDevice, RemoteHost, MAX_AUTH_FAILURES};
+use super::{
+    now_ms, protocol, save_config, ActiveConn, PairedDevice, RemoteHost, MAX_AUTH_FAILURES,
+};
 use serde_json::{json, Value};
 use std::{
     sync::{
@@ -182,8 +184,7 @@ impl RemoteConnection {
         };
         let Some(device) = device else {
             self.host.record_auth_failure();
-            let _ =
-                self.send_raw(json!({"type": "auth_err", "error": "unauthorized"}).to_string());
+            let _ = self.send_raw(json!({"type": "auth_err", "error": "unauthorized"}).to_string());
             return false;
         };
         let host_secret = self.host.host_secret.lock().unwrap().clone();
@@ -201,9 +202,8 @@ impl RemoteConnection {
             }
             _ => {
                 self.host.record_auth_failure();
-                let _ = self.send_raw(
-                    json!({"type": "auth_err", "error": "handshake_failed"}).to_string(),
-                );
+                let _ = self
+                    .send_raw(json!({"type": "auth_err", "error": "handshake_failed"}).to_string());
                 false
             }
         }
@@ -215,7 +215,17 @@ impl RemoteConnection {
         else {
             return false;
         };
-        let Ok((session, ok_reply)) = pending.finish(text) else {
+        let Ok((session, ok_reply)) = pending.finish(text, || {
+            let port = self
+                .host
+                .runtime
+                .lock()
+                .unwrap()
+                .lan
+                .as_ref()
+                .map(|lan| lan.port);
+            port.map(super::lan_addresses).unwrap_or_default()
+        }) else {
             self.host.record_auth_failure();
             let _ = self.send_raw(json!({"type": "auth_err", "error": "auth_failed"}).to_string());
             return false;

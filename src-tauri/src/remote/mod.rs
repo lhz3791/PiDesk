@@ -6,18 +6,22 @@ mod lan;
 mod protocol;
 mod qr;
 mod relay_client;
+#[cfg(unix)]
+mod unix_lan;
+#[cfg(windows)]
+mod windows_lan;
 
 pub use connection::RemoteConnection;
 
 use crate::service::{Events, Service};
 use anyhow::{ensure, Context, Result};
+use lan::lan_addresses;
 use p256::SecretKey;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     fs,
-    net::UdpSocket,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
@@ -135,23 +139,6 @@ fn default_config() -> (PersistedConfig, SecretKey) {
 fn save_config(path: &PathBuf, cfg: &PersistedConfig) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(cfg)?;
     crate::settings::write_atomic(path, &bytes, Some(0o600))
-}
-
-/// Discovers non-loopback IPv4 LAN addresses without external crates.
-pub fn lan_addresses(port: u16) -> Vec<String> {
-    let mut addrs = Vec::new();
-    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
-        if sock.connect("223.5.5.5:80").is_ok() {
-            if let Ok(local) = sock.local_addr() {
-                if let std::net::IpAddr::V4(ip) = local.ip() {
-                    if !ip.is_loopback() && !ip.is_unspecified() {
-                        addrs.push(format!("{ip}:{port}"));
-                    }
-                }
-            }
-        }
-    }
-    addrs
 }
 
 impl RemoteHost {

@@ -12,7 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -53,9 +55,9 @@ private val lanProbeClient = sharedOkHttp.newBuilder()
     .connectTimeout(600, TimeUnit.MILLISECONDS)
     .build()
 
-private class RawSocket(
+internal class RawSocket(
     private val ws: WebSocket,
-    private val isRelay: Boolean,
+    val isRelay: Boolean,
     val incoming: kotlinx.coroutines.channels.Channel<String>,
     val closed: CompletableDeferred<Unit>,
 ) {
@@ -152,12 +154,12 @@ suspend fun pairWithHost(payload: PairingPayload, deviceName: String): BoundHost
     val devicePub = RemoteCrypto.encodePublicKey(kp.public)
     val devicePrivPkcs8 = RemoteCrypto.encodePrivateKeyPkcs8(kp.private)
 
-    val socket = openPreferredSocket(
+    val socket = openPairingSocket(
         lanEndpoints = payload.lan,
         relayUrl = payload.relayUrl,
         hostId = payload.hostId,
         relaySecret = payload.relaySecret,
-    ).first
+    )
     try {
         val nonce = RemoteCrypto.randomB64u(16)
         val proof = RemoteCrypto.pairReqProof(pairCode, payload.hostId, deviceId, devicePub, nonce)
@@ -201,26 +203,31 @@ suspend fun pairWithHost(payload: PairingPayload, deviceName: String): BoundHost
     }
 }
 
-private suspend fun openPreferredSocket(
+internal suspend fun openLanSocket(endpoint: String, hostId: String): RawSocket {
+    val url = if (endpoint.startsWith("ws://") || endpoint.startsWith("wss://")) endpoint else "ws://$endpoint"
+    return withTimeout(900L) { openRawSocket(lanProbeClient, url, false, hostId, null) }
+}
+
+internal suspend fun openRelaySocket(url: String, hostId: String, secret: String?) =
+    openRawSocket(sharedOkHttp, url, true, hostId, secret)
+
+private suspend fun openPairingSocket(
     lanEndpoints: List<String>,
     relayUrl: String?,
     hostId: String,
     relaySecret: String?,
-): Pair<RawSocket, TransportKind> {
+): RawSocket {
     var lastError: Throwable? = null
     for (endpoint in lanEndpoints) {
-        val url = if (endpoint.startsWith("ws://") || endpoint.startsWith("wss://")) endpoint else "ws://$endpoint"
-        val res = withTimeoutOrNull(900L) {
-            runCatching { openRawSocket(lanProbeClient, url, false, hostId, null) }.getOrElse {
-                lastError = it
-                null
-            }
+        try {
+            return openLanSocket(endpoint, hostId)
+        } catch (err: Exception) {
+            currentCoroutineContext().ensureActive()
+            lastError = err
         }
-        if (res != null) return res to TransportKind.LAN
     }
     if (!relayUrl.isNullOrBlank()) {
-        val relaySock = openRawSocket(sharedOkHttp, relayUrl, true, hostId, relaySecret)
-        return relaySock to TransportKind.RELAY
+        return openRelaySocket(relayUrl, hostId, relaySecret)
     }
     throw (lastError ?: IllegalStateException("Host unreachable"))
 }
@@ -281,23 +288,19 @@ class RemoteClient(
         while (!closed) {
             _state.value = ConnectionState.CONNECTING
             try {
-                val (socket, kind) = openPreferredSocket(
-                    lanEndpoints = host.lan,
-                    relayUrl = host.relayUrl,
-                    hostId = host.hostId,
-                    relaySecret = host.relaySecret,
-                )
-                activeSocket = socket
-                val (sendC, recvC) = runHandshake(socket, host)
-                sendCipher = sendC
-                _transport.value = kind
+                val target = host
+                val (connection, endpoints) = connectHost(target)
+                activeSocket = connection.socket
+                if (target.deviceId != host.deviceId) continue
+                sendCipher = connection.send
+                _transport.value = if (connection.socket.isRelay) TransportKind.RELAY else TransportKind.LAN
                 _state.value = ConnectionState.ONLINE
                 _lastError.value = null
                 backoffMs = 1_000L
-                val updated = host.copy(lastConnectedAt = System.currentTimeMillis())
+                val updated = host.copy(lan = endpoints, lastConnectedAt = System.currentTimeMillis())
                 host = updated
                 onConnected(updated)
-                readLoop(socket, recvC)
+                readLoop(connection.socket, connection.receive)
             } catch (err: Throwable) {
                 if (closed) break
                 _lastError.value = err.message ?: "Connection failed"
@@ -315,63 +318,6 @@ class RemoteClient(
                 backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
             }
         }
-    }
-
-    private suspend fun runHandshake(
-        socket: RawSocket,
-        h: BoundHost,
-    ): Pair<RemoteCrypto.DirectionalCipher, RemoteCrypto.DirectionalCipher> {
-        val eph = RemoteCrypto.generateKeyPair()
-        val ephClientPub = RemoteCrypto.encodePublicKey(eph.public)
-        val clientNonceRaw = RemoteCrypto.randomBytes(16)
-        val clientNonceB64 = RemoteCrypto.b64uEncode(clientNonceRaw)
-        val hello = buildJsonObject {
-            put("type", "hello")
-            put("v", 1)
-            put("deviceId", h.deviceId)
-            put("ephPub", ephClientPub)
-            put("nonce", clientNonceB64)
-        }
-        socket.sendPayload(hello.toString())
-        val ackRaw = withTimeout(8_000L) { socket.incoming.receive() }
-        val ack = remoteJson.parseToJsonElement(ackRaw).jsonObject
-        if (ack["type"]?.jsonPrimitive?.contentOrNull != "hello_ack") {
-            val err = ack["error"]?.jsonPrimitive?.contentOrNull ?: "auth_rejected"
-            throw IllegalStateException(err)
-        }
-        val ephHostPubB64 = ack["ephPub"]?.jsonPrimitive?.contentOrNull ?: error("Missing ephPub")
-        val hostNonceB64 = ack["nonce"]?.jsonPrimitive?.contentOrNull ?: error("Missing nonce")
-        val hostConfirm = ack["confirm"]?.jsonPrimitive?.contentOrNull ?: error("Missing confirm")
-
-        val hostNonceRaw = RemoteCrypto.b64uDecode(hostNonceB64)
-        val ephHostPub = RemoteCrypto.decodePublicKey(ephHostPubB64)
-        val hostStaticPub = RemoteCrypto.decodePublicKey(h.hostPub)
-        val deviceStaticPriv = RemoteCrypto.decodePrivateKeyPkcs8(h.devicePrivPkcs8)
-
-        val dh1 = RemoteCrypto.ecdhShared(eph.private, ephHostPub)
-        val dh2 = RemoteCrypto.ecdhShared(deviceStaticPriv, hostStaticPub)
-        val keys = RemoteCrypto.deriveSessionKeys(
-            dh1, dh2, clientNonceRaw, hostNonceRaw,
-            h.hostId, h.deviceId,
-            ephClientPub, clientNonceB64, ephHostPubB64, hostNonceB64,
-        )
-        val expectedHost = RemoteCrypto.confirmTag(keys.h2cKey, "host-ok", keys.transcriptHash)
-        if (!RemoteCrypto.constantTimeEquals(hostConfirm.toByteArray(), expectedHost.toByteArray())) {
-            throw IllegalStateException("Host authentication failed")
-        }
-        val clientConfirm = RemoteCrypto.confirmTag(keys.c2hKey, "client-ok", keys.transcriptHash)
-        socket.sendPayload(
-            buildJsonObject {
-                put("type", "client_auth")
-                put("confirm", clientConfirm)
-            }.toString(),
-        )
-        val okRaw = withTimeout(8_000L) { socket.incoming.receive() }
-        val okObj = remoteJson.parseToJsonElement(okRaw).jsonObject
-        if (okObj["type"]?.jsonPrimitive?.contentOrNull != "auth_ok") {
-            throw IllegalStateException(okObj["error"]?.jsonPrimitive?.contentOrNull ?: "auth_failed")
-        }
-        return RemoteCrypto.DirectionalCipher(keys.c2hKey) to RemoteCrypto.DirectionalCipher(keys.h2cKey)
     }
 
     private suspend fun readLoop(socket: RawSocket, recvCipher: RemoteCrypto.DirectionalCipher) {

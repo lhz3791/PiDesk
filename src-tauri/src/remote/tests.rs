@@ -12,6 +12,7 @@ fn pair_and_ping(
     host_pub: &str,
     pair_code: &[u8],
     device_id: &str,
+    expected_lan: &Value,
     mut send_fn: impl FnMut(String),
     mut recv_fn: impl FnMut() -> String,
 ) {
@@ -37,15 +38,20 @@ fn pair_and_ping(
         crypto::pair_ack_proof(pair_code, host_id, device_id, &nonce)
     );
 
-    let mut client = protocol::test_client_handshake(
+    // Exercise legacy clients on LAN and address recovery through the relay.
+    let want_lan = device_id == "test-phone-relay";
+    let (mut client, info) = protocol::test_client_handshake(
         host_id,
         device_id,
         host_pub,
         &dev_secret,
+        want_lan,
         &mut send_fn,
         &mut recv_fn,
     )
     .unwrap();
+
+    assert_eq!(info, want_lan.then(|| json!({"lan": expected_lan})));
 
     let ping = client
         .encrypt_json(&json!({"kind": "ping", "ts": 123}))
@@ -75,6 +81,7 @@ fn remote_pairing_handshake_and_ping_over_lan() {
         .strip_prefix("pidesk://pair?d=")
         .unwrap();
     let payload: Value = serde_json::from_slice(&crypto::b64u_decode(raw_b64).unwrap()).unwrap();
+    assert_eq!(payload["l"], cfg["lan"]);
     let pair_code = crypto::b64u_decode(payload["c"].as_str().unwrap()).unwrap();
     let host_pub = payload["p"].as_str().unwrap().to_owned();
 
@@ -85,6 +92,7 @@ fn remote_pairing_handshake_and_ping_over_lan() {
         &host_pub,
         &pair_code,
         "test-phone-lan",
+        &cfg["lan"],
         |raw| {
             ws.borrow_mut()
                 .send(tungstenite::Message::Text(raw.into()))
@@ -147,6 +155,7 @@ fn remote_pairing_handshake_and_ping_over_relay() {
         .strip_prefix("pidesk://pair?d=")
         .unwrap();
     let payload: Value = serde_json::from_slice(&crypto::b64u_decode(raw_b64).unwrap()).unwrap();
+    assert_eq!(payload["l"], cfg["lan"]);
     let pair_code = crypto::b64u_decode(payload["c"].as_str().unwrap()).unwrap();
     let host_pub = payload["p"].as_str().unwrap().to_owned();
 
@@ -166,6 +175,7 @@ fn remote_pairing_handshake_and_ping_over_relay() {
         &host_pub,
         &pair_code,
         "test-phone-relay",
+        &cfg["lan"],
         |raw| {
             ws.borrow_mut()
                 .send(tungstenite::Message::Text(

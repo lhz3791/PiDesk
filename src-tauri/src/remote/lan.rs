@@ -12,6 +12,18 @@ use std::{
 };
 use tungstenite::{accept, Message};
 
+pub(super) fn lan_addresses(port: u16) -> Vec<String> {
+    #[cfg(windows)]
+    let addresses = super::windows_lan::addresses();
+    #[cfg(unix)]
+    let addresses = super::unix_lan::addresses();
+    addresses
+        .into_iter()
+        .take(4)
+        .map(|ip| format!("{ip}:{port}"))
+        .collect()
+}
+
 pub struct LanServer {
     stop: Arc<AtomicBool>,
     pub port: u16,

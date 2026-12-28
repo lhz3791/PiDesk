@@ -60,7 +60,11 @@ pub struct PendingHostAuth {
 }
 
 impl PendingHostAuth {
-    pub fn finish(self, raw: &str) -> Result<(EstablishedSession, String)> {
+    pub fn finish(
+        self,
+        raw: &str,
+        lan: impl FnOnce() -> Vec<String>,
+    ) -> Result<(EstablishedSession, String)> {
         let msg: Value = serde_json::from_str(raw).context("Invalid client_auth")?;
         ensure!(msg["type"] == "client_auth", "Expected client_auth");
         let got = msg["confirm"].as_str().context("Missing client confirm")?;
@@ -69,15 +73,19 @@ impl PendingHostAuth {
             ct_eq(got.as_bytes(), expected.as_bytes()),
             "Client confirmation failed"
         );
-        Ok((
-            EstablishedSession {
-                device_id: self.device_id,
-                device_name: self.device_name,
-                recv: DirectionalCipher::new(&self.c2h_key),
-                send: DirectionalCipher::new(&self.h2c_key),
-            },
-            json!({"type": "auth_ok"}).to_string(),
-        ))
+        let mut session = EstablishedSession {
+            device_id: self.device_id,
+            device_name: self.device_name,
+            recv: DirectionalCipher::new(&self.c2h_key),
+            send: DirectionalCipher::new(&self.h2c_key),
+        };
+        let mut reply = json!({"type": "auth_ok"});
+        // Only opt-in clients consume sequence zero here. Keep the addresses
+        // inside the authenticated channel, even when traversing a relay.
+        if msg["wantLan"] == true {
+            reply["lanInfo"] = Value::String(session.encrypt_json(&json!({"lan": lan()}))?);
+        }
+        Ok((session, reply.to_string()))
     }
 }
 
@@ -88,7 +96,10 @@ pub fn handle_pair_request(
     host_pub: &str,
     pair_code: &[u8],
 ) -> Result<HandshakeStep> {
-    ensure!(msg["v"].as_u64() == Some(PROTOCOL_VERSION), "Protocol mismatch");
+    ensure!(
+        msg["v"].as_u64() == Some(PROTOCOL_VERSION),
+        "Protocol mismatch"
+    );
     let device_id = msg["deviceId"].as_str().context("Missing deviceId")?;
     let device_name = msg["deviceName"]
         .as_str()
@@ -98,7 +109,10 @@ pub fn handle_pair_request(
     let nonce = msg["nonce"].as_str().context("Missing nonce")?;
     let proof = msg["proof"].as_str().context("Missing proof")?;
 
-    ensure!(!device_id.is_empty() && device_id.len() <= 128, "Invalid deviceId");
+    ensure!(
+        !device_id.is_empty() && device_id.len() <= 128,
+        "Invalid deviceId"
+    );
     ensure!(device_name.chars().count() <= 80, "Invalid deviceName");
     let _ = decode_public_key(device_pub)?;
     ensure!(b64u_decode(nonce)?.len() == 16, "Invalid nonce");
@@ -190,9 +204,10 @@ pub fn test_client_handshake(
     device_id: &str,
     host_pub_b64: &str,
     device_static: &SecretKey,
+    want_lan: bool,
     mut send_fn: impl FnMut(String),
     mut recv_fn: impl FnMut() -> String,
-) -> Result<EstablishedSession> {
+) -> Result<(EstablishedSession, Option<Value>)> {
     let (eph_client, eph_client_pub_b64) = generate_keypair();
     let client_nonce_raw = random_bytes::<16>();
     let client_nonce_b64 = b64u_encode(&client_nonce_raw);
@@ -230,16 +245,28 @@ pub fn test_client_handshake(
         host_nonce_b64,
     );
     let expected = confirm_tag(&keys.h2c_key, "host-ok", &keys.transcript_hash);
-    ensure!(ct_eq(host_confirm.as_bytes(), expected.as_bytes()), "Host confirm mismatch");
+    ensure!(
+        ct_eq(host_confirm.as_bytes(), expected.as_bytes()),
+        "Host confirm mismatch"
+    );
 
     let client_confirm = confirm_tag(&keys.c2h_key, "client-ok", &keys.transcript_hash);
-    send_fn(json!({"type": "client_auth", "confirm": client_confirm}).to_string());
+    let mut auth = json!({"type": "client_auth", "confirm": client_confirm});
+    if want_lan {
+        auth["wantLan"] = json!(true);
+    }
+    send_fn(auth.to_string());
     let ok: Value = serde_json::from_str(&recv_fn())?;
     ensure!(ok["type"] == "auth_ok", "Expected auth_ok, got {ok}");
-    Ok(EstablishedSession {
+    let mut session = EstablishedSession {
         device_id: device_id.to_owned(),
         device_name: "test".to_owned(),
         recv: DirectionalCipher::new(&keys.h2c_key),
         send: DirectionalCipher::new(&keys.c2h_key),
-    })
+    };
+    let info = ok
+        .get("lanInfo")
+        .map(|frame| session.decrypt_json(frame.as_str().context("Expected encrypted LAN info")?))
+        .transpose()?;
+    Ok((session, info))
 }
