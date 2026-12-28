@@ -57,6 +57,8 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 	useEffect(() => {
 		const element = ref.current;
 		if (!element) return;
+		let touchY: number | undefined;
+		let pullingAway = false;
 
 		const metrics = () => ({
 			scrollHeight: element.scrollHeight,
@@ -70,7 +72,9 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 		const follow = () => {
 			if (frame.current) cancelAnimationFrame(frame.current);
 			frame.current = 0;
-			if (document.hidden) return;
+			// WebView may resize between touchstart and the first touchmove.
+			// Leave the viewport under the finger until the gesture ends.
+			if (document.hidden || touchY !== undefined) return;
 			const current = metrics();
 			if (!hasOverflow(current)) pinned.current = true;
 			if (pinned.current && !draggingScrollbar.current && distanceFromBottom(current) >= 1) {
@@ -89,7 +93,8 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 		const measure = () => {
 			measureFrame.current = 0;
 			const current = metrics();
-			pinned.current = isAtBottom(pinned.current, current);
+			// The first few pixels of a touch drag are inside the bottom slack.
+			if (!pullingAway) pinned.current = isAtBottom(pinned.current, current);
 			if (pinned.current && draggingScrollbar.current) landedInDrag.current = true;
 			publishAtBottom(isAtBottom(pinned.current, current));
 		};
@@ -114,6 +119,8 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 		};
 
 		const onPointerDown = (event: PointerEvent) => {
+			// Native panning cancels pointer events before the finger lifts.
+			if (event.pointerType === "touch") return;
 			if (isScrollbarPress(event.clientX, element.getBoundingClientRect().right)) {
 				// A drag that starts at the bottom must not be fought by auto-scroll,
 				// so stay paused until the button is released.
@@ -143,16 +150,31 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 			if (pinned.current) schedule();
 		};
 
-		const onTouchStart = () => {
+		const onTouchStart = (event: TouchEvent) => {
+			touchY = event.touches[0]?.clientY;
 			const current = metrics();
 			pinned.current = followsAfterGestureStart(pinned.current, current);
 			publishAtBottom(isAtBottom(pinned.current, current));
 		};
 
-		const onTouchEnd = () => {
+		// Moving the finger down reveals older messages. Pause before a resize
+		// from streaming or unfolding a history page can undo the native scroll.
+		const onTouchMove = (event: TouchEvent) => {
+			const y = event.touches[0]?.clientY;
+			if (y === undefined || touchY === undefined || y === touchY) return;
+			pullingAway = y > touchY;
+			touchY = y;
+			if (pullingAway) pinned.current = false;
+		};
+
+		const onTouchEnd = (event: TouchEvent) => {
+			touchY = event.touches[0]?.clientY;
+			if (touchY !== undefined) return;
+			pullingAway = false;
 			const current = metrics();
-			pinned.current = followsAfterScroll(current);
-			publishAtBottom(isAtBottom(pinned.current, current));
+			// A tap may have held back several streamed lines without a drag.
+			pinned.current = isAtBottom(pinned.current, current);
+			publishAtBottom(pinned.current);
 			if (pinned.current) schedule();
 		};
 
@@ -172,7 +194,9 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 		element.addEventListener("wheel", onWheel, { passive: true });
 		element.addEventListener("pointerdown", onPointerDown, { passive: true });
 		element.addEventListener("touchstart", onTouchStart, { passive: true });
+		element.addEventListener("touchmove", onTouchMove, { passive: true });
 		element.addEventListener("touchend", onTouchEnd, { passive: true });
+		element.addEventListener("touchcancel", onTouchEnd, { passive: true });
 		window.addEventListener("pointerup", onPointerUp);
 		// A cancelled pointer (the window losing it mid-drag) must end the drag too,
 		// or following would stay paused for the rest of the session.
@@ -182,7 +206,9 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 			element.removeEventListener("wheel", onWheel);
 			element.removeEventListener("pointerdown", onPointerDown);
 			element.removeEventListener("touchstart", onTouchStart);
+			element.removeEventListener("touchmove", onTouchMove);
 			element.removeEventListener("touchend", onTouchEnd);
+			element.removeEventListener("touchcancel", onTouchEnd);
 			window.removeEventListener("pointerup", onPointerUp);
 			window.removeEventListener("pointercancel", onPointerUp);
 			document.removeEventListener("visibilitychange", follow);
