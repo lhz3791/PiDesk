@@ -1,4 +1,4 @@
-import type { AgentEvent, ImageContent, TranscriptMessage } from "@shared/protocol/types";
+import type { AgentEvent, ImageContent, PiStatusPayload } from "@shared/protocol/types";
 
 import {
 	clearBackgroundSamplers,
@@ -21,7 +21,8 @@ export { deletePathSnapshot, forgetBackgroundSampler, getPathSnapshot, savePathS
 import { useUiStore } from "../../app/settings-store";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
-import { itemsFromMessages, nextId, toolsFromMessages } from "./model";
+import { nextId } from "./model";
+import { openTranscript, replayView } from "./lib/live-replay";
 
 /** Bound by createChatActions; replay folds through the store's own handler. */
 let bound: StoreApi;
@@ -76,6 +77,7 @@ function pickView(source: PiStore | SessionSnapshot): ViewFields {
 const sessionSnapshots = new Map<string, SessionSnapshot>();
 const sessionBuffers = new Map<string, BufferedEvent[]>();
 const overflowingSessions = new Set<string>();
+const replayedThrough = new Map<string, number>();
 /** A background session running for hours cannot grow the renderer without bound. */
 const MAX_BACKGROUND_EVENTS = 20_000;
 /**
@@ -282,6 +284,7 @@ function pumpReplay(): void {
  */
 export function queueLiveEvent(event: AgentEvent, at: number): boolean {
 	if (pumpingReplay || event.sessionKey === undefined) return false;
+	if (event.eventSeq !== undefined && event.eventSeq <= (replayedThrough.get(event.sessionKey) ?? 0)) return true;
 	if (replayKey !== event.sessionKey || replayQueue.length === 0) return false;
 	if (replayQueue.length >= MAX_BACKGROUND_EVENTS) {
 		overflowingSessions.add(event.sessionKey);
@@ -319,7 +322,12 @@ function snapshotFor(key: string | undefined): SessionSnapshot | undefined {
 }
 
 /** Recover deltas that arrived before a warm session became a pane. */
-export function restoredPane(key: string) {
+export function restoredPane(key: string, open?: PiStatusPayload) {
+	if (open?.liveReplay) {
+		replayedThrough.set(key, open.liveReplay.through);
+		overflowingSessions.delete(key);
+		return replayView(open.state, open.liveReplay, takeBufferedEvents(key));
+	}
 	const snap = snapshotFor(key);
 	if (!snap || snap.transcriptRead || overflowingSessions.has(key)) return;
 	let view = viewFromActive({ ...snap, loadingEarlier: false });
@@ -346,6 +354,7 @@ export function forgetSessionPath(path: string): void {
 }
 
 export function forgetSessionKey(key: string): void {
+	replayedThrough.delete(key);
 	if (replayKey === key) stopReplay();
 	const snap = sessionSnapshots.get(key);
 	if (snap?.sessionPath) {
@@ -365,6 +374,7 @@ export function forgetSessionKey(key: string): void {
 export function forgetAllSessions(): void {
 	stopReplay();
 	clearPathSnapshots();
+	replayedThrough.clear();
 	const keys = new Set([...sessionSnapshots.keys(), ...sessionBuffers.keys()]);
 	for (const key of keys) forgetSessionKey(key);
 	sessionSnapshots.clear();
@@ -390,7 +400,7 @@ export function discardSessionReplay(key: string | undefined): void {
  * snapshot, or overflowed buffer). Replay keeps arrival times so throughput is not
  * compressed into the moment the user switched back.
  */
-export function restoreSession(api: StoreApi, key: string | undefined): boolean {
+export function restoreSession(api: StoreApi, key: string | undefined, open?: PiStatusPayload): boolean {
 	const { get, set } = api;
 	// Back on screen: its rate is measured by the full sampler behind `liveRate`
 	// again, so the background one must not carry stale counters into the replay.
@@ -407,6 +417,13 @@ export function restoreSession(api: StoreApi, key: string | undefined): boolean 
 		overflowingSessions.delete(key);
 	}
 
+	const load = () => {
+		if (!open) return true;
+		if (key && open.liveReplay) replayedThrough.set(key, open.liveReplay.through);
+		if (open.transcript || open.liveReplay) set(openTranscript(open, events, useUiStore.getState().locale));
+		return !open.transcript;
+	};
+
 	if (snapshot && !overflowed) {
 		// A read interrupted by a switch must be issued again, even when the
 		// same session key is restored before the first reply arrives.
@@ -415,7 +432,7 @@ export function restoreSession(api: StoreApi, key: string | undefined): boolean 
 		if (snapshot.transcriptRead !== undefined) {
 			// Full history reload will supersede buffered events; avoid replaying them on top.
 			discardSessionReplay(key);
-			return true;
+			return load();
 		}
 		if (events.length > 0) {
 			// Fold the buffered events in slices (see `pumpReplay`); the first
@@ -431,7 +448,7 @@ export function restoreSession(api: StoreApi, key: string | undefined): boolean 
 	}
 
 	get().resetTranscript();
-	return true;
+	return load();
 }
 
 /**
@@ -453,27 +470,6 @@ export function markSessionUsed(path: string | undefined): void {
 		bound.set({ workspaces: { ...workspaces, [key]: { ...view, blankSessionPath: undefined } } });
 		break;
 	}
-}
-
-/**
- * Puts the stored transcript of an open on screen: the answer came back before
- * the process could report the session, carrying the file's messages.
- * `needsLoad` is false when the restored snapshot view already holds the
- * conversation.
- */
-export function applyStoredTranscript(
-	transcript: TranscriptMessage[] | undefined,
-	needsLoad: boolean,
-	meta?: { offset?: number; total?: number },
-): void {
-	if (!needsLoad || !transcript) return;
-	bound.set({
-		items: itemsFromMessages(transcript, useUiStore.getState().locale),
-		tools: toolsFromMessages(transcript),
-		transcriptOffset: meta?.offset ?? 0,
-		transcriptTotal: meta?.total ?? transcript.length,
-		loadingEarlier: false,
-	});
 }
 
 /** The echo replaces the optimistic row by its streaming mark. */

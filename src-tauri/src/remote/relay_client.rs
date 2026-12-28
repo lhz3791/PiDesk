@@ -21,6 +21,9 @@ use tungstenite::{
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
+const PING_INTERVAL: Duration = Duration::from_secs(25);
+const IDLE_TIMEOUT: Duration = PING_INTERVAL.saturating_mul(3);
+
 pub struct RelayClient {
     stop: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
@@ -39,13 +42,24 @@ impl RelayClient {
             let mut backoff = Duration::from_secs(1);
             while !stop_flag.load(SeqCst) {
                 host.set_relay_state("connecting", None);
-                match run_once(&host, &relay_url, &host_id, &secret, &stop_flag) {
+                let started = Instant::now();
+                match run_once(
+                    &host,
+                    &relay_url,
+                    &host_id,
+                    &secret,
+                    &stop_flag,
+                    IDLE_TIMEOUT,
+                ) {
                     Ok(()) => {
                         backoff = Duration::from_secs(1);
                     }
                     Err(err) => {
                         if stop_flag.load(SeqCst) {
                             break;
+                        }
+                        if started.elapsed() >= IDLE_TIMEOUT {
+                            backoff = Duration::from_secs(1);
                         }
                         host.set_relay_state("error", Some(err.to_string()));
                     }
@@ -160,7 +174,8 @@ fn run_once(
     relay_url: &str,
     host_id: &str,
     secret: &str,
-    stop: &Arc<AtomicBool>,
+    stop: &AtomicBool,
+    idle_timeout: Duration,
 ) -> anyhow::Result<()> {
     let mut ws = connect_relay(relay_url)?;
     if stop.load(SeqCst) {
@@ -181,15 +196,26 @@ fn run_once(
     let mut conns: HashMap<String, RemoteConnection> = HashMap::new();
     let mut registered = false;
     let mut last_ping = Instant::now();
+    let mut last_received = last_ping;
 
     while !stop.load(SeqCst) {
-        while let Ok(out) = relay_rx.try_recv() {
+        // A local proxy may keep accepting writes after its upstream has gone away.
+        // The registration deadline is fixed even if the peer sends control frames.
+        if !registered && last_received.elapsed() >= CONNECT_TIMEOUT {
+            close_all(&mut conns);
+            bail!("Relay registration timed out");
+        }
+        if registered && last_received.elapsed() >= idle_timeout {
+            close_all(&mut conns);
+            bail!("Relay heartbeat timed out");
+        }
+        for out in relay_rx.try_iter().take(512) {
             if ws.send(Message::Text(out.into())).is_err() {
                 close_all(&mut conns);
                 bail!("Relay send failed");
             }
         }
-        if last_ping.elapsed() >= Duration::from_secs(25) {
+        if last_ping.elapsed() >= PING_INTERVAL {
             last_ping = Instant::now();
             if ws.send(Message::Ping(Vec::new().into())).is_err() {
                 close_all(&mut conns);
@@ -209,7 +235,11 @@ fn run_once(
             }
         });
 
-        match ws.read() {
+        let incoming = ws.read();
+        if registered && incoming.is_ok() {
+            last_received = Instant::now();
+        }
+        match incoming {
             Ok(Message::Text(text)) => {
                 let Ok(frame) = serde_json::from_str::<Value>(text.as_str()) else {
                     continue;
@@ -217,6 +247,7 @@ fn run_once(
                 match frame["op"].as_str().unwrap_or_default() {
                     "registered" => {
                         registered = true;
+                        last_received = Instant::now();
                         if !stop.load(SeqCst) {
                             host.set_relay_state("connected", None);
                         }
@@ -319,6 +350,38 @@ mod tests {
         drop(listener);
         let res = connect_relay(&format!("wss://127.0.0.1:{port}/ws"));
         assert!(res.is_err());
+    }
+
+    #[test]
+    fn silent_tunnel_returns_to_reconnect_loop_even_if_tcp_stays_open() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            assert!(ws.read().unwrap().is_text());
+            ws.send(Message::Text(
+                json!({"op": "registered"}).to_string().into(),
+            ))
+            .unwrap();
+            // Remain connected but send nothing after registration.
+            let _ = ws.read();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let host = RemoteHost::load(dir.path().to_path_buf(), Default::default()).unwrap();
+        let result = run_once(
+            &host,
+            &url,
+            "test",
+            "",
+            &AtomicBool::new(false),
+            Duration::from_millis(250),
+        );
+        server.join().unwrap();
+        assert_eq!(result.unwrap_err().to_string(), "Relay heartbeat timed out");
     }
 
     #[test]

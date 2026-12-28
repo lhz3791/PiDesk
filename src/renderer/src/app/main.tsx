@@ -9,13 +9,15 @@ import { installErrorReporting } from "./error-report";
 import { installMobileBridge } from "./bridge-mobile";
 import { installTauriBridge } from "./bridge-tauri";
 import { installScrollbarReveal } from "../shared/lib/scroll-reveal";
+import { t } from "../i18n";
+import { usePiStore } from "./store";
 import { applyInitialUi } from "./settings-store";
 
 const container = document.getElementById("root");
 if (!container) throw new Error("Root container missing");
 
 function boot(root: HTMLElement): void {
-	if (installMobileBridge()) {
+	if (installMobileBridge((name) => usePiStore.getState().pushNotice("success", t("viewer.downloaded", { name })))) {
 		document.documentElement.dataset.remote = "mobile";
 	} else {
 		installTauriBridge();

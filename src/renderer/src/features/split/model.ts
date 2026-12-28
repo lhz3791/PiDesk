@@ -208,6 +208,8 @@ export function paneStatusLabel(
 }
 
 export interface SplitPane {
+	/** Queue sequenced deltas until the open reply supplies its replay boundary. */
+	joining?: boolean;
 	/** Distinguishes a closed pane from another open of the same path. */
 	openId: symbol;
 	/** The session file, which identifies the pane across process restarts. */

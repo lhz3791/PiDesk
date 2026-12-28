@@ -251,8 +251,9 @@ impl RemoteHost {
     }
 
     pub fn configure(self: &Arc<Self>, patch: &Value) -> Result<Value> {
-        {
-            let mut cfg = self.config.lock().unwrap();
+        let restart = {
+            let mut current = self.config.lock().unwrap();
+            let mut cfg = current.clone();
             if let Some(v) = patch["enabled"].as_bool() {
                 cfg.enabled = v;
             }
@@ -285,8 +286,18 @@ impl RemoteHost {
                 cfg.keep_alive_in_background = keep;
             }
             save_config(&self.path, &cfg)?;
+            // Changing the close policy or display name must not disconnect phones.
+            let restart = cfg.enabled != current.enabled
+                || cfg.lan_port != current.lan_port
+                || cfg.relay_url != current.relay_url
+                || cfg.relay_secret != current.relay_secret
+                || (cfg.enabled && self.runtime.lock().unwrap().lan.is_none());
+            *current = cfg;
+            restart
+        };
+        if restart {
+            self.apply_transport()?;
         }
-        self.apply_transport()?;
         let snapshot = self.status();
         self.emit_status();
         Ok(snapshot)

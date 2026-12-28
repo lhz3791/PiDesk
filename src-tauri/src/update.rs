@@ -113,6 +113,35 @@ pub fn install_linux_package(path: &Path) -> Result<()> {
     bail!("{detail}")
 }
 
+#[cfg(target_os = "linux")]
+fn linux_launcher(current: &Path) -> Result<&Path> {
+    use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
+
+    let installed = Path::new("/opt/PiDesk/pidesk-desktop");
+    let launcher = if current.starts_with("/opt/PiDesk/bin") && installed.is_file() {
+        installed
+    } else if current.is_file() {
+        current
+    } else {
+        // Rebuilding a running Cargo binary unlinks the old inode. Linux
+        // appends this marker to /proc/self/exe, even for same-version builds.
+        let path = current
+            .as_os_str()
+            .as_bytes()
+            .strip_suffix(b" (deleted)")
+            .context("Could not locate the PiDesk executable")?;
+        Path::new(std::ffi::OsStr::from_bytes(path))
+    };
+    let meta = launcher
+        .metadata()
+        .context("Could not locate the PiDesk executable")?;
+    ensure!(
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0,
+        "PiDesk is not executable"
+    );
+    Ok(launcher)
+}
+
 /**
  * Start a detached shell that waits for this process to exit, then launches
  * the installed wrapper. Starting the new copy while this one still holds the
@@ -121,19 +150,14 @@ pub fn install_linux_package(path: &Path) -> Result<()> {
 #[cfg(target_os = "linux")]
 pub fn schedule_relaunch(app: &AppHandle) -> Result<()> {
     let current = std::env::current_exe().context("Could not locate the running app")?;
-    let installed = Path::new("/opt/PiDesk/pidesk-desktop");
-    let launcher = if current.starts_with("/opt/PiDesk/bin") && installed.is_file() {
-        installed.to_path_buf()
-    } else {
-        current
-    };
+    let launcher = linux_launcher(&current)?;
     let pid = std::process::id().to_string();
-    let launcher = launcher.to_string_lossy().into_owned();
     let mut command = Command::new("/bin/sh");
     command
         .arg("-c")
         .arg("while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; exec \"$2\"")
-        .args(["sh", &pid, &launcher])
+        .args(["sh", &pid])
+        .arg(launcher)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -364,6 +388,23 @@ pub fn schedule_relaunch(_app: &AppHandle) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn relaunch_finds_a_rebuilt_binary_and_rejects_a_missing_replacement() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir()?;
+        let binary = temp.path().join("pidesk-tauri");
+        let replaced = temp.path().join("pidesk-tauri (deleted)");
+        assert!(linux_launcher(&replaced).is_err());
+        std::fs::write(&binary, b"build")?;
+        assert!(linux_launcher(&replaced).is_err());
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755))?;
+        assert_eq!(linux_launcher(&replaced)?, binary);
+        assert_eq!(linux_launcher(&binary)?, binary);
+        Ok(())
+    }
 
     #[test]
     fn accepts_only_platform_packages_inside_the_update_cache() {

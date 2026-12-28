@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,6 +8,8 @@ import {
 	mobileHistoryContent,
 	type MobileNativeBridge,
 } from "../src/renderer/src/app/bridge-mobile";
+import { FilePane } from "../src/renderer/src/features/viewer/components/FilePane";
+import { t } from "../src/renderer/src/i18n";
 import type { DesktopFrame } from "../src/shared/protocol/desktop";
 import type { PiBridge } from "../src/shared/protocol/types";
 
@@ -14,6 +18,37 @@ describe("mobile bridge", () => {
 
 	afterEach(() => {
 		(globalThis as { window?: unknown }).window = originalWindow;
+	});
+
+	it("offers a phone download, reports completed saves and explains older hosts", async () => {
+		const view = () => renderToStaticMarkup(createElement(FilePane, { path: "/work/a.zip", onClose: vi.fn() }));
+		expect(view()).toContain(t("viewer.open"));
+		const saved = vi.fn();
+		const globals: Record<string, unknown> = {};
+		const native: MobileNativeBridge = {
+			connect: vi.fn(),
+			historyContent: vi.fn(),
+			dispatch: (frame) => {
+				const { channel, args, id } = JSON.parse(frame) as { channel: string; args: string[]; id: string };
+				expect(channel).toBe("pi:open-path");
+				const receive = globals.__pideskReceive as (frame: DesktopFrame) => void;
+				if (args[0] === "/work/a.zip") {
+					receive({ kind: "event", channel: "mobile:downloaded", payload: "a.zip" });
+					receive({ kind: "reply", id });
+				} else {
+					receive({ kind: "reply", id, error: "Operation not allowed over remote access" });
+				}
+			},
+		};
+		globals.__PIDESK_MOBILE__ = native;
+		(globalThis as { window?: unknown }).window = globals;
+		installMobileBridge(saved);
+		expect(view()).toContain(t("viewer.download"));
+		const pi = globals.pi as PiBridge;
+		await pi.openPath("/work/a.zip");
+		expect(saved).toHaveBeenCalledWith("a.zip");
+		await expect(pi.openPath("/work/old.zip")).rejects.toThrow(t("viewer.downloadUpdate"));
+		expect(saved).toHaveBeenCalledTimes(1);
 	});
 
 	it("installs window.pi, correlates requests, forwards events, and decodes history bytes", async () => {

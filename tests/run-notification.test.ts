@@ -37,7 +37,7 @@ function ready(key: string, file: string): PiStatusPayload {
 	return { status: "ready", sessionKey: key, sessionPath: file, cwd: "/w" };
 }
 
-const settleA: AgentEvent = { type: "agent_settled", sessionKey: "k-a", sessionPath: "/a.jsonl" };
+const settleA: AgentEvent = { type: "agent_settled", sessionKey: "k-a", sessionPath: "/a.jsonl", cwd: "/w" };
 const settleB: AgentEvent = { type: "agent_settled", sessionKey: "k-b", sessionPath: "/b.jsonl" };
 
 const bridge = {
@@ -114,6 +114,9 @@ describe("run completion notification", () => {
 		expect(bridge.notify).toHaveBeenCalledWith({
 			title: "Work finished · w",
 			body: "now run the tests",
+			sessionKey: "k-a",
+			sessionPath: "/a.jsonl",
+			cwd: "/w",
 		});
 	});
 
@@ -126,6 +129,9 @@ describe("run completion notification", () => {
 		expect(bridge.notify).toHaveBeenCalledWith({
 			title: "Work finished",
 			body: "now run the tests",
+			sessionKey: "k-a",
+			sessionPath: "/a.jsonl",
+			cwd: "/w",
 		});
 	});
 
@@ -145,6 +151,9 @@ describe("run completion notification", () => {
 		expect(bridge.notify).toHaveBeenCalledWith({
 			title: "Work finished",
 			body: "now run the tests",
+			sessionKey: "k-a",
+			sessionPath: "/a.jsonl",
+			cwd: "/w",
 		});
 	});
 
@@ -160,12 +169,15 @@ describe("run completion notification", () => {
 		const store = await freshStore();
 		await switchedToB(store);
 
-		store.getState().handleEvent({ type: "agent_settled", sessionKey: "k-a", sessionPath: "/a.jsonl" });
+		store.getState().handleEvent(settleA);
 
 		expect(bridge.notify).toHaveBeenCalledTimes(1);
 		expect(bridge.notify).toHaveBeenCalledWith({
 			title: "Work finished",
 			body: "now run the tests",
+			sessionKey: "k-a",
+			sessionPath: "/a.jsonl",
+			cwd: "/w",
 		});
 	});
 
@@ -179,6 +191,8 @@ describe("run completion notification", () => {
 		expect(bridge.notify).toHaveBeenCalledWith({
 			title: "Work finished",
 			body: "write the docs",
+			sessionKey: "k-b",
+			sessionPath: "/b.jsonl",
 		});
 	});
 

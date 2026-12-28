@@ -148,10 +148,25 @@ export class MobileTransport implements Pick<TauriTransport, "request" | "send" 
 }
 
 /** Installs the Android remote bridge onto `window.pi` when running inside the mobile shell. */
-export function installMobileBridge(): boolean {
+export function installMobileBridge(onDownloaded?: (name: string) => void): boolean {
 	const native = mobileNative();
 	const globals = mobileGlobals();
 	if (!native || !globals) return false;
-	(globals as Window & { pi?: PiBridge }).pi = createTauriBridge(new MobileTransport(native), () => Promise.resolve());
+	const transport = new MobileTransport(native);
+	if (onDownloaded) transport.subscribe("mobile:downloaded", onDownloaded);
+	const bridge = createTauriBridge(transport);
+	bridge.openPath = async (target) => {
+		try {
+			await transport.request("pi:open-path", [target]);
+		} catch (error) {
+			if (error instanceof Error && error.message === "Operation not allowed over remote access") {
+				throw new Error(t("viewer.downloadUpdate"), { cause: error });
+			}
+			throw new Error(t(/^(?:https?:\/\/|mailto:)/i.test(target) ? "viewer.linkFailed" : "viewer.downloadFailed"), {
+				cause: error,
+			});
+		}
+	};
+	(globals as Window & { pi?: PiBridge }).pi = bridge;
 	return true;
 }

@@ -22,7 +22,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class DeviceStore(context: Context) {
     private val file = File(context.filesDir, "bound-hosts.enc")
-    private val _hosts = MutableStateFlow(load())
+    private val _hosts = MutableStateFlow(load().pinnedFirst())
     val hosts: StateFlow<List<BoundHost>> = _hosts.asStateFlow()
 
     private fun masterKey(): SecretKey {
@@ -58,7 +58,10 @@ class DeviceStore(context: Context) {
     }
 
     @Synchronized
-    private fun save(next: List<BoundHost>) {
+    private fun edit(transform: (List<BoundHost>) -> List<BoundHost>) {
+        // Connection callbacks and gestures must both operate on the latest list.
+        val next = transform(_hosts.value).pinnedFirst()
+        if (next == _hosts.value) return
         val plain = remoteJson.encodeToString(next).toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, masterKey())
@@ -70,22 +73,18 @@ class DeviceStore(context: Context) {
             file.writeBytes(blob)
             tmp.delete()
         }
-        _hosts.value = next.sortedWith(compareByDescending<BoundHost> { it.pinned }.thenBy { it.alias.lowercase() })
+        _hosts.value = next
     }
 
-    fun upsert(host: BoundHost) {
-        val next = _hosts.value.filterNot { it.hostId == host.hostId } + host
-        save(next)
+    fun upsert(host: BoundHost) = edit { it.withPairedHost(host) }
+
+    fun move(hostId: String, targetId: String) = edit { it.moveHost(hostId, targetId) }
+
+    fun update(hostId: String, transform: (BoundHost) -> BoundHost) = edit { hosts ->
+        hosts.map { if (it.hostId == hostId) transform(it) else it }
     }
 
-    fun update(hostId: String, transform: (BoundHost) -> BoundHost) {
-        val next = _hosts.value.map { if (it.hostId == hostId) transform(it) else it }
-        save(next)
-    }
-
-    fun remove(hostId: String) {
-        save(_hosts.value.filterNot { it.hostId == hostId })
-    }
+    fun remove(hostId: String) = edit { hosts -> hosts.filterNot { it.hostId == hostId } }
 
     fun get(hostId: String): BoundHost? = _hosts.value.find { it.hostId == hostId }
 

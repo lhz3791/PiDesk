@@ -1,5 +1,7 @@
 //! Run events are recorded before forwarding, so a renderer reload cannot
 //! lose the active flags, queues or a pending crash recovery.
+mod live_replay;
+
 use crate::{
     agent::{Agent, Agents},
     rpc::Incoming,
@@ -17,6 +19,7 @@ use std::{
 
 #[derive(Default)]
 pub struct Run {
+    live: live_replay::LiveReplay,
     pub streaming: bool,
     pub submitting: bool,
     pub compacting: bool,
@@ -34,12 +37,17 @@ fn queued(q: &Value) -> bool {
         .any(|k| q[k].as_array().is_some_and(|v| !v.is_empty()))
 }
 impl Run {
+    pub(crate) fn live_replay(&self) -> Value {
+        self.live.snapshot()
+    }
+
     pub fn pause_retry(&mut self) {
         self.retry = None;
     }
     /// Clears run-activity flags after an explicit `abort` has been confirmed
     /// idle by pi, without touching blocking dialog or replay guards.
     pub fn clear_stopped(&mut self) {
+        self.live.clear();
         self.streaming = false;
         self.compacting = false;
         self.submitting = false;
@@ -215,6 +223,13 @@ impl Agents {
         let mut out = Vec::with_capacity(records.len());
         for mut v in records {
             Agent::tag_with(&mut v, &key, path.as_deref());
+            // Alerts can outlive the process and its workspace listing.
+            if matches!(
+                v["type"].as_str(),
+                Some("agent_start" | "agent_end" | "agent_settled")
+            ) {
+                v["cwd"] = json!(a.cwd);
+            }
             let mut retry = None;
             let mut journal_update = None;
             match v["type"].as_str().unwrap_or_default() {
@@ -279,6 +294,15 @@ impl Agents {
                 out.push(event)
             }
         }
+        for event in &mut out {
+            self.events.history.event(event);
+        }
+        {
+            let mut run = a.run.lock().unwrap();
+            for event in &mut out {
+                run.live.record(event);
+            }
+        }
         self.events.emit("pi:event", Value::Array(out));
     }
     pub fn receive(self: Arc<Self>, a: Arc<Agent>, generation: u64, rx: mpsc::Receiver<Incoming>) {
@@ -311,6 +335,7 @@ impl Agents {
                         r.dialogs.insert(id.into());
                     }
                     a.tag(&mut request);
+                    request["cwd"] = json!(a.cwd);
                     self.events.emit("pi:extension-ui", request);
                 }
                 Incoming::Closed => {

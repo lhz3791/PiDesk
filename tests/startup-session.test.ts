@@ -1,14 +1,13 @@
-/**
- * Startup session selection.
- *
- * Launching the app opens a blank conversation in the folder it reopens, so the
- * first thing on screen takes a prompt; the conversations that folder holds stay
- * one click away in the rail. The exception is a view another window already
- * opened — a second window joins it instead of starting a chat of its own.
- */
+/** Startup follows work in progress and otherwise leaves saved history in the rail. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { PiStatusPayload, SessionState, SessionSummary, StartOptions } from "../src/shared/protocol/types";
+import type {
+	AgentEvent,
+	PiStatusPayload,
+	SessionState,
+	SessionSummary,
+	StartOptions,
+} from "../src/shared/protocol/types";
 
 const newest: SessionSummary = {
 	path: "/new.jsonl",
@@ -48,9 +47,10 @@ function sessionState(sessionFile: string | undefined): SessionState {
 const bridge = {
 	getBootstrap: vi.fn(),
 	onStatus: vi.fn(() => () => {}),
-	onEvent: vi.fn(() => () => {}),
+	onEvent: vi.fn<(listener: (event: AgentEvent) => void) => () => void>(),
 	onExtensionUi: vi.fn(() => () => {}),
 	onStderr: vi.fn(() => () => {}),
+	onRelaunch: vi.fn(),
 	onSessionOpen: vi.fn(() => () => {}),
 	onSessionsChanged: vi.fn(() => () => {}),
 	onUiSettings: vi.fn(() => () => {}),
@@ -322,7 +322,7 @@ describe("startup session", () => {
 		expect(usePiStore.getState().status).toBe("ready");
 	});
 
-	it("keeps the running dots of the runs the old window left streaming", async () => {
+	it("opens a streaming row from an older host and keeps its running dot", async () => {
 		// A restart takes back an app that was still draining: its agents kept
 		// streaming, and this renderer never saw the `agent_start` that would light
 		// the row's dot. Main names the sessions that are still in flight.
@@ -339,6 +339,8 @@ describe("startup session", () => {
 		await usePiStore.getState().initialize();
 
 		expect(usePiStore.getState().runningSessions).toEqual({ [older.path]: true });
+		expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ cwd: "/w", sessionPath: older.path });
+		expect(usePiStore.getState().activePath).toBe(older.path);
 	});
 
 	it("adopts the running dots of the host a reconnect moved to", async () => {
@@ -375,5 +377,122 @@ describe("startup session", () => {
 		expect(bridge.start).toHaveBeenCalledTimes(1);
 		expect(store.getState().activeSessionKey).toBe("k-peer");
 		expect(store.getState().activePath).toBe("/peer.jsonl");
+	});
+});
+
+describe.each([
+	["pi", "/live.jsonl"],
+	["opencode", "acp://opencode/live"],
+	["codex", "acp://codex/live"],
+] as const)("%s launch", (id, sessionPath) => {
+	const target = { cwd: "/other", sessionPath };
+	const live: PiStatusPayload = {
+		...target,
+		status: "ready",
+		sessionKey: "live",
+		state: { ...sessionState(sessionPath), isStreaming: true },
+		transcript: [{ role: "user", content: "working", timestamp: 1 }],
+	};
+	const idle = { status: "ready", sessionKey: "idle", sessionPath: newest.path, state: sessionState(newest.path) };
+
+	async function launch(options: object) {
+		bridge.getBootstrap.mockResolvedValue({
+			cwd: "/w",
+			sessions: [newest],
+			activeView: idle,
+			platform: "linux",
+			workspaces: ["/w", "/other"].map((cwd) => ({ key: cwd, cwd, label: cwd })),
+			...options,
+		});
+		bridge.listSessions.mockResolvedValue([]);
+		vi.resetModules();
+		const { usePiStore } = await import("../src/renderer/src/app/store");
+		await usePiStore.getState().initialize();
+		return usePiStore;
+	}
+
+	it("opens the live project even before its first row is listed and when the default is unavailable", async () => {
+		Object.assign(window, { __TAURI__: { core: {} } });
+		bridge.start.mockResolvedValueOnce(live);
+		const store = await launch({
+			startupSession: target,
+			runningSessions: [sessionPath],
+			defaultHarness: id === "pi" ? "codex" : "pi",
+			runtimeMissing: id !== "pi",
+		});
+		expect(bridge.start).toHaveBeenCalledExactlyOnceWith(target);
+		expect(store.getState()).toMatchObject({
+			activeSessionKey: "live",
+			activeWorkspaceKey: "/other",
+			activeHarness: id,
+			activePath: sessionPath,
+			session: { isStreaming: true },
+			items: [{ text: "working" }],
+		});
+	});
+
+	it("falls back to the default kernel if the run disappears during startup", async () => {
+		const fallback = id === "pi" ? "opencode" : "pi";
+		bridge.start.mockRejectedValueOnce(new Error("Session is gone"));
+		const store = await launch({ defaultHarness: fallback, startupSession: target });
+		expect(bridge.start).toHaveBeenCalledTimes(2);
+		expect(bridge.start).toHaveBeenLastCalledWith({ cwd: "/w", ...(fallback === "pi" ? {} : { harnessId: fallback }) });
+		expect(store.getState()).toMatchObject({ status: "ready", activeHarness: fallback, items: [] });
+	});
+
+	it("keeps an already selected run without opening it twice", async () => {
+		const store = await launch({ startupSession: target, activeView: live });
+		expect(bridge.start).not.toHaveBeenCalled();
+		expect(store.getState()).toMatchObject({ activeHarness: id, activeSessionKey: "live" });
+	});
+
+	it("keeps events received while the desktop is loading its active view", async () => {
+		const delta = (eventSeq: number, delta: string): AgentEvent => ({
+			type: "message_update",
+			sessionKey: "live",
+			sessionPath,
+			eventSeq,
+			assistantMessageEvent: { type: "thinking_delta", contentIndex: 0, delta },
+		});
+		bridge.getBootstrap.mockImplementationOnce(async () => {
+			const receive = bridge.onEvent.mock.calls[0]?.[0];
+			receive?.(delta(1, "duplicate"));
+			receive?.(delta(2, " two"));
+			return {
+				cwd: "/w",
+				sessions: [],
+				startupSession: target,
+				activeView: { ...live, liveReplay: { through: 1, events: [delta(1, "one")] } },
+			};
+		});
+		const store = await launch({});
+		expect(store.getState().streaming?.thinking).toBe("one two");
+		expect(bridge.start).not.toHaveBeenCalled();
+	});
+
+	it("opens a blank in the default kernel when only idle history remains", async () => {
+		const store = await launch({ defaultHarness: id, startupSession: null, runningSessions: [] });
+		expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ cwd: "/w", ...(id === "pi" ? {} : { harnessId: id }) });
+		expect(store.getState()).toMatchObject({ activeHarness: id, activePath: undefined, items: [] });
+	});
+
+	it("switches a hidden window to the run and opens a blank on the next idle relaunch", async () => {
+		const store = await launch({ defaultHarness: id, startupSession: null });
+		const relaunch = bridge.onRelaunch.mock.calls[0]![0];
+		const switchSession = vi.fn().mockResolvedValue(live);
+		const newSession = vi
+			.fn()
+			.mockResolvedValue({ status: "ready", sessionKey: "fresh", state: sessionState(undefined) });
+		Object.assign(window.pi, { switchSession, newSession });
+		relaunch(target);
+		await vi.waitFor(() => expect(store.getState().activeSessionKey).toBe("live"));
+		store.getState().openPreview("readme.md");
+		relaunch(target);
+		expect(store.getState().previewPath).toBeNull();
+		expect(switchSession).toHaveBeenCalledExactlyOnceWith(sessionPath, "/other");
+		store.getState().handleEvent({ type: "agent_settled", sessionKey: "live", sessionPath });
+		relaunch(null);
+		await vi.waitFor(() => expect(store.getState().activeSessionKey).toBe("fresh"));
+		expect(store.getState().items).toEqual([]);
 	});
 });

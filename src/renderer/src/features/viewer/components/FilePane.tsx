@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage } from "@shared/domain/errors";
 import type { FilePreview } from "@shared/protocol/types";
 
+import { isMobileRemote } from "../../../app/bridge-mobile";
 import { useT } from "../../../i18n";
 import { formatFileSize } from "../../../shared/lib/file-size";
 import { highlightCode } from "../../../shared/lib/highlight";
@@ -10,7 +11,15 @@ import { detectLineEnding, toLineFeeds, withLineEnding, type LineEnding } from "
 import { lastPathSegment } from "../../../shared/lib/path";
 import { useEscapeToClose } from "../../../shared/lib/use-dismiss";
 import { usePiStore } from "../../../app/store";
-import { AudioPlayer, CheckIcon, CrossIcon, OpenExternalIcon, PencilIcon, UndoIcon } from "../../../shared/ui";
+import {
+	AudioPlayer,
+	CheckIcon,
+	CrossIcon,
+	DownloadIcon,
+	OpenExternalIcon,
+	PencilIcon,
+	UndoIcon,
+} from "../../../shared/ui";
 
 /** One text preview. Highlighting runs once per content, not per render. */
 const TextView = memo(function TextView({ content, language }: { content: string; language?: string }) {
@@ -90,6 +99,8 @@ export function FileEditor({
 /** The workspace file inline in the main area, where the transcript otherwise is. */
 export function FilePane({ path, onClose }: { path: string; onClose: () => void }) {
 	const t = useT();
+	const mobile = isMobileRemote();
+	const openLabel = t(mobile ? "viewer.download" : "viewer.open");
 	const [preview, setPreview] = useState<FilePreview | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [editing, setEditing] = useState(false);
@@ -231,11 +242,15 @@ export function FilePane({ path, onClose }: { path: string; onClose: () => void 
 							) : null}
 							<button
 								className="link-button icon-button"
-								aria-label={t("viewer.open")}
-								title={t("viewer.open")}
-								onClick={() => void window.pi.openPath(path)}
+								aria-label={openLabel}
+								title={openLabel}
+								onClick={() => {
+									void window.pi.openPath(path).catch((error: unknown) => {
+										usePiStore.getState().pushNotice("error", errorMessage(error));
+									});
+								}}
 							>
-								<OpenExternalIcon />
+								{mobile ? <DownloadIcon /> : <OpenExternalIcon />}
 							</button>
 						</>
 					)}

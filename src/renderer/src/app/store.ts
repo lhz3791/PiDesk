@@ -144,13 +144,20 @@ export const usePiStore = create<PiStore>((set, get) => {
 		initialize() {
 			initializePromise ??= (async () => {
 				const bridge = window.pi;
+				// The running view can advance while bootstrap reads its history.
+				if (!bridgeListenersAttached) {
+					bridgeListenersAttached = true;
+					attachBridgeListeners(api);
+				}
+
 				const bootstrap = await bridge.getBootstrap();
+				const { target, ...initial } = startupState(bootstrap);
 				const activeWorkspaceKey = bootstrap.activeWorkspace ?? bootstrap.cwd;
 				const list = bootstrap.workspaces ?? [];
 				const archivedSessions = bootstrap.archivedSessions ?? [];
 				set({
 					bootstrap,
-					...startupState(bootstrap),
+					...initial,
 					cwd: bootstrap.cwd,
 					workspaces: viewsOf(list, activeWorkspaceKey, bootstrap.sessions, archivedSessions),
 					workspaceOrder: list.map((entry) => entry.key),
@@ -168,30 +175,22 @@ export const usePiStore = create<PiStore>((set, get) => {
 					if (entry.key !== activeWorkspaceKey) void get().refreshWorkspaceSessions(entry.key);
 				}
 
-				if (!bridgeListenersAttached) {
-					bridgeListenersAttached = true;
-					attachBridgeListeners(get);
-				}
-
-				// A second window (or a reloaded page) joins the session the app is
-				// already showing instead of opening its own: a normal start here would
-				// move the shared agent away from the first window's conversation.
-				if (!get().activeSessionKey && bootstrap.activeView) {
-					await get().handleSessionOpen(bootstrap.activeView);
-				}
-
-				// Reserve the blank native session without starting pi or its MCP children.
-				// A reloaded view already owns its session and must never replace it.
 				const native = Boolean(tauriCore());
-				if (!get().activeSessionKey) {
-					const startupHarness = get().activeHarness;
-					if (needsSetup(bootstrap, startupHarness)) set(missingRuntimePatch(false));
+				if (!get().activeSessionKey && target) {
+					if ("status" in target) await get().handleSessionOpen(target);
+					else await get().start(target);
+				}
+
+				// Reserve a native blank without booting Pi, including after a stale live open.
+				if (!get().activeSessionKey && !get().opening && get().bootstrap === bootstrap) {
+					const id = bootstrap.defaultHarness ?? defaultHarness();
+					if (id !== get().activeHarness)
+						set({ activeHarness: id, activeCapabilities: harnessCapabilities(id, get().harnesses) });
+					if (needsSetup(bootstrap, id)) set(missingRuntimePatch(false));
 					else
 						await get().start({
 							cwd: bootstrap.cwd,
-							...(get().activeCapabilities.dormantPreview
-								? { defer: native || undefined }
-								: { harnessId: startupHarness }),
+							...(get().activeCapabilities.dormantPreview ? { defer: native || undefined } : { harnessId: id }),
 						});
 				}
 

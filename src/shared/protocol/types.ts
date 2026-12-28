@@ -346,6 +346,8 @@ export type TranscriptMessage = (
 // ---------------------------------------------------------------------------
 
 export interface BaseEvent {
+	/** Orders live events relative to a session open, even when replies overtake them. */
+	eventSeq?: number;
 	type: string;
 	/**
 	 * Which pi process emitted this event. One process runs one session, and
@@ -353,6 +355,8 @@ export interface BaseEvent {
 	 * sessions out of the open transcript.
 	 */
 	sessionKey?: string;
+	/** Workspace of a run or dialog, for alerts that outlive the process. */
+	cwd?: string;
 	/** Session file of the emitting process, once pi has reserved one. */
 	sessionPath?: string;
 }
@@ -621,6 +625,8 @@ export interface ExtensionUiResponse {
 export type PiStatus = "starting" | "ready" | "reconnecting" | "error" | "stopped" | "stopping";
 
 export interface PiStatusPayload {
+	/** Unfinished assistant and tool previews absent from the stored transcript. */
+	liveReplay?: { through: number; events: AgentEvent[] };
 	status: PiStatus;
 	/** The old key was retired by an in-process switch. */
 	retired?: boolean;
@@ -794,6 +800,12 @@ export interface WorkspaceBrowse {
 	completion: WorkspaceCompletion;
 }
 
+/** Live work selected by the host, including sessions outside the listed workspace. */
+export interface StartupSession {
+	cwd: string;
+	sessionPath: string;
+}
+
 export interface BootstrapPayload {
 	cwd: string;
 	runtime?: PiRuntimeInfo;
@@ -815,6 +827,7 @@ export interface BootstrapPayload {
 	 * attaches to a running app.
 	 */
 	activeView?: PiStatusPayload;
+	startupSession?: StartupSession | null;
 	/**
 	 * Session files whose process is streaming a run right now.
 	 */
@@ -1219,6 +1232,9 @@ export type QuickCommitResult =
 
 /** Content of an OS notification (title plus one line of body text). */
 export interface SystemNotification {
+	sessionKey?: string;
+	sessionPath?: string;
+	cwd?: string;
 	title: string;
 	body: string;
 }
@@ -1307,6 +1323,8 @@ export interface PiBridge {
 	onStderr(listener: (line: StderrLine) => void): () => void;
 	/** Another view of this app moved the shared agent to a session. */
 	onSessionOpen(listener: (payload: PiStatusPayload) => void): () => void;
+	/** A second launch brought back a desktop window previously closed to the background. */
+	onRelaunch?(listener: (session: StartupSession | null) => void): () => void;
 	/** A session file changed outside the live event stream (archive, delete, rename). */
 	onSessionsChanged(listener: (payload: SessionsChangedPayload) => void): () => void;
 	/** The appearance was changed by another view of this app. */
@@ -1352,7 +1370,7 @@ export interface PiBridge {
 	checkAppUpdate(): Promise<AppUpdateCheckResult>;
 	/** Downloads, verifies and installs the newest PiDesk package. */
 	installAppUpdate(): Promise<AppUpdateInstallResult>;
-	/** Relaunches the installed PiDesk build after an update was installed. */
+	/** Relaunches the installed PiDesk build, with or without a preceding update. */
 	restartForUpdate(): Promise<void>;
 
 	listSkills(kernel: KernelId, cwd: string): Promise<SkillSummary[]>;

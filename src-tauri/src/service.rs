@@ -4,6 +4,7 @@ mod kernels;
 mod preview;
 mod quick_commit;
 mod remote_api;
+mod startup;
 use crate::{agent::Agents, files, git, remote::RemoteHost, string, tools::Tools};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
@@ -35,14 +36,7 @@ impl Events {
     pub fn remove_remote_sink(&self, id: &str) {
         self.remote_sinks.lock().unwrap().remove(id);
     }
-    pub fn emit(&self, channel: &str, mut payload: Value) {
-        if channel == "pi:event" {
-            if let Some(batch) = payload.as_array_mut() {
-                for event in batch {
-                    self.history.event(event);
-                }
-            }
-        }
+    pub fn emit(&self, channel: &str, payload: Value) {
         // json! serializes embedded Values by reference, duplicating the tree.
         let mut frame = json!({"kind":"event","channel":channel});
         frame["payload"] = payload;
@@ -197,48 +191,6 @@ impl Service {
             });
         }
     }
-    fn bootstrap(&self) -> Result<Value> {
-        let _guard = self.workspaces.lock().unwrap();
-        let mut v = self.tools.run("pi:get-bootstrap", json!([]))?;
-        v["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
-        self.set_roots(&v["workspaces"])?;
-        let cwd = string(&v["cwd"])?.to_owned();
-        v["sessions"] = self.list_all_sessions(&cwd);
-        v["archivedSessions"] = self.agents.sessions.list(&cwd, true);
-        *self.active.lock().unwrap() = cwd.clone();
-        if v["runtime"].is_object() {
-            self.agents
-                .runtimes
-                .lock()
-                .unwrap()
-                .insert(cwd, v["runtime"].clone());
-        }
-        v["harnesses"] = json!(crate::harness::probe_all(
-            v.get("runtime").filter(|r| r.is_object())
-        ));
-        let ui = crate::settings::get_ui_settings(&self.profile);
-        v["defaultHarness"] = ui["defaultHarness"].clone();
-        if let Some(a) = self.agents.active() {
-            let mut view = a.describe()?;
-            if view["dormant"] == true && a.harness == crate::harness::HarnessId::Pi {
-                if let Some(path) = a.file() {
-                    crate::transcript::attach_transcript_tail(
-                        &mut view,
-                        self.agents.stored_messages(&path)?,
-                    );
-                }
-            }
-            v["activeView"] = view;
-        }
-        v["runningSessions"] = json!(self
-            .agents
-            .all()
-            .iter()
-            .filter(|a| a.run.lock().unwrap().streaming)
-            .filter_map(|a| a.file())
-            .collect::<Vec<_>>());
-        Ok(v)
-    }
     fn open(&self, channel: &str, args: &Value) -> Result<Value> {
         let background = channel == "pi:open-background";
         let (dir, opts) = match channel {
@@ -256,7 +208,13 @@ impl Service {
             ),
         };
         let cwd = self.root(dir)?;
-        let result = self.agents.open(&cwd, &opts, background)?;
+        let mut result = self.agents.open(&cwd, &opts, background)?;
+        if result["status"] == "ready" && opts["sessionPath"].is_string() {
+            let agent = self
+                .agents
+                .resolve_target(Some(string(&result["sessionKey"])?))?;
+            self.agents.attach_open_view(&agent, &mut result, false)?;
+        }
         if !background && result["status"] != "error" {
             *self.active.lock().unwrap() = cwd;
         }
@@ -287,7 +245,7 @@ impl Service {
         let _permit = self.kernels.permit(channel)?;
         let first = &args[0];
         match channel {
-            "pi:get-bootstrap" => self.bootstrap(),
+            "pi:get-bootstrap" => self.bootstrap(true),
             "pi:get-ui-settings" => {
                 let v = crate::settings::get_ui_settings(&self.profile);
                 self.agents.english.store(v["locale"] == "en", SeqCst);

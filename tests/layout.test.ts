@@ -987,6 +987,12 @@ describe("settings app update", () => {
 		expect(rule(".settings-update:disabled")).toContain("text-align: right");
 		expect(rule('.settings-update[aria-busy="true"]')).toContain("cursor: progress");
 	});
+
+	it("keeps a disabled restart action visually inactive", () => {
+		expect(rule(".settings-link:disabled")).toContain("color: var(--text-muted)");
+		expect(rule(".settings-link:disabled")).toContain("cursor: default");
+		expect(rule(".settings-link:hover:not(:disabled)")).toContain("background: var(--accent-soft)");
+	});
 });
 
 describe("settings popover", () => {
@@ -1843,6 +1849,12 @@ describe("multi-harness layout contracts", () => {
 		expect(rule(".remote-device-unlink:hover")).toContain("color: var(--danger-text)");
 	});
 
+	it("keeps mobile harness icons and names on one row without WebView subgrid support", () => {
+		const menu = '[data-remote="mobile"] .strip-menu[data-kind="harness"]';
+		expect(rule(`${menu} .strip-menu-item`)).toContain("display: flex");
+		expect(rule(".strip-menu-item")).toContain("align-items: center");
+		expect(rule(`${menu} .strip-menu-name`)).toContain("white-space: nowrap");
+	});
 	it("keeps safe-area bottom padding and touch ergonomics for the mobile remote shell", () => {
 		expect(rule('[data-remote="mobile"] .composer')).toContain("env(safe-area-inset-bottom)");
 		expect(rule('[data-remote="mobile"] .composer-inner')).toContain("padding: 0 8px");

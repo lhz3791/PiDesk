@@ -8,12 +8,12 @@ import dev.pidesk.mobile.protocol.RemoteEvent
 import dev.pidesk.mobile.protocol.TransportKind
 import dev.pidesk.mobile.protocol.remoteJson
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -232,11 +232,15 @@ private suspend fun openPairingSocket(
     throw (lastError ?: IllegalStateException("Host unreachable"))
 }
 
+private const val INITIAL_RETRY_MS = 30_000L
+private const val MAX_RETRY_MS = 300_000L
+
 class RemoteClient(
     initialHost: BoundHost,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val onConnected: (BoundHost) -> Unit = {},
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     @Volatile
     private var host: BoundHost = initialHost
 
@@ -257,6 +261,7 @@ class RemoteClient(
     @Volatile private var sendCipher: RemoteCrypto.DirectionalCipher? = null
     @Volatile private var activeSocket: RawSocket? = null
     @Volatile private var closed = false
+    @Volatile private var retrySignal = CompletableDeferred<Unit>()
     private var loopJob: Job? = null
 
     fun updateHost(next: BoundHost) {
@@ -269,11 +274,11 @@ class RemoteClient(
     }
 
     fun reconnectNow() {
-        if (closed) return
-        activeSocket?.close()
-        if (loopJob == null || loopJob?.isActive != true) {
-            loopJob = scope.launch { connectLoop() }
-        }
+        val signal = retrySignal
+        if (closed || state.value == ConnectionState.CONNECTING) return
+        val socket = activeSocket
+        // Wake the existing loop once, even if several taps arrive together.
+        if (signal.complete(Unit)) socket?.incoming?.close()
     }
 
     fun close() {
@@ -284,9 +289,10 @@ class RemoteClient(
     }
 
     private suspend fun connectLoop() {
-        var backoffMs = 1_000L
+        var backoffMs = INITIAL_RETRY_MS
         while (!closed) {
             _state.value = ConnectionState.CONNECTING
+            retrySignal = CompletableDeferred()
             try {
                 val target = host
                 val (connection, endpoints) = connectHost(target)
@@ -296,7 +302,7 @@ class RemoteClient(
                 _transport.value = if (connection.socket.isRelay) TransportKind.RELAY else TransportKind.LAN
                 _state.value = ConnectionState.ONLINE
                 _lastError.value = null
-                backoffMs = 1_000L
+                backoffMs = INITIAL_RETRY_MS
                 val updated = host.copy(lan = endpoints, lastConnectedAt = System.currentTimeMillis())
                 host = updated
                 onConnected(updated)
@@ -314,8 +320,8 @@ class RemoteClient(
             }
             if (!closed) {
                 _state.value = ConnectionState.OFFLINE
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                withTimeoutOrNull(backoffMs) { retrySignal.await() }
+                backoffMs = (backoffMs * 2).coerceAtMost(MAX_RETRY_MS)
             }
         }
     }

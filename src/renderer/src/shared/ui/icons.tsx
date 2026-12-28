@@ -144,6 +144,14 @@ export function PencilIcon({ size = 13 }: IconSize) {
 	);
 }
 
+export function DownloadIcon({ size = 14 }: IconSize) {
+	return (
+		<Icon size={size}>
+			<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+		</Icon>
+	);
+}
+
 export function OpenExternalIcon({ size = 14 }: IconSize) {
 	return (
 		<Icon size={size}>

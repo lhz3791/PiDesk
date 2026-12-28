@@ -155,7 +155,13 @@ fn main() {
         .manage(attachments::Picker::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(main) = app.get_webview_window("main") {
+                let hidden = !main.is_visible().unwrap_or(true);
                 let _ = main.show();
+                if hidden {
+                    if let Some(service) = app.try_state::<std::sync::Arc<Service>>() {
+                        service.relaunch();
+                    }
+                }
                 let _ = main.unminimize();
                 let _ = main.set_focus();
             }

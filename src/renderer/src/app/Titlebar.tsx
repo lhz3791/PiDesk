@@ -1,54 +1,96 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
-import { adjacentVisit, EMPTY_NAVIGATION, recordVisit, type SessionVisit } from "../features/sessions/model";
+import {
+	EMPTY_NAVIGATION,
+	recordVisit,
+	sessionTargets,
+	sessionTitle,
+	type SessionTarget,
+	type SessionVisit,
+} from "../features/sessions/model";
+import { keyForCwd } from "../features/workspace/model";
 import { useT } from "../i18n";
 import { ArrowLeftIcon, ArrowRightIcon, PanelIcon, RefreshIcon, SearchIcon } from "../shared/ui";
 import { tauriCore } from "./bridge-tauri";
+import { useUiStore } from "./settings-store";
+import type { PiStore } from "./store-types";
 import { usePiStore } from "./store";
 import { canRestartAgent } from "./restart-agent";
 import { WindowControls } from "./WindowControls";
 
+function viewedPath(state: PiStore) {
+	if (state.sessionPreview?.readOnly) return state.sessionPreview.summary.path;
+	return state.activePath === state.blankSessionPath ? undefined : state.activePath;
+}
+
+function currentVisit(state: PiStore): SessionVisit | undefined {
+	const path = viewedPath(state);
+	// A locked session can be previewed without switching the active project.
+	const preview = state.sessionPreview;
+	const workspace = preview?.readOnly
+		? (keyForCwd(state.workspaces, preview.summary.cwd) ?? state.activeWorkspaceKey)
+		: state.activeWorkspaceKey;
+	return path && workspace ? { workspace, path } : undefined;
+}
+
 function SessionNavigation({ onNavigate }: { onNavigate: () => void }) {
 	const t = useT();
-	const [history, setHistory] = useState(() => {
-		const { activeWorkspaceKey: workspace, activePath: path } = usePiStore.getState();
-		return path && workspace ? recordVisit(EMPTY_NAVIGATION, { workspace, path }) : EMPTY_NAVIGATION;
-	});
+	const locale = useUiStore((state) => state.locale);
+	const [history, setHistory] = useState(() => recordVisit(EMPTY_NAVIGATION, currentVisit(usePiStore.getState())));
 	const requested = useRef<SessionVisit | undefined>(undefined);
 	const opening = usePiStore((state) => state.opening !== null);
-	const workspaces = usePiStore((state) => state.workspaces);
-	const active = usePiStore((state) => state.activeWorkspaceKey);
-	const sessions = usePiStore((state) => state.sessions);
-	const blank = usePiStore((state) => state.blankSessionPath);
+	const source = usePiStore(
+		useShallow((state) => ({
+			workspaces: state.workspaces,
+			workspaceOrder: state.workspaceOrder,
+			activeWorkspaceKey: state.activeWorkspaceKey,
+			blankSessionPath: state.blankSessionPath,
+			sessions: state.sessions,
+			archivedSessions: state.archivedSessions,
+			runningSessions: state.runningSessions,
+			finishedSessions: state.finishedSessions,
+		})),
+	);
+	const targets = useMemo(() => sessionTargets(history, source), [history, source]);
+	const { priority, back, forward } = targets;
 
 	useEffect(
 		() =>
 			usePiStore.subscribe((state, previous) => {
-				const { activeWorkspaceKey: workspace, activePath: path } = state;
-				if (!path || !workspace || (path === previous.activePath && workspace === previous.activeWorkspaceKey)) return;
+				if (state.bootstrap !== previous.bootstrap && !state.activePath) {
+					requested.current = undefined;
+					setHistory(EMPTY_NAVIGATION);
+					return;
+				}
+				if (viewedPath(state) === viewedPath(previous) && state.activeWorkspaceKey === previous.activeWorkspaceKey)
+					return;
+				const current = currentVisit(state);
 				const target = requested.current;
 				requested.current = undefined;
-				setHistory((history) => recordVisit(history, { workspace, path }, target));
+				setHistory((history) => recordVisit(history, current, target));
 			}),
 		[],
 	);
 
-	// Don't revive a deleted session or reopen a workspace the user closed.
-	const available = ({ workspace, path }: SessionVisit) => {
-		const view = workspaces[workspace];
-		if (!view) return false;
-		const rows = active === workspace ? sessions : view.sessions;
-		const reserved = active === workspace ? blank : view.blankSessionPath;
-		return path === reserved || rows.some((row) => row.path === path);
-	};
-	const back = adjacentVisit(history, -1, available);
-	const forward = adjacentVisit(history, 1, available);
-	const navigate = async (visit?: SessionVisit) => {
-		if (!visit || opening) return;
-		requested.current = visit;
+	const previous = t(`window.previous.${priority}`);
+	const next = t(`window.next.${priority}`);
+	const hint = (label: string, target?: SessionTarget) =>
+		!opening && target ? `${label}\n${target.label} · ${sessionTitle(target.row, locale)}` : undefined;
+	const navigate = async (direction: "back" | "forward") => {
+		const state = usePiStore.getState();
+		if (state.opening) return;
+		// A listing refresh may have removed or reserved the target since the last paint.
+		const latest = sessionTargets(history, state);
+		const visit = latest[direction];
+		const shown = targets[direction];
+		if (!visit || visit.path !== shown?.path || visit.workspace !== shown.workspace) return;
+		requested.current = latest.priority === "read" ? visit : undefined;
 		onNavigate();
 		try {
-			await usePiStore.getState().openWorkspaceSession(visit.workspace, visit.path);
+			if (state.sessionPreview && state.activeWorkspaceKey === visit.workspace && state.activePath === visit.path)
+				state.closeSessionPreview();
+			else await state.openWorkspaceSession(visit.workspace, visit.path);
 		} finally {
 			if (requested.current === visit) requested.current = undefined;
 		}
@@ -59,20 +101,20 @@ function SessionNavigation({ onNavigate }: { onNavigate: () => void }) {
 			<button
 				type="button"
 				className="titlebar-button"
-				title={t("window.back")}
-				aria-label={t("window.back")}
+				title={hint(previous, back)}
+				aria-label={previous}
 				disabled={!back || opening}
-				onClick={() => void navigate(back)}
+				onClick={() => void navigate("back")}
 			>
 				<ArrowLeftIcon size={16} />
 			</button>
 			<button
 				type="button"
 				className="titlebar-button"
-				title={t("window.forward")}
-				aria-label={t("window.forward")}
+				title={hint(next, forward)}
+				aria-label={next}
 				disabled={!forward || opening}
-				onClick={() => void navigate(forward)}
+				onClick={() => void navigate("forward")}
 			>
 				<ArrowRightIcon size={16} />
 			</button>

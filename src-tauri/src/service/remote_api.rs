@@ -8,6 +8,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::path::Path;
 
+mod download;
+
 const REMOTE_ALLOWED_CHANNELS: &[&str] = &[
     "pi:get-bootstrap",
     "pi:get-ui-settings",
@@ -74,6 +76,7 @@ const REMOTE_ALLOWED_CHANNELS: &[&str] = &[
     "remote:open-session",
     "remote:new-session",
     "remote:history-content",
+    "remote:download-chunk",
     "remote:release-session",
 ];
 
@@ -83,7 +86,7 @@ fn is_allowed(channel: &str) -> bool {
 
 impl Service {
     pub(crate) fn remote_bootstrap(&self) -> Result<Value> {
-        let mut v = self.bootstrap()?;
+        let mut v = self.bootstrap(false)?;
         if let Some(obj) = v.as_object_mut() {
             // Strip desktop-local runtime executable paths and desktop activeView
             // so the mobile shell starts cleanly without taking over desktop focus.
@@ -108,6 +111,10 @@ impl Service {
         match channel {
             "remote:open-session" => self.remote_open_session(conn_id, args),
             "remote:new-session" => self.remote_new_session(conn_id, args),
+            "remote:download-chunk" => {
+                let roots = self.roots.lock().unwrap().clone();
+                download::chunk(&roots, args)
+            }
             "remote:history-content" => self.remote_history_content(args),
             "remote:release-session" => {
                 if let Some(key) = args[0].as_str() {
@@ -218,25 +225,16 @@ impl Service {
         let mut reply = self.agents.open(&cwd, &opts, true)?;
         if let Some(key) = reply["sessionKey"].as_str() {
             self.agents.pin_remote(conn_id, key);
-            if reply["dormant"] == true {
-                if let Ok(agent) = self.agents.resolve_target(Some(key)) {
-                    if let Ok(started) = self.agents.start(&agent) {
-                        reply = started;
-                        if let Ok(messages) = self.agents.live_tail(&agent) {
-                            crate::transcript::attach_page(&mut reply, messages);
-                        }
-                    }
-                }
-            } else if reply.get("messages").is_none()
-                && reply["status"] == "ready"
-                && opts["sessionPath"].is_string()
-                && opts["hasTranscript"] != true
-            {
-                if let Ok(agent) = self.agents.resolve_target(Some(key)) {
-                    if let Ok(messages) = self.agents.live_tail(&agent) {
-                        crate::transcript::attach_page(&mut reply, messages);
-                    }
-                }
+            if reply["status"] == "ready" && opts["sessionPath"].is_string() {
+                let key = key.to_owned();
+                return self.agents.read_view(&key, |agent| {
+                    self.agents.attach_open_view(
+                        agent,
+                        &mut reply,
+                        opts["hasTranscript"] != true,
+                    )?;
+                    Ok(reply)
+                });
             }
         }
         Ok(reply)
@@ -293,6 +291,7 @@ mod tests {
             "remote:open-session",
             "remote:new-session",
             "remote:history-content",
+            "remote:download-chunk",
         ] {
             assert!(is_allowed(allowed), "{allowed} should be allowed");
         }
@@ -322,3 +321,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+mod live_tests;

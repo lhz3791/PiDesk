@@ -9,6 +9,7 @@ import type {
 	PiStatusPayload,
 	RemoteStatus,
 	SessionsChangedPayload,
+	StartupSession,
 	StderrLine,
 } from "@shared/protocol/types";
 import type { UiSettings } from "@shared/domain/settings";
@@ -159,6 +160,7 @@ export function createTauriBridge(
 			transport.subscribe<ExtensionUiRequest>("pi:extension-ui", listener),
 		onSessionOpen: (listener: (payload: PiStatusPayload) => void) =>
 			transport.subscribe<PiStatusPayload>("pi:session-open", listener),
+		onRelaunch: (listener) => transport.subscribe<StartupSession | null>("pi:relaunch", listener),
 		onSessionsChanged: (listener: (payload: SessionsChangedPayload) => void) =>
 			transport.subscribe<SessionsChangedPayload>("pi:sessions-changed", listener),
 		onUiSettings: (listener: (settings: UiSettings) => void) =>

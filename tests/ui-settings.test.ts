@@ -6,8 +6,10 @@ import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { AppVersionButton } from "../src/renderer/src/features/settings/components/AppVersionButton";
+import { usePiStore } from "../src/renderer/src/app/store";
+import { AppVersionButton, RestartAppButton } from "../src/renderer/src/features/settings/components/AppVersionButton";
 import { SettingsMenu } from "../src/renderer/src/features/settings/components/SettingsMenu";
+import { sessionsIdle } from "../src/renderer/src/features/settings/lib/kernel-idle";
 import { DEFAULT_UI_SETTINGS } from "../src/shared/domain/settings";
 import { rule } from "./helpers/layout";
 
@@ -50,13 +52,42 @@ describe("settings popover", () => {
 
 describe("PiDesk updates", () => {
 	type Update = ComponentProps<typeof AppVersionButton>["update"];
+	const idle: Update = { available: null, busy: null, feedback: null, activate: async () => {} };
 	const render = (state: Partial<Update> = {}) =>
 		renderToStaticMarkup(
 			createElement(AppVersionButton, {
 				version: "0.3.9",
-				update: { available: null, busy: null, feedback: null, activate: async () => {}, ...state },
+				update: { ...idle, ...state },
 			}),
 		);
+
+	it("offers a separate restart action with or without an available update", () => {
+		const restart = (state: Partial<Update>, installing = false) =>
+			renderToStaticMarkup(createElement(RestartAppButton, { update: { ...idle, ...state }, installing }));
+		for (const available of [null, "发现新版本 0.5.1"]) {
+			expect(restart({ available })).toContain(">重启 PiDesk</span>");
+			expect(restart({ available })).not.toContain("disabled");
+		}
+		expect(restart({}, true)).toContain("disabled");
+		for (const busy of ["update.checking", "update.installing", "update.restarting", "restart"] as const) {
+			expect(restart({ busy })).toContain("disabled");
+			expect(render({ busy })).toContain("disabled");
+		}
+		expect(restart({ busy: "restart" })).toContain(">正在重启…</span>");
+		expect(render({ busy: "restart" })).toContain(">检查更新</button>");
+	});
+
+	it.each(["pi", "opencode", "codex"] as const)(
+		"guards active %s work but allows restart from history",
+		(activeHarness) => {
+			const activePath = activeHarness === "pi" ? "/saved.jsonl" : `acp://${activeHarness}/saved`;
+			const saved = { ...usePiStore.getInitialState(), activeHarness, activePath, dormant: true };
+			expect(sessionsIdle(saved)).toBe(true);
+			expect(sessionsIdle({ ...saved, runtimeMissing: true })).toBe(true);
+			expect(sessionsIdle({ ...saved, runningSessions: { [activePath]: true } })).toBe(false);
+			expect(sessionsIdle({ ...saved, dormant: false, queue: { steering: [], followUp: ["next"] } })).toBe(false);
+		},
+	);
 
 	it("keeps the version out of the closed sidebar and separate from the check action", () => {
 		const closed = renderToStaticMarkup(createElement(SettingsMenu));

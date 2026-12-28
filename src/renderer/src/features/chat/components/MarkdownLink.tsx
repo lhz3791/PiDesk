@@ -2,6 +2,7 @@ import { isValidElement, useContext, type ReactNode } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
 
+import { isMobileRemote } from "../../../app/bridge-mobile";
 import { usePiStore } from "../../../app/store";
 import { useT } from "../../../i18n";
 import { isAudioMarkdownTarget } from "../lib/markdown-audio";
@@ -77,12 +78,13 @@ export function MarkdownLink({
 
 	if (target.kind === "local") {
 		const resolved = resolveLocalLinkTarget(target, cwd);
+		const mobile = isMobileRemote();
 		const html = previewHtml && resolved?.inCwd && !resolved.isDirectoryHint && /\.html?$/i.test(resolved.path);
 		return (
 			<a
-				target={html ? "_blank" : undefined}
+				target={html && !mobile ? "_blank" : undefined}
 				href={resolved ? toFileHref(resolved.path) : undefined}
-				title={html ? t("html.preview") + "\n" + resolved.path : resolved?.path}
+				title={html ? t(mobile ? "viewer.download" : "html.preview") + "\n" + resolved.path : resolved?.path}
 				onClick={(event) => {
 					event.preventDefault();
 					const store = usePiStore.getState();
@@ -91,9 +93,10 @@ export function MarkdownLink({
 					if (!liveTarget) return;
 					if (html && liveTarget.inCwd && cwd) {
 						const suffix = href?.trim().match(/[?#].*$/)?.[0] ?? "";
-						const open = event.shiftKey
-							? window.pi.openPath(liveTarget.path)
-							: window.pi.openHtmlPreview(cwd, liveTarget.path, suffix);
+						const open =
+							mobile || event.shiftKey
+								? window.pi.openPath(liveTarget.path)
+								: window.pi.openHtmlPreview(cwd, liveTarget.path, suffix);
 						void open.catch((error: unknown) => {
 							usePiStore.getState().pushNotice("error", errorMessage(error));
 						});

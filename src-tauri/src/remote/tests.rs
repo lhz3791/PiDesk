@@ -12,7 +12,7 @@ fn pair_and_ping(
     host_pub: &str,
     pair_code: &[u8],
     device_id: &str,
-    expected_lan: &Value,
+    host: &Arc<RemoteHost>,
     mut send_fn: impl FnMut(String),
     mut recv_fn: impl FnMut() -> String,
 ) {
@@ -51,7 +51,17 @@ fn pair_and_ping(
     )
     .unwrap();
 
-    assert_eq!(info, want_lan.then(|| json!({"lan": expected_lan})));
+    assert_eq!(info, want_lan.then(|| json!({"lan": host.status()["lan"]})));
+
+    // The same authenticated socket must survive changes to the close policy.
+    let port = host.status()["lanPort"].clone();
+    for keep in [false, true] {
+        let status = host
+            .configure(&json!({"keepAliveInBackground": keep}))
+            .unwrap();
+        assert_eq!(host.keep_alive_in_background(), keep);
+        assert_eq!(status["lanPort"], port);
+    }
 
     let ping = client
         .encrypt_json(&json!({"kind": "ping", "ts": 123}))
@@ -92,7 +102,7 @@ fn remote_pairing_handshake_and_ping_over_lan() {
         &host_pub,
         &pair_code,
         "test-phone-lan",
-        &cfg["lan"],
+        &host,
         |raw| {
             ws.borrow_mut()
                 .send(tungstenite::Message::Text(raw.into()))
@@ -110,7 +120,8 @@ fn remote_pairing_handshake_and_ping_over_relay() {
     let relay_bin = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
-        .join("relay/target/release/pidesk-relay");
+        .join("relay/target/release")
+        .join(format!("pidesk-relay{}", std::env::consts::EXE_SUFFIX));
     if !relay_bin.is_file() {
         return;
     }
@@ -175,7 +186,7 @@ fn remote_pairing_handshake_and_ping_over_relay() {
         &host_pub,
         &pair_code,
         "test-phone-relay",
-        &cfg["lan"],
+        &host,
         |raw| {
             ws.borrow_mut()
                 .send(tungstenite::Message::Text(
@@ -282,6 +293,15 @@ fn cross_kernel_live_service() {
                 let key = info["sessionKey"].as_str().unwrap_or_default().to_owned();
                 println!("KERNEL {kernel}: status={status} key={key}");
                 if status == "ready" && !key.is_empty() {
+                    let download = service
+                        .call_remote(
+                            "conn-1",
+                            "remote:download-chunk",
+                            &json!([ws_dir.path().join("hello.txt"), 0]),
+                            Some(&key),
+                        )
+                        .unwrap();
+                    assert_eq!(download["data"], "cmVtb3RlIGNoZWNrCg==", "{kernel}");
                     let models = service.call_remote("conn-1", "pi:get-models", &json!([]), Some(&key));
                     let thinking =
                         service.call_remote("conn-1", "pi:get-thinking-levels", &json!([]), Some(&key));

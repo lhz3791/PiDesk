@@ -209,8 +209,8 @@ export function createChatActions(
 			});
 		},
 
-		activateSession(key) {
-			return restoreSession(api, key);
+		activateSession(key, open) {
+			return restoreSession(api, key, open);
 		},
 
 		async sendPrompt(text, images) {

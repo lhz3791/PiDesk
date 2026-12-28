@@ -1,15 +1,10 @@
 package dev.pidesk.mobile.ui.session
 
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.res.Configuration
 import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
-import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -71,62 +66,21 @@ import dev.pidesk.mobile.data.HostSessionManager
 import dev.pidesk.mobile.data.HostSnapshot
 import dev.pidesk.mobile.protocol.ConnectionState
 import dev.pidesk.mobile.protocol.TransportKind
-import dev.pidesk.mobile.protocol.remoteJson
-import dev.pidesk.mobile.service.RemoteForegroundService
+import dev.pidesk.mobile.service.SessionAlerts
 import dev.pidesk.mobile.ui.theme.PiDeskBrandMark
 import dev.pidesk.mobile.ui.theme.PiDeskColors
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicReference
 
 private const val ASSET_URL = "https://appassets.androidplatform.net/index.html"
-private const val PREFS_NAME = "pidesk_mobile_ui_prefs"
-
-private val SESSION_OPEN_CHANNELS = setOf(
-    "pi:start",
-    "pi:switch-session",
-    "pi:new-session",
-    "pi:open-background",
-)
-
-private fun loadLocalUiSettings(context: Context): JsonObject {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-        Configuration.UI_MODE_NIGHT_YES
-    val defaultTheme = if (dark) "dark" else "light"
-    val locale = prefs.getString("locale", "zh") ?: "zh"
-    val theme = prefs.getString("theme", defaultTheme) ?: defaultTheme
-    val diffMode = prefs.getString("diffMode", "unified") ?: "unified"
-    val defaultHarness = prefs.getString("defaultHarness", "pi") ?: "pi"
-    return buildJsonObject {
-        put("locale", locale)
-        put("theme", theme)
-        put("diffMode", diffMode)
-        put("pinnedSessions", JsonArray(emptyList()))
-        put("foldedProjects", JsonArray(emptyList()))
-        put("defaultHarness", defaultHarness)
-    }
-}
-
-private fun saveLocalUiSettings(context: Context, patch: JsonObject): JsonObject {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val editor = prefs.edit()
-    for (key in listOf("locale", "theme", "diffMode", "defaultHarness")) {
-        patch[key]?.jsonPrimitive?.contentOrNull?.let { editor.putString(key, it) }
-    }
-    editor.apply()
-    return loadLocalUiSettings(context)
-}
 
 /**
  * Thin native Android host around the exact shared desktop React renderer (`dist/tauri/renderer`).
@@ -134,19 +88,26 @@ private fun saveLocalUiSettings(context: Context, patch: JsonObject): JsonObject
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun RemoteHostWebViewScreen(
+internal fun RemoteHostWebViewScreen(
     manager: HostSessionManager,
     snapshot: HostSnapshot,
+    alerts: SessionAlerts,
     onBack: () -> Unit,
     onReconnect: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
+    val uiSettings = remember(context, snapshot.host.hostId, isDark) {
+        localUiSettings(context, snapshot.host.hostId, isDark)
+    }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     val pendingChooser = remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     val activeSessionKey = remember { AtomicReference<String?>(null) }
     var bridgeReady by remember { mutableStateOf(false) }
+    var bootstrappedView by remember { mutableStateOf<WebView?>(null) }
 
+    val downloadFile = rememberDownloadFile(manager, snapshot.host.hostId)
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         pendingChooser.value?.onReceiveValue(uris.toTypedArray())
         pendingChooser.value = null
@@ -164,7 +125,7 @@ fun RemoteHostWebViewScreen(
         }
     }
 
-    LaunchedEffect(snapshot.host.hostId, bridgeReady) {
+    LaunchedEffect(snapshot.host.hostId, bridgeReady, uiSettings) {
         if (!bridgeReady) return@LaunchedEffect
         val flow = manager.eventsOf(snapshot.host.hostId) ?: return@LaunchedEffect
         flow.collect { event ->
@@ -172,18 +133,28 @@ fun RemoteHostWebViewScreen(
                 buildJsonObject {
                     put("kind", "event")
                     put("channel", event.channel)
-                    put("payload", event.payload)
+                    put("payload", uiSettings.eventPayload(event))
                 },
             )
         }
     }
 
-    var lastState by remember { mutableStateOf(snapshot.state) }
-    LaunchedEffect(snapshot.state) {
-        if (lastState != ConnectionState.ONLINE && snapshot.state == ConnectionState.ONLINE && webViewRef != null) {
-            webViewRef?.reload()
+    // connect() precedes React's listeners. A cold tap belongs in the bootstrap
+    // reply. Only send a relaunch after that reply has been queued for this page.
+    LaunchedEffect(snapshot.state, webViewRef, bootstrappedView, alerts) {
+        if (snapshot.state != ConnectionState.ONLINE || webViewRef == null || bootstrappedView !== webViewRef) {
+            return@LaunchedEffect
         }
-        lastState = snapshot.state
+        alerts.pending.collect {
+            val target = alerts.take() ?: return@collect
+            emitFrame(
+                buildJsonObject {
+                    put("kind", "event")
+                    put("channel", "pi:relaunch")
+                    put("payload", target.payload())
+                },
+            )
+        }
     }
 
     DisposableEffect(Unit) {
@@ -345,7 +316,7 @@ fun RemoteHostWebViewScreen(
                     val loader = WebViewAssetLoader.Builder()
                         .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(ctx))
                         .build()
-                    val prefs = loadLocalUiSettings(ctx)
+                    val prefs = uiSettings.load()
                     val theme = prefs["theme"]?.jsonPrimitive?.contentOrNull ?: "light"
                     val locale = prefs["locale"]?.jsonPrimitive?.contentOrNull ?: "zh"
                     WebView(ctx).apply {
@@ -361,6 +332,10 @@ fun RemoteHostWebViewScreen(
                         settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.textZoom = 100
                         webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                                bootstrappedView = null
+                            }
+
                             override fun shouldInterceptRequest(
                                 view: WebView,
                                 request: WebResourceRequest,
@@ -435,11 +410,19 @@ fun RemoteHostWebViewScreen(
                         addJavascriptInterface(
                             MobileJsBridge(
                                 context = ctx,
+                                uiSettings = uiSettings,
+                                downloadFile = downloadFile,
                                 hostId = snapshot.host.hostId,
                                 manager = manager,
                                 scope = scope,
                                 activeSessionKey = activeSessionKey,
                                 onConnected = { post { bridgeReady = true } },
+                                onBootstrap = { data ->
+                                    if (webViewRef !== this) data else {
+                                        bootstrappedView = this
+                                        alerts.bootstrap(data)
+                                    }
+                                },
                                 emitFrame = emitFrame,
                                 evalHistoryReply = { reqId, base64, error ->
                                     val b64Arg = if (base64 != null) "\"$base64\"" else "null"
@@ -454,119 +437,13 @@ fun RemoteHostWebViewScreen(
                             ),
                             "__PIDESK_MOBILE__",
                         )
+                        bridgeReady = false
+                        bootstrappedView = null
                         webViewRef = this
                         loadUrl("$ASSET_URL?theme=$theme&locale=$locale")
                     }
                 },
             )
         }
-    }
-}
-
-internal class MobileJsBridge(
-    private val context: Context,
-    private val hostId: String,
-    private val manager: HostSessionManager,
-    private val scope: CoroutineScope,
-    private val activeSessionKey: AtomicReference<String?>,
-    private val onConnected: () -> Unit,
-    private val emitFrame: (JsonObject) -> Unit,
-    private val evalHistoryReply: (reqId: String, base64: String?, error: String?) -> Unit,
-) {
-    @JavascriptInterface
-    fun connect() {
-        onConnected()
-    }
-
-    @JavascriptInterface
-    fun historyContent(reqId: String, key: String) {
-        scope.launch {
-            try {
-                val res = manager.callRaw(
-                    hostId,
-                    "remote:history-content",
-                    JsonArray(listOf(JsonPrimitive(key))),
-                ).jsonObject
-                val data = res["data"]?.jsonPrimitive?.contentOrNull
-                evalHistoryReply(reqId, data, if (data == null) "Unavailable" else null)
-            } catch (err: Throwable) {
-                evalHistoryReply(reqId, null, err.message ?: "Unavailable")
-            }
-        }
-    }
-
-    @JavascriptInterface
-    fun dispatch(frameJson: String) {
-        val frame = runCatching { remoteJson.parseToJsonElement(frameJson).jsonObject }.getOrNull() ?: return
-        val channel = frame["channel"]?.jsonPrimitive?.contentOrNull ?: return
-        val args = frame["args"] as? JsonArray ?: JsonArray(emptyList())
-        val id = frame["id"]?.jsonPrimitive?.contentOrNull
-
-        if (id == null) {
-            if (channel == "pi:extension-ui-response") {
-                manager.sendRaw(hostId, channel, args, sessionKey = activeSessionKey.get())
-            }
-            return
-        }
-
-        scope.launch {
-            try {
-                val data = handleLocalOrRemote(channel, args)
-                emitFrame(
-                    buildJsonObject {
-                        put("kind", "reply")
-                        put("id", id)
-                        put("data", data)
-                    },
-                )
-            } catch (err: Throwable) {
-                emitFrame(
-                    buildJsonObject {
-                        put("kind", "reply")
-                        put("id", id)
-                        put("error", err.message ?: "Remote call failed")
-                    },
-                )
-            }
-        }
-    }
-
-    private suspend fun handleLocalOrRemote(channel: String, args: JsonArray): JsonElement {
-        when (channel) {
-            "app:copy-text" -> {
-                val text = args.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
-                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cb.setPrimaryClip(ClipData.newPlainText("PiDesk", text))
-                return JsonPrimitive(null as String?)
-            }
-            "pi:notify" -> {
-                val obj = args.firstOrNull() as? JsonObject
-                val title = obj?.get("title")?.jsonPrimitive?.contentOrNull ?: "PiDesk"
-                val body = obj?.get("body")?.jsonPrimitive?.contentOrNull.orEmpty()
-                RemoteForegroundService.notifyAlert(context, title, body, hostId, null)
-                return JsonPrimitive(null as String?)
-            }
-            "pi:get-ui-settings" -> return loadLocalUiSettings(context)
-            "pi:set-ui-settings" -> {
-                val patch = args.firstOrNull() as? JsonObject ?: JsonObject(emptyMap())
-                val updated = saveLocalUiSettings(context, patch)
-                emitFrame(
-                    buildJsonObject {
-                        put("kind", "event")
-                        put("channel", "pi:ui-settings")
-                        put("payload", updated)
-                    },
-                )
-                return updated
-            }
-        }
-
-        val reply = manager.callRaw(hostId, channel, args, sessionKey = activeSessionKey.get())
-        if (channel in SESSION_OPEN_CHANNELS && reply is JsonObject) {
-            reply["sessionKey"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
-                activeSessionKey.set(it)
-            }
-        }
-        return reply
     }
 }

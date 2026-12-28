@@ -4,8 +4,14 @@ const LAST_CHECK = "pidesk.kernel.lastAutoCheck";
 const MIN_GAP = 12 * 60 * 60 * 1000;
 
 export function kernelsIdle(s: PiStore) {
-	if (!s.cwd || s.runtimeMissing || s.addingKernel || s.checkingRuntime || s.opening || s.gitCommitting) return false;
+	if (!s.cwd || s.runtimeMissing) return false;
 	if (!s.dormant && s.status !== "ready") return false;
+	return sessionsIdle(s);
+}
+
+// Restarting the desktop must also work without a configured CLI.
+export function sessionsIdle(s: PiStore) {
+	if (s.addingKernel || s.checkingRuntime || s.opening || s.gitCommitting) return false;
 	if (s.streaming || s.session?.isStreaming || s.session?.isCompacting || s.session?.pendingMessageCount) return false;
 	if (s.queue.steering.length || s.queue.followUp.length || s.pendingUi.length || s.autoContinue) return false;
 	const last = s.items.at(-1);

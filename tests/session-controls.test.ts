@@ -131,6 +131,15 @@ describe("session controls", () => {
 		expect(pill()).toContain("00:00");
 	});
 
+	it("disables navigation arrows without a tooltip when there is no destination", () => {
+		const arrows = title().match(/<button[^>]*aria-label="最近浏览 · [上下]一个会话"[^>]*>/g) ?? [];
+		expect(arrows).toHaveLength(2);
+		for (const arrow of arrows) {
+			expect(arrow).toContain("disabled");
+			expect(arrow).not.toContain("title=");
+		}
+	});
+
 	it("puts restart directly before the workspace panel and only targets the active session", async () => {
 		usePiStore.setState({ runningSessions: { "/b.jsonl": true }, widgets: { old: ["stale"] } });
 		const actions = title().split("titlebar-end")[1] ?? "";

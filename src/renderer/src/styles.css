@@ -1905,7 +1905,12 @@ aside:has(> .panel-resizer[data-dragging]) {
 		background 0.12s ease;
 }
 
-.settings-link:hover {
+.settings-link:disabled {
+	color: var(--text-muted);
+	cursor: default;
+}
+
+.settings-link:hover:not(:disabled) {
 	color: var(--accent);
 	background: var(--accent-soft);
 }
@@ -1916,7 +1921,7 @@ aside:has(> .panel-resizer[data-dragging]) {
 	color: var(--text-faint);
 }
 
-.settings-link:hover .settings-link-icon {
+.settings-link:hover:not(:disabled) .settings-link-icon {
 	color: var(--accent);
 }
 
@@ -1941,7 +1946,7 @@ aside:has(> .panel-resizer[data-dragging]) {
 	color: var(--text-faint);
 }
 
-.settings-link:hover svg {
+.settings-link:hover:not(:disabled) svg {
 	color: var(--accent);
 }
 
@@ -9097,6 +9102,15 @@ button.usage-row:hover {
 
 [data-remote="mobile"] .composer-inner {
 	padding: 0 8px;
+}
+
+/* WebViews without subgrid would stack the icon, name and status vertically. */
+[data-remote="mobile"] .strip-menu[data-kind="harness"] .strip-menu-item {
+	display: flex;
+}
+
+[data-remote="mobile"] .strip-menu[data-kind="harness"] .strip-menu-name {
+	white-space: nowrap;
 }
 
 [data-remote="mobile"] .session-config-control[data-kind="model"] > button {

@@ -10,6 +10,7 @@ import { t } from "../i18n";
 import { clearDetailsCache } from "./details-cache";
 import { beginPreviewRead } from "./preview-sequence";
 import {
+	defaultHarness,
 	harnessCapabilities,
 	missingCli,
 	needsSetup,
@@ -27,7 +28,6 @@ import { runningSessionsFrom, withoutFinished } from "../features/sessions/state
 import { activePaneFields, ownsSession, splitOrderAfterOpen, viewFromActive } from "../features/split/model";
 import { latestSessionPath } from "../features/sessions/model";
 import {
-	applyStoredTranscript,
 	captureSession,
 	discardSessionReplay,
 	forgetAllSessions,
@@ -178,12 +178,13 @@ export async function adoptBootstrap(
 	const { get, set } = api;
 	forgetAllSessions();
 	clearDetailsCache();
+	const { target, ...initial } = startupState(bootstrap);
 	const activeWorkspaceKey = bootstrap.activeWorkspace ?? bootstrap.cwd;
 	const list = bootstrap.workspaces ?? [];
 	const archivedSessions = bootstrap.archivedSessions ?? [];
 	set({
 		bootstrap,
-		...startupState(bootstrap),
+		...initial,
 		cwd: bootstrap.cwd,
 		workspaces: viewsOf(list, activeWorkspaceKey, bootstrap.sessions, archivedSessions),
 		workspaceOrder: list.map((entry) => entry.key),
@@ -222,9 +223,7 @@ export async function adoptBootstrap(
 	});
 	get().resetTranscript();
 	get().syncSplitRetention();
-	if (bootstrap.activeView?.sessionKey && bootstrap.activeView.status !== "error") {
-		return get().handleSessionOpen(bootstrap.activeView);
-	}
+	if (target) return "status" in target ? get().handleSessionOpen(target) : get().start(target);
 	const startupHarness = get().activeHarness;
 	if (needsSetup(bootstrap, startupHarness)) {
 		set(missingRuntimePatch(false));
@@ -325,17 +324,12 @@ export async function commitOpen(
 		cwd: options.cwd,
 	});
 	get().syncSplitRetention();
-	const needsLoad = get().activateSession(answer.sessionKey);
+	const needsLoad = get().activateSession(answer.sessionKey, promotedView ? undefined : answer);
 	if (promotedView) {
 		discardSessionReplay(answer.sessionKey);
 		set({
 			...(answer.state || promotedView.session ? { session: answer.state ?? promotedView.session } : {}),
 			...activePaneFields(promotedView),
-		});
-	} else if (answer.transcript) {
-		applyStoredTranscript(answer.transcript, needsLoad, {
-			offset: answer.transcriptOffset,
-			total: answer.transcriptTotal,
 		});
 	} else if (needsLoad && answer.status === "ready") {
 		const cached =
@@ -369,13 +363,20 @@ export function reportOpenFailure(api: StoreApi, message: string, detail?: strin
 }
 
 /** Attaches window.pi bridge listeners once per renderer lifecycle. */
-export function attachBridgeListeners(get: () => PiStore): void {
+export function attachBridgeListeners({ get, set }: StoreApi): void {
 	const bridge = window.pi;
 	bridge.onStatus((payload) => get().handleStatus(payload));
 	bridge.onEvent((event) => get().handleEvent(event));
 	bridge.onExtensionUi((request) => get().handleExtensionUi(request));
 	bridge.onStderr((line) => get().handleStderr(line));
 	bridge.onSessionOpen((payload) => void get().handleSessionOpen(payload));
+	bridge.onRelaunch?.((target) => {
+		const state = get();
+		beginPreviewRead();
+		set(CLOSED_PREVIEW);
+		if (target) void state.switchSession(target.sessionPath, { cwd: target.cwd });
+		else if (!state.dormant || state.activePath) void state.newSession({ harnessId: defaultHarness(state.bootstrap) });
+	});
 	bridge.onSessionsChanged((payload) => {
 		if (!payload?.cwd) {
 			void get().refreshSessions();

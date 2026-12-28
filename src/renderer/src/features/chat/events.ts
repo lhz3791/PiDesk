@@ -159,7 +159,7 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 						...(bumpGit ? { gitEpoch: prev.gitEpoch + 1 } : {}),
 					}));
 				}
-				if (!event.aborted && !shownInPane) notifyRunComplete(state, event.sessionKey, event.sessionPath);
+				if (!event.aborted && !shownInPane) notifyRunComplete(state, event);
 			} else if (event.type === "agent_start" && event.sessionPath) {
 				const path = event.sessionPath;
 				if (event.sessionKey) forgetBackgroundSampler(event.sessionKey);
@@ -188,6 +188,7 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 					!paneEntry.sessionKey && event.sessionKey
 						? (restoredPane(event.sessionKey) ?? paneEntry.view)
 						: paneEntry.view;
+				if (paneEntry.joining && event.eventSeq !== undefined) bufferSessionEvent(event.sessionKey!, event, now);
 				const view = foldPaneEvent(previous, event, now);
 				set((prev) => ({
 					...(view.rate !== undefined && view.rate !== previous.rate
@@ -349,7 +350,7 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 				if (prev.streaming) patch.streaming = null;
 				return patch;
 			});
-			if (!event.aborted && !shownInPane) notifyRunComplete(state, event.sessionKey, event.sessionPath);
+			if (!event.aborted && !shownInPane) notifyRunComplete(state, event);
 			if (event.aborted) get().pushNotice("warning", t("store.runAborted"));
 			// Keep the last measured rate visible until the next run starts; it
 			// describes the response that just settled, not a live stream.

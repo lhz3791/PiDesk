@@ -4,9 +4,12 @@ import { errorMessage } from "@shared/domain/errors";
 import { presentError } from "../../../shared/lib/error-display";
 import type { AppUpdateCheckResult } from "@shared/protocol/types";
 
+import { usePiStore } from "../../../app/store";
 import { useT, type MessageKey } from "../../../i18n";
+import { RefreshIcon } from "../../../shared/ui";
+import { sessionsIdle } from "../lib/kernel-idle";
 
-type Busy = "update.checking" | "update.installing" | "update.restarting";
+type Busy = "update.checking" | "update.installing" | "update.restarting" | "restart";
 
 interface Feedback {
 	message: MessageKey;
@@ -77,16 +80,19 @@ export function useAppUpdate() {
 		await window.pi.restartForUpdate();
 	};
 
-	const activate = async () => {
+	const activate = async (action: "update" | "restart") => {
 		if (busy) return;
 		setFeedback(null);
 		try {
-			// Only the explicit update action may install and restart the app.
-			if (available) await install();
+			if (action === "restart") {
+				setBusy("restart");
+				await window.pi.restartForUpdate();
+			} else if (available) await install();
 			else await check();
 		} catch (cause) {
 			setBusy(null);
-			setFeedback({ message: "update.failed", detail: presentError(errorMessage(cause))?.message });
+			if (action === "restart") usePiStore.getState().pushNotice("error", t("app.restartFailed"), errorMessage(cause));
+			else setFeedback({ message: "update.failed", detail: presentError(errorMessage(cause))?.message });
 		}
 	};
 
@@ -98,10 +104,38 @@ export function useAppUpdate() {
 	};
 }
 
+export function RestartAppButton({
+	update,
+	installing,
+}: {
+	update: ReturnType<typeof useAppUpdate>;
+	installing: boolean;
+}) {
+	const t = useT();
+	const idle = usePiStore(sessionsIdle);
+	const restarting = update.busy === "restart";
+	return (
+		<button
+			type="button"
+			className="settings-link"
+			disabled={!idle || installing || update.busy !== null}
+			aria-busy={restarting}
+			title={t(!idle || installing ? "app.restartBusy" : "app.restartHint")}
+			onClick={() => void update.activate("restart")}
+		>
+			<span className="settings-link-icon">
+				<RefreshIcon />
+			</span>
+			<span className="settings-link-name">{t(restarting ? "update.restarting" : "app.restart")}</span>
+		</button>
+	);
+}
+
 export function AppVersionButton({ version, update }: { version?: string; update: ReturnType<typeof useAppUpdate> }) {
 	const t = useT();
 	const { available, busy, feedback, activate } = update;
-	const label = t(busy ?? feedback?.message ?? (available ? "update.installNow" : "update.check"));
+	const progress = busy === "restart" ? null : busy;
+	const label = t(progress ?? feedback?.message ?? (available ? "update.installNow" : "update.check"));
 	const hint = available && !busy && !feedback ? `${available} · ${t("update.install")}` : undefined;
 	const appVersion = t("update.appVersion", { version: version ?? "…" });
 
@@ -115,10 +149,10 @@ export function AppVersionButton({ version, update }: { version?: string; update
 				className="settings-update"
 				disabled={busy !== null || feedback !== null}
 				aria-live="polite"
-				aria-busy={busy !== null}
+				aria-busy={progress !== null}
 				title={feedback ? (feedback.detail ?? label) : hint}
 				aria-label={hint ? `${label} · ${hint}` : undefined}
-				onClick={() => void activate()}
+				onClick={() => void activate("update")}
 			>
 				{label}
 			</button>

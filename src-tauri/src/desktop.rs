@@ -2,7 +2,7 @@
 use crate::string;
 use anyhow::{ensure, Context, Result};
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn is_external_url(target: &str) -> bool {
     let lower = target.to_ascii_lowercase();
@@ -63,6 +63,14 @@ pub(crate) fn validate_open_target(target: &str, roots: &[String]) -> Result<Str
     if is_external_url(trimmed) {
         return Ok(trimmed.to_owned());
     }
+    let (_, path) = approved_file_path(trimmed, roots)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Return the approved root too, so remote reads can stay confined to it.
+pub(crate) fn approved_file_path(target: &str, roots: &[String]) -> Result<(PathBuf, PathBuf)> {
+    let trimmed = target.trim();
+    ensure!(!trimmed.chars().any(char::is_control), "Invalid target");
     ensure!(
         !trimmed.starts_with("\\\\") && !trimmed.starts_with("//"),
         "Network paths are not allowed"
@@ -70,21 +78,22 @@ pub(crate) fn validate_open_target(target: &str, roots: &[String]) -> Result<Str
     let path = Path::new(trimmed);
     ensure!(path.is_absolute(), "Only approved workspace paths can be opened");
     let canonical = std::fs::canonicalize(path).context("Path not found")?;
-    let approved_workspace = roots.iter().any(|root| {
-        std::fs::canonicalize(root).is_ok_and(|base| canonical.starts_with(&base))
-    });
+    let root = roots
+        .iter()
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .find(|base| canonical.starts_with(base));
     #[cfg(unix)]
-    let approved = approved_workspace || is_approved_sandbox_file(&canonical);
-    #[cfg(not(unix))]
-    let approved = approved_workspace;
-    ensure!(approved, "Path is outside open workspaces");
+    let root = root.or_else(|| {
+        is_approved_sandbox_file(&canonical).then(|| PathBuf::from(SANDBOX_DATA_ROOT))
+    });
+    let root = root.context("Path is outside open workspaces")?;
     let clean = crate::settings::strip_verbatim(canonical);
-    let text = clean.to_string_lossy().into_owned();
+    let text = clean.to_string_lossy();
     ensure!(
         !text.starts_with("\\\\") && !text.starts_with("//"),
         "Network paths are not allowed"
     );
-    Ok(text)
+    Ok((root, clean))
 }
 
 #[cfg(target_os = "linux")]

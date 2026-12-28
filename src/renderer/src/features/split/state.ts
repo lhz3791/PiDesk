@@ -71,7 +71,7 @@ export function createSplitActions(
 		restoredPane,
 		savePane,
 	}: {
-		restoredPane: (key: string) => SplitPaneState["view"] | undefined;
+		restoredPane: (key: string, open?: PiStatusPayload) => SplitPaneState["view"] | undefined;
 		savePane: (pane: SplitPaneState) => void;
 	},
 ): Pick<
@@ -197,6 +197,7 @@ export function createSplitActions(
 				}),
 			);
 			const pane: SplitPaneState = {
+				joining: true,
 				openId,
 				path,
 				cwd: target,
@@ -241,10 +242,12 @@ export function createSplitActions(
 					const status = answer.status === "starting" && entry.status !== "starting" ? entry.status : answer.status;
 					const base = entry.sessionKey && key !== entry.sessionKey ? emptyPaneView() : entry.view;
 					const snapshot = !legacy && !entry.sessionKey && key && !answer.transcript ? restoredPane(key) : undefined;
-					const view = snapshot ?? base;
+					const replay = key && answer.liveReplay ? restoredPane(key, answer) : undefined;
+					const view = replay ?? snapshot ?? base;
 					const messages = answer.transcript ?? (disk.length ? disk : undefined);
 					return {
 						...entry,
+						joining: false,
 						sessionKey: key,
 						status,
 						message: status === entry.status ? entry.message : presentedErr ? presentedErr.message : answer.message,
@@ -259,7 +262,7 @@ export function createSplitActions(
 									)
 								: view),
 							historyReady: !!messages || view.historyReady || !window.pi.getMessagesPage,
-							session: base.session ?? answer.state ?? view.session,
+							session: replay?.session ?? base.session ?? answer.state ?? view.session,
 						},
 					};
 				});

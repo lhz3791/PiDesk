@@ -23,6 +23,7 @@ import { readOnlySession } from "./session-harness";
 import { useUiStore } from "./settings-store";
 import { usePiStore } from "./store";
 import { Rightbar } from "./Rightbar";
+import { isMobileRemote } from "./bridge-mobile";
 import { tauriCore } from "./bridge-tauri";
 import { watchComposerFocus } from "./standby";
 import { Titlebar } from "./Titlebar";
@@ -93,6 +94,15 @@ export default function App() {
 
 	useEffect(() => {
 		if (tauriCore()) return watchHiddenWindow(document);
+	}, []);
+
+	useEffect(() => {
+		if (!isMobileRemote()) return;
+		return window.pi.onRelaunch?.(() => {
+			setSearchOpen(false);
+			setSidebarCollapsed(true);
+			setRightbarCollapsed(true);
+		});
 	}, []);
 
 	useEffect(() => {

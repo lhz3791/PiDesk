@@ -278,7 +278,7 @@ export interface PiStore {
 	 * the session emitted while it was in the background. Returns true when the
 	 * transcript could not be restored and must be re-read from pi.
 	 */
-	activateSession(key: string | undefined): boolean;
+	activateSession(key: string | undefined, open?: PiStatusPayload): boolean;
 	/** True while the workspace switcher dialog is open. */
 	workspaceDialogOpen: boolean;
 	/**

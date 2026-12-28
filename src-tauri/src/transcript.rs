@@ -24,6 +24,14 @@ pub fn slice_page(messages: Value, before: Option<usize>, limit: usize) -> (Valu
     let total = rows.len();
     let end = before.map_or(total, |b| b.min(total));
     let mut start = end.saturating_sub(limit);
+    // Pi stores each step separately, while ACP and Codex can put all tool
+    // results before one assistant message. Keep the latest turn together on
+    // initial open so a long run has the same activity summary on every view.
+    if end == total && limit == INITIAL_TRANSCRIPT_TAIL && start > 0 {
+        if let Some(prompt) = rows.iter().rposition(|row| row["role"] == "user") {
+            start = start.min(prompt);
+        }
+    }
     let mut steps = 0;
     while start > 0 && steps < MAX_TOOL_ALIGN_STEPS && rows[start]["role"] == "toolResult" {
         start -= 1;
@@ -54,6 +62,34 @@ pub fn attach_page(reply: &mut Value, (tail, offset, total): (Value, usize, usiz
 }
 
 impl Agents {
+    /// History contains only settled messages. Take the draft first, so a view
+    /// can fold events arriving during the history read after this sequence.
+    pub(crate) fn attach_open_view(
+        &self,
+        agent: &Agent,
+        reply: &mut Value,
+        include_idle_history: bool,
+    ) -> Result<()> {
+        {
+            let run = agent.run.lock().unwrap();
+            let running = run.streaming || reply["state"]["isStreaming"] == true;
+            if !running && !include_idle_history {
+                return Ok(());
+            }
+            reply["liveReplay"] = run.live_replay();
+        }
+        if reply.get("transcript").is_none() {
+            if let Ok(page) = self.live_tail(agent) {
+                attach_page(reply, page);
+            }
+        }
+        ensure!(
+            reply["sessionKey"] == agent.key() && self.target_ok(agent, true),
+            "Session changed"
+        );
+        Ok(())
+    }
+
     pub fn messages_page(&self, agent: &Agent, before: usize, limit: usize) -> Result<Value> {
         let (page, offset, total) = if agent.has_backend() {
             self.live_page(agent, Some(before), limit)?

@@ -1,3 +1,4 @@
+import type { AgentSettledEvent } from "@shared/protocol/types";
 import type { PiStore } from "../../app/store-types";
 import { useUiStore } from "../../app/settings-store";
 import { t } from "../../i18n";
@@ -13,19 +14,23 @@ import { isReplayingBufferedEvents, snapshotFor } from "./buffers";
  * open. Notifications are best-effort; a platform without a notification service
  * simply shows nothing.
  */
-export function notifyRunComplete(state: PiStore, key: string | undefined, path: string | undefined): void {
+export function notifyRunComplete(state: PiStore, event: AgentSettledEvent): void {
 	// A replayed settle event describes a run that already reported itself; the
 	// buffered events are only re-rendered when the user switches back.
 	if (isReplayingBufferedEvents()) return;
 	if (typeof window === "undefined" || typeof window.pi?.notify !== "function") return;
+	const { sessionKey: key, cwd } = event;
+	const path = event.sessionPath ?? settledSessionSource(state, key).file;
 	const prompt = settledSessionPrompt(state, key, path);
 	// With more than one folder open, the banner says which project spoke: the
 	// prompt alone no longer identifies where the run belongs.
-	const workspace = settledWorkspace(state, path ?? settledSessionSource(state, key).file);
+	const workspace = settledWorkspace(state, path);
 	const title = workspace ? t("notify.doneTitleWorkspace", { workspace }) : t("notify.doneTitle");
-	void window.pi.notify({ title, body: t("notify.doneBody", { prompt }) }).catch(() => {
-		// Nothing to recover from: the app already shows the finished run.
-	});
+	void window.pi
+		.notify({ title, body: t("notify.doneBody", { prompt }), sessionKey: key, sessionPath: path, cwd })
+		.catch(() => {
+			// Nothing to recover from: the app already shows the finished run.
+		});
 }
 
 /** Long enough for a real question at a glance, short enough to fit a banner. */

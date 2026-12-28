@@ -8,7 +8,7 @@ import { usePiStore } from "../../../app/store";
 import { ChevronRightIcon, GearIcon } from "../../../shared/ui";
 import { KernelDialog } from "./KernelDialog";
 import { useKernelUpdates } from "../lib/use-kernel-updates";
-import { AppVersionButton, useAppUpdate } from "./AppVersionButton";
+import { AppVersionButton, RestartAppButton, useAppUpdate } from "./AppVersionButton";
 import {
 	ContrastIcon,
 	GlobeIcon,
@@ -237,6 +237,7 @@ export function SettingsMenu() {
 								</button>
 							</div>
 						</div>
+						<RestartAppButton update={update} installing={Boolean(kernels.state.installing)} />
 					</div>
 					<AppVersionButton version={appVersion} update={update} />
 				</div>

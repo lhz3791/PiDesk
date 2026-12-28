@@ -7,7 +7,7 @@ import {
 	type HarnessInfo,
 } from "@shared/domain/harness";
 import { isPiMissingError } from "@shared/domain/runtime";
-import type { BootstrapPayload, PiStatusPayload } from "@shared/protocol/types";
+import type { BootstrapPayload, PiStatusPayload, StartupSession } from "@shared/protocol/types";
 
 import { useUiStore } from "./settings-store";
 import type { PiStore } from "./store-types";
@@ -17,7 +17,10 @@ export function defaultHarness(bootstrap?: BootstrapPayload): HarnessId {
 	return (ui.loaded || ui.dirty ? ui.defaultHarness : bootstrap?.defaultHarness) ?? ui.defaultHarness ?? "pi";
 }
 
-export function sessionHarness(view: PiStatusPayload, fallback: HarnessId): HarnessId {
+export function sessionHarness(
+	view: Pick<PiStatusPayload, "sessionPath" | "harnessId">,
+	fallback: HarnessId,
+): HarnessId {
 	return view.harnessId ?? (view.sessionPath ? harnessOfSession({ path: view.sessionPath }) : fallback);
 }
 
@@ -67,13 +70,26 @@ export function canQuickCommit(state: PiStore): boolean {
 	);
 }
 
-/** An existing native view takes precedence over the preference for a new chat. */
+/** A reload can reuse the existing native view without switching the shared agent. */
+function startupTarget(bootstrap: BootstrapPayload): PiStatusPayload | StartupSession | undefined {
+	const { activeView, startupSession, runningSessions } = bootstrap;
+	const view = activeView?.sessionKey && activeView.status !== "error" ? activeView : undefined;
+	if (startupSession) return view?.sessionPath === startupSession.sessionPath ? view : startupSession;
+	if (startupSession === null) return undefined;
+
+	// Older hosts either supply only the shared view or identify runs by path.
+	if (!runningSessions || view?.state?.isStreaming || view?.state?.isCompacting) return view;
+	if (view?.sessionPath && runningSessions.includes(view.sessionPath)) return view;
+	const row = bootstrap.sessions.find((entry) => runningSessions.includes(entry.path));
+	return row && { cwd: bootstrap.cwd, sessionPath: row.path };
+}
+
 export function startupState(bootstrap: BootstrapPayload) {
-	const view = bootstrap.activeView;
+	const target = startupTarget(bootstrap);
 	const preferred = bootstrap.defaultHarness ?? defaultHarness();
-	const activeHarness = view?.sessionKey && view.status !== "error" ? sessionHarness(view, preferred) : preferred;
+	const activeHarness = target ? sessionHarness(target, preferred) : preferred;
 	const harnesses = bootstrap.harnesses ?? [];
-	return { harnesses, activeHarness, activeCapabilities: harnessCapabilities(activeHarness, harnesses) };
+	return { target, harnesses, activeHarness, activeCapabilities: harnessCapabilities(activeHarness, harnesses) };
 }
 
 export function openingHarness({ opening }: Pick<PiStore, "opening">) {

@@ -13,6 +13,8 @@ import dev.pidesk.mobile.protocol.RemoteEvent
 import dev.pidesk.mobile.protocol.TransportKind
 import dev.pidesk.mobile.protocol.remoteJson
 import dev.pidesk.mobile.service.RemoteForegroundService
+import dev.pidesk.mobile.service.RunningTasks
+import dev.pidesk.mobile.service.sessionTarget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,10 +52,14 @@ class HostSessionManager(private val appContext: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deviceStore = DeviceStore(appContext)
     private val clients = ConcurrentHashMap<String, RemoteClient>()
-    private val activeStreamingKeys = ConcurrentHashMap.newKeySet<String>()
+    private val runningTasks = RunningTasks { task ->
+        if (task == null) RemoteForegroundService.stop(appContext)
+        else RemoteForegroundService.start(appContext, task)
+    }
 
-    private val _hosts = MutableStateFlow<Map<String, HostSnapshot>>(emptyMap())
-    val hosts: StateFlow<Map<String, HostSnapshot>> = _hosts.asStateFlow()
+    // Map equality ignores order, so StateFlow would suppress a drag-only change.
+    private val _hosts = MutableStateFlow<List<HostSnapshot>>(emptyList())
+    val hosts: StateFlow<List<HostSnapshot>> = _hosts.asStateFlow()
 
     @Volatile
     private var appInForeground = true
@@ -69,15 +75,19 @@ class HostSessionManager(private val appContext: Context) {
                     }
                 }
                 _hosts.update { current ->
-                    val next = LinkedHashMap<String, HostSnapshot>()
-                    for (host in list) {
-                        val existing = current[host.hostId]
-                        next[host.hostId] = existing?.copy(host = host) ?: HostSnapshot(host = host)
-                        ensureClient(host)
+                    val byId = current.associateBy { it.host.hostId }
+                    list.map { host ->
+                        byId[host.hostId]?.copy(host = host) ?: HostSnapshot(host = host)
                     }
-                    next
                 }
+                list.forEach(::ensureClient)
             }
+        }
+    }
+
+    private fun updateSnapshot(hostId: String, transform: (HostSnapshot) -> HostSnapshot) {
+        _hosts.update { hosts ->
+            hosts.map { if (it.host.hostId == hostId) transform(it) else it }
         }
     }
 
@@ -123,6 +133,10 @@ class HostSessionManager(private val appContext: Context) {
         deviceStore.update(hostId) { it.copy(pinned = !it.pinned) }
     }
 
+    fun moveHost(hostId: String, targetId: String) {
+        scope.launch { deviceStore.move(hostId, targetId) }
+    }
+
     fun removeHost(hostId: String) {
         deviceStore.remove(hostId)
     }
@@ -160,10 +174,7 @@ class HostSessionManager(private val appContext: Context) {
 
         scope.launch {
             client.state.collect { state ->
-                _hosts.update { map ->
-                    val snap = map[host.hostId] ?: return@update map
-                    map + (host.hostId to snap.copy(state = state))
-                }
+                updateSnapshot(host.hostId) { it.copy(state = state) }
                 if (state == ConnectionState.ONLINE) {
                     refreshHostMeta(host.hostId)
                 }
@@ -171,18 +182,12 @@ class HostSessionManager(private val appContext: Context) {
         }
         scope.launch {
             client.transport.collect { kind ->
-                _hosts.update { map ->
-                    val snap = map[host.hostId] ?: return@update map
-                    map + (host.hostId to snap.copy(transport = kind))
-                }
+                updateSnapshot(host.hostId) { it.copy(transport = kind) }
             }
         }
         scope.launch {
             client.lastError.collect { err ->
-                _hosts.update { map ->
-                    val snap = map[host.hostId] ?: return@update map
-                    map + (host.hostId to snap.copy(error = err))
-                }
+                updateSnapshot(host.hostId) { it.copy(error = err) }
             }
         }
         scope.launch {
@@ -192,6 +197,9 @@ class HostSessionManager(private val appContext: Context) {
         }
         client.start()
     }
+
+    internal fun alertTarget(hostId: String, event: JsonObject) =
+        sessionTarget(event, hosts.value.find { it.host.hostId == hostId }?.liveSessions.orEmpty())
 
     private fun handleBackgroundSignal(hostId: String, channel: String, payload: JsonElement) {
         when (channel) {
@@ -203,15 +211,17 @@ class HostSessionManager(private val appContext: Context) {
                     val key = ev["sessionKey"]?.jsonPrimitive?.contentOrNull ?: hostId
                     when (type) {
                         "agent_start" -> {
-                            activeStreamingKeys.add("$hostId:$key")
-                            RemoteForegroundService.start(appContext, "Agent working…")
+                            runningTasks.start(hostId, key, alertTarget(hostId, ev))
                         }
-                        "agent_end" -> {
-                            val removed = activeStreamingKeys.remove("$hostId:$key")
-                            if (activeStreamingKeys.isEmpty()) RemoteForegroundService.stop(appContext)
-                            if (removed && !appInForeground) {
-                                val alias = _hosts.value[hostId]?.host?.alias ?: "PiDesk"
-                                RemoteForegroundService.notifyAlert(appContext, alias, "Response completed", hostId, null)
+                        "agent_end", "agent_settled" -> {
+                            val task = runningTasks.finish(hostId, key) ?: continue
+                            if (!appInForeground && ev["aborted"]?.jsonPrimitive?.contentOrNull != "true") {
+                                val alias = deviceStore.get(hostId)?.alias ?: "PiDesk"
+                                RemoteForegroundService.notifyAlert(
+                                    appContext, alias, "Response completed", hostId,
+                                    alertTarget(hostId, ev) ?: task.target,
+                                    completion = true,
+                                )
                             }
                         }
                     }
@@ -227,7 +237,7 @@ class HostSessionManager(private val appContext: Context) {
                     title,
                     message.ifEmpty { "Waiting for input" },
                     hostId,
-                    null,
+                    alertTarget(hostId, obj),
                 )
             }
         }
@@ -243,10 +253,7 @@ class HostSessionManager(private val appContext: Context) {
             val live = runCatching {
                 remoteJson.decodeFromJsonElement<List<LiveSession>>(client.call("pi:live-sessions"))
             }.getOrDefault(emptyList())
-            _hosts.update { map ->
-                val snap = map[hostId] ?: return@update map
-                map + (hostId to snap.copy(harnesses = harnesses, liveSessions = live))
-            }
+            updateSnapshot(hostId) { it.copy(harnesses = harnesses, liveSessions = live) }
         }
     }
 
@@ -254,10 +261,7 @@ class HostSessionManager(private val appContext: Context) {
         val client = clients[hostId] ?: return
         runCatching {
             val live = remoteJson.decodeFromJsonElement<List<LiveSession>>(client.call("pi:live-sessions"))
-            _hosts.update { map ->
-                val snap = map[hostId] ?: return@update map
-                map + (hostId to snap.copy(liveSessions = live))
-            }
+            updateSnapshot(hostId) { it.copy(liveSessions = live) }
         }
     }
 }

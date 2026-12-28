@@ -21,6 +21,9 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dev.pidesk.mobile.service.RemoteForegroundService
+import dev.pidesk.mobile.service.SessionAlerts
+import dev.pidesk.mobile.service.SessionTarget
 import dev.pidesk.mobile.ui.devices.DevicesScreen
 import dev.pidesk.mobile.ui.qr.QrScanScreen
 import dev.pidesk.mobile.ui.session.RemoteHostWebViewScreen
@@ -34,11 +37,13 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 
 class MainActivity : ComponentActivity() {
+    private var incomingIntent by mutableStateOf<Intent?>(null)
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) incomingIntent = intent
         val manager = (application as PiDeskMobileApp).sessionManager
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -52,7 +57,7 @@ class MainActivity : ComponentActivity() {
             PiDeskTheme {
                 val nav = rememberNavController()
                 val scope = rememberCoroutineScope()
-                val hostsMap by manager.hosts.collectAsState()
+                val hosts by manager.hosts.collectAsState()
                 var pairingError by remember { mutableStateOf<String?>(null) }
                 var pairingInProgress by remember { mutableStateOf(false) }
                 var refreshingHosts by remember { mutableStateOf(false) }
@@ -123,23 +128,31 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(intent) {
-                    val dataStr = intent?.dataString
-                    if (!dataStr.isNullOrBlank() && dataStr.startsWith("pidesk://pair")) {
-                        intent?.data = null
+                LaunchedEffect(incomingIntent) {
+                    val incoming = incomingIntent ?: return@LaunchedEffect
+                    incomingIntent = null
+                    val dataStr = incoming.dataString
+                    if (dataStr != null && dataStr.startsWith("pidesk://pair")) {
                         startPairing(dataStr)
                         return@LaunchedEffect
                     }
-                    val hostId = intent?.getStringExtra("hostId")
-                    if (!hostId.isNullOrBlank()) {
-                        nav.navigate("host/${encode(hostId)}") { launchSingleTop = true }
+                    val hostId = incoming.getStringExtra("hostId")?.takeIf { it.isNotBlank() }
+                        ?: return@LaunchedEffect
+                    val current = nav.currentBackStackEntry?.arguments?.getString("hostId")
+                    if (current != hostId) {
+                        nav.navigate("host/${encode(hostId)}") { popUpTo("devices") }
                     }
+                    if (incoming.component?.className != RemoteForegroundService.ALERT_ACTIVITY) return@LaunchedEffect
+                    val path = incoming.getStringExtra("sessionPath")?.takeIf { it.isNotBlank() }
+                        ?: return@LaunchedEffect
+                    val entry = nav.currentBackStackEntry ?: return@LaunchedEffect
+                    SessionAlerts(entry.savedStateHandle).offer(SessionTarget(path, incoming.getStringExtra("cwd")))
                 }
 
                 NavHost(navController = nav, startDestination = "devices") {
                     composable("devices") {
                         DevicesScreen(
-                            hosts = hostsMap.values.toList(),
+                            hosts = hosts,
                             onOpenHost = { hostId ->
                                 nav.navigate("host/${encode(hostId)}")
                             },
@@ -148,6 +161,7 @@ class MainActivity : ComponentActivity() {
                             onReconnect = { manager.reconnectHost(it) },
                             onRename = { id, alias -> manager.renameHost(id, alias) },
                             onTogglePin = { manager.togglePinHost(it) },
+                            onMove = manager::moveHost,
                             onDelete = { manager.removeHost(it) },
                             pairingInProgress = pairingInProgress,
                             pairingError = pairingError,
@@ -180,11 +194,12 @@ class MainActivity : ComponentActivity() {
                     }
                     composable("host/{hostId}") { entry ->
                         val hostId = decode(entry.arguments?.getString("hostId").orEmpty())
-                        val snapshot = hostsMap[hostId]
+                        val snapshot = hosts.find { it.host.hostId == hostId }
                         if (snapshot != null) {
                             RemoteHostWebViewScreen(
                                 manager = manager,
                                 snapshot = snapshot,
+                                alerts = remember(entry) { SessionAlerts(entry.savedStateHandle) },
                                 onBack = { nav.popBackStack() },
                                 onReconnect = { manager.reconnectHost(hostId) },
                             )
@@ -208,6 +223,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        incomingIntent = intent
     }
 
     private fun encode(v: String): String = URLEncoder.encode(v, "UTF-8")

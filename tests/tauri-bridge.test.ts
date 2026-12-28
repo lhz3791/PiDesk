@@ -62,6 +62,17 @@ describe("Tauri desktop bridge", () => {
 		]);
 	});
 
+	it("forwards the desktop relaunch selection, including an idle launch", () => {
+		const { bridge, deliver } = connect({ invoke: vi.fn(), send: vi.fn() });
+		const select = vi.fn();
+		const stop = bridge.onRelaunch!(select);
+		const target = { cwd: "/work", sessionPath: "acp://codex/live" };
+		for (const payload of [target, null]) deliver({ kind: "event", channel: "pi:relaunch", payload });
+		stop();
+		deliver({ kind: "event", channel: "pi:relaunch", payload: target });
+		expect(select.mock.calls).toEqual([[target], [null]]);
+	});
+
 	it("opens an HTML window independently of ordinary file reads", async () => {
 		const invoke = vi.fn().mockResolvedValue(null);
 		const { bridge } = connect({ invoke, send: vi.fn() });
