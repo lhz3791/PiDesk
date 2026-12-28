@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 import { useT } from "../../../i18n";
 import { Icon } from "../../../shared/ui";
@@ -24,12 +24,12 @@ function JumpToBottomIcon() {
 
 const NO_ITEMS: TranscriptItem[] = [];
 
-export function TranscriptView() {
+export const TranscriptView = memo(function TranscriptView() {
 	const target = usePiStore((state) => state.opening?.path ?? readOnlySession(state)?.summary.path ?? state.activePath);
 	const pending = usePiStore((state) => !!state.opening?.path && state.opening.path !== state.activePath);
 	// One scroller per target. Activation keeps the same animation and scroll observers.
 	return <TranscriptSurface key={target} pending={pending} />;
-}
+});
 
 function TranscriptSurface({ pending }: { pending: boolean }) {
 	const t = useT();

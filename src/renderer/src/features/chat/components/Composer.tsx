@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
 import { supportsSteering } from "@shared/domain/harness";
@@ -69,7 +69,7 @@ function StopIcon() {
 	);
 }
 
-export function Composer() {
+export const Composer = memo(function Composer() {
 	const t = useT();
 	const [text, setText] = useState("");
 	const [images, setImages] = useState<ImageAttachment[]>([]);
@@ -403,4 +403,4 @@ export function Composer() {
 			</div>
 		</div>
 	);
-}
+});

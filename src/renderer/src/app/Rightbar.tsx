@@ -7,11 +7,9 @@ import { WorkspacePanel, type WorkspaceTab } from "../features/workspace";
 /** Keep the tab outside the keyed panel so a project switch preserves it. */
 export function Rightbar({
 	collapsed = true,
-	onToggleCollapsed,
 	onNavigate,
 }: {
 	collapsed?: boolean;
-	onToggleCollapsed?: () => void;
 	/** Compact layout: opening a file or a diff closed the drawer it was chosen from. */
 	onNavigate?: () => void;
 } = {}) {
@@ -39,11 +37,6 @@ export function Rightbar({
 					</div>
 				</div>
 			</div>
-			{/* Compact layout: tapping the uncovered part of the screen closes the
-			    drawer. Hidden on desktop by CSS. */}
-			{!collapsed ? (
-				<button type="button" className="drawer-scrim" aria-hidden="true" tabIndex={-1} onClick={onToggleCollapsed} />
-			) : null}
 		</aside>
 	);
 }

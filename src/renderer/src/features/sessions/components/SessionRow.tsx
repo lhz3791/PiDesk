@@ -7,7 +7,17 @@
  * the click that moves the main column there. Keeping those rules here means
  * the project group only decides which rows exist, not how they behave.
  */
-import { type CSSProperties, type DragEvent, type ReactNode, memo, useCallback, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	type DragEvent,
+	type ReactNode,
+	createContext,
+	memo,
+	useCallback,
+	useContext,
+	useRef,
+	useState,
+} from "react";
 
 import { harnessDisplayName, harnessOfSession } from "@shared/domain/harness";
 import type { Locale } from "@shared/domain/settings";
@@ -246,6 +256,8 @@ export function RowMenu({ onTogglePin, pinned, onRename, onArchive, onRestore, o
 	);
 }
 
+export const SessionTouchDrag = createContext<((event: TouchEvent, path: string, cwd: string) => void) | null>(null);
+
 /** Hands a live session row to the transcript's split drop target. */
 function startSessionDrag(event: DragEvent<HTMLDivElement>, path: string, cwd: string): void {
 	if (!event.dataTransfer) return;
@@ -303,6 +315,7 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 	const locale = useUiStore((state) => state.locale);
 	const togglePinnedSession = useUiStore((state) => state.togglePinnedSession);
 	const openWorkspaceSession = usePiStore((state) => state.openWorkspaceSession);
+	const startTouchDrag = useContext(SessionTouchDrag);
 	const toggleSelection = usePiStore((state) => state.toggleSelection);
 	const renameSession = usePiStore((state) => state.renameSession);
 	const locked = usePiStore(
@@ -379,6 +392,9 @@ export const LiveSessionRow = memo(function LiveSessionRow({
 					className="session-open"
 					aria-current={isActive ? "true" : undefined}
 					draggable={draggable}
+					onTouchStart={
+						draggable && startTouchDrag ? (event) => startTouchDrag(event.nativeEvent, entry.path, cwd) : undefined
+					}
 					title={`${sessionRowHint(entry, title, locale)}\n${t("sidebar.doubleClickRename")}${
 						parentTitle ? `\n${t("sidebar.forkedFrom", { title: parentTitle })}` : ""
 					}`}

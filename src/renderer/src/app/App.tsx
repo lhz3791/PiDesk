@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
 
@@ -9,6 +9,7 @@ import {
 	SessionSearchDialog,
 	SessionPreviewHeader,
 	SessionPreviewView,
+	SessionTouchDrag,
 	Sidebar,
 	useActiveSessionTitle,
 } from "../features/sessions";
@@ -80,7 +81,10 @@ export default function App() {
 	);
 	// A primitive, so a pane folding an event does not re-render the whole shell.
 	const splitCount = usePiStore((state) => state.extraPanes.length);
-	const splitDrop = useSplitDropTarget();
+	const closeSidebarDrawer = useCallback(() => {
+		if (compactLayout) setSidebarCollapsed(true);
+	}, [compactLayout]);
+	const splitDrop = useSplitDropTarget(closeSidebarDrawer);
 	// The archived preview takes the column the same way a viewer does. Its object
 	// changes only when a preview is opened, loaded or closed.
 	const preview = usePiStore((state) => state.sessionPreview);
@@ -106,13 +110,6 @@ export default function App() {
 	const toggleRightbar = () => {
 		setRightbarCollapsed(!rightbarCollapsed);
 		if (compactLayout) closeSidebarDrawer();
-	};
-
-	// A drawer is a detour: choosing a session or a file has to put the main
-	// column back on screen instead of leaving the scrim over it. These run from
-	// the panels' own click handlers, so desktop folding is not involved.
-	const closeSidebarDrawer = () => {
-		if (compactLayout) setSidebarCollapsed(true);
 	};
 
 	const closeRightbarDrawer = () => {
@@ -205,7 +202,20 @@ export default function App() {
 				onSearch={() => setSearchOpen(true)}
 			/>
 			{searchOpen ? <SessionSearchDialog onClose={() => setSearchOpen(false)} onNavigate={closeDrawers} /> : null}
-			<Sidebar collapsed={sidebarCollapsed} onToggleCollapsed={toggleSidebar} onNavigate={closeSidebarDrawer} />
+			{/* Keep one viewport scrim behind both moving drawers, including while switching sides. */}
+			{compactLayout ? (
+				<button
+					type="button"
+					className="drawer-scrim"
+					aria-hidden="true"
+					tabIndex={-1}
+					disabled={sidebarCollapsed && rightbarCollapsed}
+					onClick={closeDrawers}
+				/>
+			) : null}
+			<SessionTouchDrag value={compactLayout ? splitDrop.startTouchDrag : null}>
+				<Sidebar collapsed={sidebarCollapsed} onNavigate={closeSidebarDrawer} />
+			</SessionTouchDrag>
 			<main className="main" style={{ position: "relative" }} ref={mainRef}>
 				{/* The viewer takes the session header's band as its own title row, so the
 				    file is read in the full height of the column while it is open. Split view
@@ -253,7 +263,7 @@ export default function App() {
 				) : null}
 				<WorkspaceDialog />
 			</main>
-			<Rightbar collapsed={rightbarCollapsed} onToggleCollapsed={toggleRightbar} onNavigate={closeRightbarDrawer} />
+			<Rightbar collapsed={rightbarCollapsed} onNavigate={closeRightbarDrawer} />
 		</div>
 	);
 }

@@ -345,7 +345,7 @@ const ExtraPane = memo(function ExtraPane({ path, drag }: { path: string; drag: 
 });
 
 /** The split grid: the active column and its panes in their stable cell order. */
-export function SplitPanes({
+export const SplitPanes = memo(function SplitPanes({
 	focused = true,
 }: {
 	/**
@@ -431,4 +431,4 @@ export function SplitPanes({
 			})}
 		</div>
 	);
-}
+});

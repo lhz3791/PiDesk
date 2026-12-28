@@ -5,15 +5,15 @@
  * chat column, composer included, so the gesture works wherever the pointer
  * happens to be; the hint is a non-interactive overlay over that column.
  */
-import { useCallback, useEffect, useRef, useState, type DragEvent, type HTMLAttributes } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 
 import { usePiStore } from "../../../app/store";
+import { trackSessionTouch } from "../lib/session-touch";
 import { hasSessionDrag, readSessionDrag } from "../model";
 
-type DropProps = Pick<HTMLAttributes<HTMLDivElement>, "onDragEnter" | "onDragLeave" | "onDragOver" | "onDrop">;
-
-export function useSplitDropTarget(): { over: boolean; targetProps: DropProps } {
+export function useSplitDropTarget(reveal: () => void) {
 	const addSplitPane = usePiStore((state) => state.addSplitPane);
+	const target = useRef<HTMLDivElement>(null);
 	const [over, setOver] = useState(false);
 	const depth = useRef(0);
 
@@ -32,6 +32,18 @@ export function useSplitDropTarget(): { over: boolean; targetProps: DropProps } 
 			window.removeEventListener("drop", reset);
 		};
 	}, [reset]);
+
+	const startTouchDrag = useCallback(
+		(event: TouchEvent, path: string, cwd: string) => {
+			trackSessionTouch(event, {
+				reveal,
+				bounds: () => target.current?.getBoundingClientRect(),
+				setOver,
+				drop: () => void addSplitPane(path, cwd),
+			});
+		},
+		[addSplitPane, reveal],
+	);
 
 	const onDragEnter = (event: DragEvent<HTMLDivElement>) => {
 		if (!hasSessionDrag(event.dataTransfer.types)) return;
@@ -65,7 +77,7 @@ export function useSplitDropTarget(): { over: boolean; targetProps: DropProps } 
 		void addSplitPane(session.path, session.cwd);
 	};
 
-	return { over, targetProps: { onDragEnter, onDragOver, onDragLeave, onDrop } };
+	return { over, startTouchDrag, targetProps: { ref: target, onDragEnter, onDragOver, onDragLeave, onDrop } };
 }
 
 /** The dashed target painted above the column while a session is dragged in. */

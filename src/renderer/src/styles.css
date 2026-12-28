@@ -543,12 +543,6 @@ html[data-platform="darwin"] .window-controls {
 	text-align: center;
 }
 
-/* The scrim that dims the transcript behind an open drawer is part of the
-   compact layout; the desktop rails are columns, so they have nothing to dim. */
-.drawer-scrim {
-	display: none;
-}
-
 /* Keep a usable chat column even if both saved panel widths are large. */
 .app {
 	--panel-limit: min(520px, 100vw - 360px);
@@ -8117,10 +8111,6 @@ button.usage-row:hover {
  * width the window can now reach that the desktop layout never handled gets the
  * compact shell. App folds both rails when the query flips (the same 860px
  * breakpoint lives in use-compact-layout.ts).
- *
- * `left`/`right` rather than a transform move the drawers: a transformed rail
- * becomes the containing block for its fixed children, and the scrim has to
- * stay anchored to the viewport.
  */
 @media (max-width: 860px) {
 	/* A phone-width window has no room for side-by-side panes: stack them and
@@ -8133,6 +8123,7 @@ button.usage-row:hover {
 
 	.app {
 		--drawer-width: min(86vw, 320px);
+		--drawer-motion: 0.28s ease;
 		--panel-limit: 86vw;
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -8144,9 +8135,32 @@ button.usage-row:hover {
 		border-radius: 12px;
 	}
 
+	/* The drawer overlays the chat. Keep the same scrollbar gutter underneath it. */
+	.main:has(+ .rightbar[data-collapsed="false"]) {
+		--resize-inset: inherit;
+	}
+
 	.sidebar-clip,
 	.rightbar-clip {
 		padding: 0 0 max(8px, var(--resize-inset));
+	}
+
+	/* The scrim covers the whole area below the titlebar. The opaque drawers
+	   cover it as they move, so no edge appears at their destination first. */
+	.drawer-scrim {
+		position: fixed;
+		inset: 38px 0 0;
+		z-index: 41;
+		padding: 0;
+		border-radius: 0;
+		background: var(--scrim);
+		cursor: default;
+		transition: opacity var(--drawer-motion);
+	}
+
+	.drawer-scrim:disabled {
+		opacity: 0;
+		pointer-events: none;
 	}
 
 	.sidebar,
@@ -8154,33 +8168,48 @@ button.usage-row:hover {
 		position: fixed;
 		top: 38px;
 		bottom: 0;
-		z-index: 40;
+		z-index: 42;
 		width: var(--drawer-width);
+		will-change: transform;
+		transition: transform var(--drawer-motion);
 	}
 
 	.sidebar {
 		left: 0;
 		border-right: 1px solid var(--border);
-		transition:
-			left 0.24s cubic-bezier(0.32, 0.72, 0, 1),
-			background 0.18s ease,
-			border-color 0.18s ease;
 	}
 
 	.rightbar {
 		right: 0;
 		border-left: 1px solid var(--border);
-		transition:
-			right 0.24s cubic-bezier(0.32, 0.72, 0, 1),
-			background 0.18s ease,
-			border-color 0.18s ease;
 	}
 
-	/* Folded, the drawer leaves the viewport entire instead of closing to a zero
-	   width inside it. Width and border stay, so the panel does not re-wrap as it
-	   slides and the open face is finished before it arrives. */
+	/* Keep the shadow on its own layer so it fades with the slide instead of
+	   flashing at full strength while the drawer is still offscreen. */
+	.sidebar::before,
+	.rightbar::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		transition: opacity var(--drawer-motion);
+	}
+
+	.sidebar::before {
+		box-shadow: 8px 0 28px var(--shadow-strong);
+	}
+
+	.rightbar::before {
+		box-shadow: -8px 0 28px var(--shadow-strong);
+	}
+
+	.sidebar[data-collapsed="true"]::before,
+	.rightbar[data-collapsed="true"]::before {
+		opacity: 0;
+	}
+
 	.sidebar[data-collapsed="true"] {
-		left: calc(-1 * var(--drawer-width));
+		transform: translateX(-100%);
 		width: var(--drawer-width);
 		border-right-width: 1px;
 		border-right-color: var(--border);
@@ -8188,19 +8217,11 @@ button.usage-row:hover {
 	}
 
 	.rightbar[data-collapsed="true"] {
-		right: calc(-1 * var(--drawer-width));
+		transform: translateX(100%);
 		width: var(--drawer-width);
 		border-left-width: 1px;
 		border-left-color: var(--border);
 		background: var(--bg-shell);
-	}
-
-	.sidebar:not([data-collapsed="true"]) {
-		box-shadow: 8px 0 28px var(--shadow-strong);
-	}
-
-	.rightbar:not([data-collapsed="true"]) {
-		box-shadow: -8px 0 28px var(--shadow-strong);
 	}
 
 	/* The body keeps the rail's width and stays opaque: the whole drawer slides,
@@ -8215,41 +8236,6 @@ button.usage-row:hover {
 		opacity: 1;
 		transform: none;
 		pointer-events: auto;
-	}
-
-	/* Only the uncovered part of the screen is scrim: it starts where the drawer
-	   ends, so the open panel stays at full contrast. */
-	.drawer-scrim {
-		display: block;
-		position: fixed;
-		top: 38px;
-		bottom: 0;
-		z-index: 1;
-		padding: 0;
-		border: 0;
-		border-radius: 0;
-		background: var(--scrim);
-		cursor: default;
-		animation: drawer-scrim-in 0.18s ease-out;
-	}
-
-	.sidebar > .drawer-scrim {
-		left: var(--drawer-width);
-		right: 0;
-	}
-
-	.rightbar > .drawer-scrim {
-		left: 0;
-		right: var(--drawer-width);
-	}
-
-	@keyframes drawer-scrim-in {
-		from {
-			opacity: 0;
-		}
-		to {
-			opacity: 1;
-		}
 	}
 
 	.titlebar-actions {
@@ -8445,12 +8431,11 @@ button.usage-row:hover {
    reduced-motion block predates them. */
 @media (prefers-reduced-motion: reduce) {
 	.sidebar,
-	.rightbar {
-		transition: none;
-	}
-
+	.rightbar,
+	.sidebar::before,
+	.rightbar::before,
 	.drawer-scrim {
-		animation: none;
+		transition: none;
 	}
 }
 

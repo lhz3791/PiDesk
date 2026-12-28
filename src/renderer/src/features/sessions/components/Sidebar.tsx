@@ -4,18 +4,17 @@ import { useT } from "../../../i18n";
 import { usePiStore } from "../../../app/store";
 import { CrossIcon, PanelResizer } from "../../../shared/ui";
 import { SettingsMenu } from "../../settings";
+import { hasSessionDrag } from "../../split/model";
 import { projectListings } from "../lib/project-tree";
 import { ProjectTree } from "./ProjectTree";
 import { AddProjectIcon, ArchiveIcon, NewSessionIcon, SelectIcon, ToggleAllIcon } from "./icons";
 
 export function Sidebar({
 	collapsed = false,
-	onToggleCollapsed,
 	onNavigate,
 }: {
 	collapsed?: boolean;
-	onToggleCollapsed?: () => void;
-	/** Compact layout: a row's open target closed the drawer it was chosen from. */
+	/** Compact layout: reveal the conversation or its split drop target. */
 	onNavigate?: () => void;
 } = {}) {
 	const t = useT();
@@ -37,7 +36,6 @@ export function Sidebar({
 		if (archiveOpen) closeArchive();
 		else if (selecting) cancelSelection();
 		void newSession();
-		onNavigate?.();
 	};
 
 	const selecting = selection !== null;
@@ -62,9 +60,16 @@ export function Sidebar({
 			className="sidebar"
 			data-collapsed={collapsed}
 			onClick={(event) => {
-				// Only a row's open target is a navigation. Menu, rename and the
-				// selection toggle stay in the drawer they were opened from.
-				if (event.target instanceof Element && event.target.closest(".session-open")) onNavigate?.();
+				if (
+					event.target instanceof Element &&
+					event.target.closest("button.session-open, [data-new-session], [data-new-split-session]")
+				) {
+					onNavigate?.();
+				}
+			}}
+			onDragStart={(event) => {
+				// The row has tagged the drag by the time it bubbles to the sidebar.
+				if (hasSessionDrag(event.dataTransfer.types)) onNavigate?.();
 			}}
 		>
 			<PanelResizer side="left" />
@@ -150,11 +155,6 @@ export function Sidebar({
 					</div>
 				</div>
 			</div>
-			{/* Compact layout: the drawer floats over the transcript, so the uncovered
-			    part is a tap target that puts it away again. Hidden on desktop by CSS. */}
-			{!collapsed ? (
-				<button type="button" className="drawer-scrim" aria-hidden="true" tabIndex={-1} onClick={onToggleCollapsed} />
-			) : null}
 		</aside>
 	);
 }

@@ -1344,8 +1344,25 @@ describe("compact layout", () => {
 		expect(compact).toContain("--drawer-width: min(86vw, 320px)");
 		expect(compact).toContain("grid-template-columns: minmax(0, 1fr)");
 		expect(compact).toContain("position: fixed");
-		expect(compact).toContain("left: calc(-1 * var(--drawer-width))");
-		expect(compact).toContain("right: calc(-1 * var(--drawer-width))");
+		expect(compact).toMatch(/\.sidebar\[data-collapsed="true"\]\s*\{[^}]*transform: translateX\(-100%\)/);
+		expect(compact).toMatch(/\.rightbar\[data-collapsed="true"\]\s*\{[^}]*transform: translateX\(100%\)/);
+	});
+	it("keeps the transcript in place when the workspace drawer opens", () => {
+		expect(compact).toMatch(/\.main:has\(\+ \.rightbar\[data-collapsed="false"\]\)\s*\{\s*--resize-inset: inherit/);
+	});
+	it("starts both shadows and the full-width scrim in sync with the slide", () => {
+		expect(compact).toContain("--drawer-motion: 0.28s ease");
+		expect(compact).toMatch(/\.sidebar,\s*\.rightbar\s*\{[^}]*will-change: transform/);
+		expect(compact).toMatch(/\.sidebar,\s*\.rightbar\s*\{[^}]*transition: transform var\(--drawer-motion\)/);
+		expect(compact).toMatch(
+			/\.sidebar::before,\s*\.rightbar::before\s*\{[^}]*transition: opacity var\(--drawer-motion\)/,
+		);
+		expect(compact).toMatch(
+			/\.sidebar\[data-collapsed="true"\]::before,\s*\.rightbar\[data-collapsed="true"\]::before\s*\{\s*opacity: 0/,
+		);
+		expect(compact).toMatch(/\.drawer-scrim\s*\{[^}]*inset: 38px 0 0;[^}]*transition: opacity var\(--drawer-motion\)/);
+		expect(compact).toMatch(/\.drawer-scrim:disabled\s*\{[^}]*opacity: 0;[^}]*pointer-events: none/);
+		expect(mediaBlock("(prefers-reduced-motion: reduce)")).toMatch(/\.drawer-scrim\s*\{\s*transition: none/);
 	});
 	it("uses one breakpoint for React and CSS", () => {
 		// A mismatch would leave the drawers folded in a desktop grid, or open

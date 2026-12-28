@@ -6,6 +6,25 @@ import { describe, expect, it } from "vitest";
 
 import { mediaBlock, rule } from "./helpers/layout";
 
+describe("session drawer navigation", () => {
+	const sidebar = readFileSync(
+		new URL("../src/renderer/src/features/sessions/components/Sidebar.tsx", import.meta.url),
+		"utf8",
+	);
+
+	it("dismisses the drawer for both new-session buttons, split and open", () => {
+		expect(sidebar).toMatch(
+			/closest\("button\.session-open, \[data-new-session\], \[data-new-split-session\]"\)[\s\S]*?onNavigate\?\.\(\)/,
+		);
+	});
+
+	it("reveals the drop target as soon as a session drag starts", () => {
+		expect(sidebar).toMatch(
+			/onDragStart=[\s\S]*?if \(hasSessionDrag\(event\.dataTransfer\.types\)\) onNavigate\?\.\(\)/,
+		);
+	});
+});
+
 describe("session menu trigger", () => {
 	const sidebar = readFileSync(
 		fileURLToPath(new URL("../src/renderer/src/features/sessions/components/SessionRow.tsx", import.meta.url)),
