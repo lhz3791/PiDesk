@@ -1,0 +1,352 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1440 840" width="1440" height="840" role="img" aria-labelledby="title desc">
+  <title id="title">PiDesk · Remote sessions on macOS, Windows and Linux</title>
+  <desc id="desc">Three lines connect one Android phone to three computers running PiDesk. The phone switches between Codex CLI on a Mac mini, OpenCode on a Windows ThinkPad and Pi on an Ubuntu workstation.</desc>
+  <style>
+    text{font:500 24px Inter,"Segoe UI",Arial,sans-serif;fill:#eff5ff}
+    .bold,.platform,.agent{font-weight:650;letter-spacing:-.6px}
+    .agent{font-size:34px;letter-spacing:-1px}
+    .platform{font-size:25px}
+    .caption{font-size:22px;fill:#bac9e3}
+    .detail{font:20px "SFMono-Regular",Consolas,"Liberation Mono",monospace;fill:#c3cee0}
+    .icon{stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
+    .blue{color:#73baff}
+    .purple{color:#bea0ff}
+    .orange{color:#ff996e}
+    .second,.third,.picker{opacity:0}
+    .route{fill:none;stroke-width:3;stroke-linecap:round}
+    .signal{stroke:#fff;stroke-width:5;stroke-dasharray:1 99}
+    .active{stroke-width:5;filter:url(#glow)}
+    /* The links stay visible while the handset follows one remote conversation at a time. */
+    @media (prefers-reduced-motion:no-preference){
+      .first,.second,.third{animation:chat 15s -1s infinite both}
+      .second{animation-delay:-11s}
+      .third{animation-delay:-6s}
+      .signal{animation:transfer 2.5s ease-in-out infinite alternate}
+      .reply{animation:reply 5s ease-out -1s infinite}
+      .picker{animation:open 15s -1s infinite}
+    }
+    @keyframes open{0%,16%,31%,100%{opacity:0;transform:translateY(9px)}17.5%,29.5%{opacity:1;transform:translateY(0)}}
+    @keyframes chat{0%,31%,100%{opacity:1}32.15%,98.85%{opacity:0}}
+    @keyframes transfer{from{stroke-dashoffset:0}to{stroke-dashoffset:-99}}
+    @keyframes reply{0%,98%,100%{opacity:0;transform:translateY(7px)}9%,93%{opacity:1;transform:translateY(0)}}
+  </style>
+  <defs>
+    <linearGradient id="night" x2=".85" y2="1">
+      <stop stop-color="#060810"/><stop offset=".44" stop-color="#101c39"/><stop offset=".74" stop-color="#091227"/><stop offset="1" stop-color="#050810"/>
+    </linearGradient>
+    <radialGradient id="haze">
+      <stop stop-color="#529cff" stop-opacity=".73"/><stop offset=".44" stop-color="#285cea" stop-opacity=".48"/><stop offset="1" stop-color="#163cc5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="thread" x2="1" y2="0">
+      <stop stop-color="#658cfa"/><stop offset=".4" stop-color="#90ecff"/><stop offset=".7" stop-color="#4385fa"/><stop offset="1" stop-color="#ab98fc"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".75" y2=".8">
+      <stop stop-color="#e0ecff"/><stop offset=".08" stop-color="#687587"/><stop offset=".29" stop-color="#222837"/>
+      <stop offset=".56" stop-color="#aabbd7"/><stop offset=".72" stop-color="#414968"/><stop offset="1" stop-color="#141724"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" x2=".58" y2="1">
+      <stop stop-color="#212634"/><stop offset=".42" stop-color="#10141d"/><stop offset="1" stop-color="#090d15"/>
+    </linearGradient>
+    <linearGradient id="pane" x2=".65" y2="1">
+      <stop stop-color="#1d2638"/><stop offset=".42" stop-color="#111825"/><stop offset="1" stop-color="#0c101a"/>
+    </linearGradient>
+    <linearGradient id="frame" x2=".6" y2="1">
+      <stop stop-color="#a2b7db"/><stop offset=".38" stop-color="#526788"/><stop offset=".7" stop-color="#374560"/><stop offset="1" stop-color="#273250"/>
+    </linearGradient>
+    <linearGradient id="ubuntu-wall" x2=".95" y2=".45">
+      <stop stop-color="#ff862e"/><stop offset=".42" stop-color="#e63e24"/><stop offset="1" stop-color="#68134f"/>
+    </linearGradient>
+    <linearGradient id="graphite" x2=".2" y2="1">
+      <stop stop-color="#70798b"/><stop offset=".55" stop-color="#363b48"/><stop offset="1" stop-color="#151923"/>
+    </linearGradient>
+    <linearGradient id="aluminium" x2=".85" y2=".85">
+      <stop stop-color="#fff"/><stop offset=".5" stop-color="#dadde3"/><stop offset="1" stop-color="#b7bfce"/>
+    </linearGradient>
+    <linearGradient id="machined-edge">
+      <stop stop-color="#555f71"/><stop offset=".07" stop-color="#d6d9df"/><stop offset=".19" stop-color="#b7bdc7"/>
+      <stop offset=".8" stop-color="#9199a7"/><stop offset=".94" stop-color="#717783"/><stop offset="1" stop-color="#363e50"/>
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-45%" width="200%" height="210%"><feGaussianBlur stdDeviation="22"/></filter>
+    <g id="mark" fill="none" stroke-width="5.6" stroke-linecap="round">
+      <path d="M3 12Q6 8 11 8H32M13 9L11 21Q10 27 7 29M25 9L23 21" stroke="#f8fbff"/>
+      <path d="M21 29H31" stroke="#81baff"/>
+    </g>
+    <g id="pi" class="icon"><path d="M4.5 7.2c3-.8 11-.8 15 0M9.2 7v10c0 1.4-.5 2.4-1.5 2.8M14.8 7v9.8c0 1.6.9 2.7 2.4 2.7.7 0 1.3-.2 1.8-.6"/></g>
+    <g id="codex" class="icon"><path d="M12 2.7 19.6 7v10L12 21.3 4.4 17V7ZM8.6 9.6l2.8 2.4-2.8 2.4m4.4.1h2.6"/></g>
+    <g id="opencode" class="icon"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.4"/></g>
+    <g id="wave" fill="none" stroke="url(#thread)">
+      <path d="M-80 295C127 131 328 571 619 259S1020 21 1350 283"/>
+      <path d="M-80 302C127 131 328 576 619 261S1020 23 1350 293"/>
+      <path d="M-80 309C127 131 328 581 619 263S1020 25 1350 303"/>
+      <path d="M-80 316C127 131 328 586 619 265S1020 27 1350 313"/>
+    </g>
+    <g id="silk" opacity=".45">
+      <use xlink:href="#wave"/><use xlink:href="#wave" y="15"/>
+      <use xlink:href="#wave" y="30"/><use xlink:href="#wave" y="45"/>
+      <use xlink:href="#wave" y="60"/><use xlink:href="#wave" y="75"/>
+      <use xlink:href="#wave" y="90"/><use xlink:href="#wave" y="105"/>
+    </g>
+    <g id="status"><circle r="4.7" fill="#69deb0"/><circle r="8.5" stroke="#69deb0" stroke-opacity=".21" fill="none"/></g>
+    <g id="check" fill="none" stroke="#75e1ac" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6"><path d="m0 0 5 5 10-12"/></g>
+    <linearGradient id="ocean" x2=".76" y2="1">
+      <stop stop-color="#074b9f"/><stop offset=".48" stop-color="#53bbff"/><stop offset=".7" stop-color="#226ceb"/><stop offset="1" stop-color="#001040"/>
+    </linearGradient>
+    <linearGradient id="iris" x2=".63" y2="1">
+      <stop stop-color="#161536"/><stop offset=".54" stop-color="#6848c2"/><stop offset="1" stop-color="#99b9ff"/>
+    </linearGradient>
+    <linearGradient id="studio" x2="0" y2="1">
+      <stop stop-color="#535b6c"/><stop offset=".5" stop-color="#abb3c2"/><stop offset="1" stop-color="#e2e7ee"/>
+    </linearGradient>
+    <pattern id="keys" width="19" height="8" patternUnits="userSpaceOnUse">
+      <rect width="17" height="6.3" rx="1.4" fill="#0a0d14" stroke="#080a10" stroke-width=".6"/>
+    </pattern>
+    <pattern id="vents" width="6" height="5" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="2.5" r="1.5" fill="#02040a"/>
+    </pattern>
+    <filter id="beam" x="-10%" y="-600%" width="120%" height="1300%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="glow" x="-40%" y="-100%" width="180%" height="300%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <clipPath id="crop"><rect width="1440" height="840" rx="28"/></clipPath>
+    <g id="apple">
+      <path d="M0-5C-3-7-7-7-9-3C-11 1-8 8-5 10C-3 12-2 10 0 10S4 12 6 10Q8 8 9 5C5 3 4-2 8-4C6-7 3-7 0-5Z"/>
+      <path d="M0-6Q-.6-11 5-12Q5-7 0-6Z"/>
+    </g>
+    <g id="ubuntu" fill="#fff">
+      <circle r="8.5" stroke="#fff" fill="none" stroke-width="3.7" stroke-dasharray="4.65 1.5 4.65 7.0024" transform="rotate(-36.4)"/>
+      <circle cx="-9.8" r="2.85"/><circle cx="4.9" cy="-8.5" r="2.85"/><circle cx="4.9" cy="8.5" r="2.85"/>
+    </g>
+    <g id="window">
+      <rect width="330" height="190" fill="url(#pane)" rx="13" stroke="url(#frame)" stroke-width="1.5"/>
+      <path d="M0 48H330" stroke="#6379a0" stroke-opacity=".42"/>
+      <use xlink:href="#mark" transform="translate(109 10) scale(.79)"/>
+      <text x="144" y="33" class="bold">PiDesk</text>
+    </g>
+    <g id="port">
+      <circle r="13" fill="currentColor" opacity=".65" filter="url(#glow)"/>
+      <circle r="7" fill="#101b38" stroke="currentColor" stroke-width="3"/>
+      <circle r="3" fill="#fff"/>
+    </g>
+    <g id="chevron">
+      <path d="M-7 -3L0 4L7 -3" class="icon"/>
+    </g>
+    <path id="mac-link" d="M422 288C490 288 492 163 560 163" pathLength="100"/>
+    <path id="win-link" d="M422 420H1022" pathLength="100"/>
+    <path id="linux-link" d="M422 552C490 552 492 601 560 601" pathLength="100"/>
+  </defs>
+  <g clip-path="url(#crop)">
+    <rect width="1440" height="840" fill="url(#night)"/>
+    <ellipse cx="384" cy="398" rx="610" ry="530" fill="url(#haze)" opacity=".72"/>
+    <ellipse cx="1300" cy="437" rx="510" ry="420" fill="url(#haze)" opacity=".6"/>
+    <use xlink:href="#silk" transform="translate(0 -120) scale(1.16 1)" opacity=".28"/>
+    <use xlink:href="#silk" transform="translate(1440 974) scale(-1.16 -1)" opacity=".3"/>
+    <rect x="70" y="85" width="355" height="716" rx="66" fill="#02040b" filter="url(#shadow)"/>
+    <!-- Three independent paths, each with a pulse in both directions. -->
+    <g class="route">
+      <g stroke="#65b5ff">
+        <use xlink:href="#mac-link"/>
+        <use xlink:href="#mac-link" class="active first"/>
+        <use xlink:href="#mac-link" class="signal"/>
+      </g>
+      <g stroke="#b89aff">
+        <use xlink:href="#win-link"/>
+        <rect class="second" x="423" y="417" width="597" height="6" fill="#a27aff" filter="url(#beam)"/>
+        <use xlink:href="#win-link" class="signal"/>
+      </g>
+      <g stroke="#ff9a72">
+        <use xlink:href="#linux-link"/>
+        <use xlink:href="#linux-link" class="active third"/>
+        <use xlink:href="#linux-link" class="signal"/>
+      </g>
+    </g>
+
+    <!-- Apple display and Mac mini -->
+    <g transform="translate(560 44)">
+      <ellipse cx="216" cy="290" rx="162" ry="9" fill="#000415" opacity=".55"/>
+      <path d="M160 222H220L225 278H155Z" fill="url(#studio)"/>
+      <path d="M155 278H225L245 287H135Z" fill="url(#aluminium)"/>
+      <path d="M135 287H245V290H135Z" fill="#878e9a"/>
+      <rect width="380" height="238" rx="15" fill="#080a0f" stroke="url(#aluminium)" stroke-width="2.6"/>
+      <circle cx="190" cy="6" r="2.4" fill="#253041"/>
+      <rect x="11" y="12" width="358" height="214" rx="5" fill="url(#ocean)"/>
+      <path d="M11 140Q114 220 246 112T369 92V189Q180 95 11 200Z" fill="#63d9ff" opacity=".7"/>
+      <path d="M11 136Q84 157 201 63Q278 1 369 21V47C212 14 139 214 11 160Z" fill="#145ade"/>
+      <g transform="translate(25 24)">
+        <use xlink:href="#window"/>
+        <circle cx="19" cy="24" r="5.8" fill="#ff6158"/><circle cx="38" cy="24" r="5.8" fill="#ffbd44"/><circle cx="57" cy="24" r="5.8" fill="#28c941"/>
+        <use xlink:href="#codex" class="blue" transform="translate(44 65) scale(2.64)"/>
+        <text class="agent" x="119" y="109">Codex CLI</text>
+        <use xlink:href="#check" x="69" y="151"/>
+        <text x="96" y="158" class="caption">2 files changed</text>
+      </g>
+      <g transform="translate(273 247) scale(1 .86)">
+        <rect x="11" y="38" width="78" height="13" rx="6" fill="#11141a"/>
+        <path d="M0 21H100V37Q100 48 84 48H16Q0 48 0 37Z" fill="url(#machined-edge)"/>
+        <path d="M5 5Q6 1 20 1H80Q94 1 95 5L100 21Q101 28 85 28H15Q-1 28 0 21Z" fill="url(#aluminium)" stroke="#e8ebef"/>
+        <use xlink:href="#apple" transform="translate(50 14) scale(1 .64)" fill="#171a21"/>
+        <g fill="#10141b">
+          <rect x="22" y="36" width="9" height="3" rx="1.5"/><rect x="37" y="36" width="9" height="3" rx="1.5"/>
+          <circle cx="74" cy="37.5" r="2.35"/>
+        </g>
+        <circle cx="57" cy="37.5" r="1.4" fill="#fff"/>
+      </g>
+      <use xlink:href="#apple" transform="translate(85 319) scale(1.25)" fill="#f2f6ff"/>
+      <text class="platform" x="108" y="328">macOS<tspan class="caption" dx="12">·  Mac mini</tspan></text>
+    </g>
+
+    <!-- Windows ThinkPad -->
+    <g transform="translate(1022 233)">
+      <ellipse cx="180" cy="300" rx="202" ry="9" fill="#010410" opacity=".6"/>
+      <rect width="360" height="238" rx="11" fill="#090b10" stroke="url(#graphite)" stroke-width="3"/>
+      <path d="M143 0H152L158 -4H202L208 0H217" fill="#1b202e" stroke="#858e9f"/>
+      <circle cx="180" cy="4.5" r="3.5" fill="#3c455b"/><circle cx="180" cy="4.5" r="2" fill="#0a0e18"/>
+      <rect x="7" y="12" width="346" height="209" rx="4" fill="url(#iris)"/>
+      <path d="M7 175L138 12H256L7 208ZM353 28L98 221H301L353 72Z" fill="#93abff" opacity=".5"/>
+      <g transform="translate(15 22)">
+        <use xlink:href="#window"/>
+        <path d="M252 24H264M279 19H289V29H279ZM305 19L315 29M305 29L315 19" fill="none" stroke="#a7b2c4" stroke-width="1.8"/>
+        <use xlink:href="#opencode" class="purple" transform="translate(38 66) scale(2.55)"/>
+        <text class="agent" x="113" y="109">OpenCode</text>
+        <use xlink:href="#check" x="69" y="151"/>
+        <text x="96" y="158" class="caption">Build complete</text>
+      </g>
+      <path d="M18 237H63M297 237H342" stroke="url(#machined-edge)" stroke-width="8"/>
+      <path d="M0 240H360L388 291H-28Z" fill="url(#graphite)" stroke="#768397" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="M26 244H334L346 271H14Z" fill="url(#keys)"/>
+      <rect x="139" y="273" width="82" height="16" rx="2" fill="#30343e" stroke="#090b0f"/>
+      <path d="M140 274H170M190 274H220" stroke="#d71f41" stroke-width="2"/>
+      <circle cx="180" cy="257" r="5" fill="#f7213c" stroke="#6e101d" stroke-width="1.5"/>
+      <path d="M-28 291H388L382 299H-22Z" fill="#13161e" stroke="#576074"/>
+      <g transform="translate(315 286) rotate(-9)">
+        <text style="font:italic bold 14px Arial,sans-serif;letter-spacing:-.7px">ThinkPad</text>
+        <circle cx="17" cy="-9.7" r="1.8" fill="#ff2543"/>
+      </g>
+      <path d="M44 319H56V331H44ZM58 319H70V331H58ZM44 333H56V345H44ZM58 333H70V345H58Z" fill="#6dbbff"/>
+      <text class="platform" x="83" y="341">Windows<tspan class="caption" dx="12">·  ThinkPad</tspan></text>
+    </g>
+
+    <!-- Ubuntu workstation -->
+    <g transform="translate(560 482)">
+      <ellipse cx="224" cy="285" rx="205" ry="10" fill="#000415" opacity=".6"/>
+      <g transform="translate(389 78) scale(1 .885)">
+        <path d="M0 9L17 0H66L75 8H0Z" fill="#586070"/>
+        <rect y="8" width="75" height="226" rx="5" fill="#0a0d17" stroke="#6e7a8e" stroke-width="1.5"/>
+        <rect x="6" y="14" width="63" height="213" rx="3" fill="url(#graphite)"/>
+        <circle cx="37" cy="39" r="8" fill="#182133" stroke="#9bbce5" stroke-width="2"/>
+        <path d="M22 69H34M42 69H54M22 81H34M42 81H54" stroke="#181d2a" stroke-width="5"/>
+        <rect x="9" y="96" width="57" height="128" fill="url(#vents)"/>
+      </g>
+      <path d="M171 222H209V278H171Z" fill="url(#graphite)"/>
+      <path d="M136 269H244L263 281H117Z" fill="url(#graphite)" stroke="#75819b"/>
+      <path d="M117 281H263V285H117Z" fill="#171b25" stroke="#454e64"/>
+      <rect width="380" height="238" rx="7" fill="#0b0d16" stroke="#707b92" stroke-width="2"/>
+      <rect x="7" y="7" width="366" height="215" rx="3" fill="url(#ubuntu-wall)"/>
+      <path d="M7 187L264 7H345L36 222H7Z" fill="#ffbd74" opacity=".32"/>
+      <path d="M373 157L226 222H373Z" fill="#c0315b"/>
+      <circle cx="359" cy="230" r="2.3" fill="#b9dfff"/>
+      <g transform="translate(25 19)">
+        <use xlink:href="#window"/>
+        <circle cx="304" cy="24" r="11" fill="#e96939"/>
+        <path d="M300 20L308 28M300 28L308 20M254 24H264M275 20H283V28H275Z" stroke="#eff3fc" stroke-width="1.8" fill="none"/>
+        <use xlink:href="#pi" class="orange" transform="translate(102 59) scale(3.05)"/>
+        <text class="agent" x="184" y="109">Pi</text>
+        <use xlink:href="#check" x="66" y="151"/>
+        <text x="93" y="158" class="caption">24 tests passed</text>
+      </g>
+      <circle cx="94" cy="315" r="16.5" fill="#ed5b26"/>
+      <use xlink:href="#ubuntu" x="94" y="315"/>
+      <text class="platform" x="121" y="324">Linux<tspan class="caption" dx="12">·  Ubuntu</tspan></text>
+    </g>
+    <g transform="translate(67 62)">
+      <rect x="350" y="146" width="9" height="85" rx="4" fill="url(#rim)"/>
+      <rect x="-4" y="174" width="8" height="68" rx="4" fill="url(#rim)"/>
+      <rect x="-4" y="250" width="8" height="68" rx="4" fill="url(#rim)"/>
+      <rect width="355" height="716" rx="62" fill="url(#rim)" stroke="#d8eaff" stroke-opacity=".56"/>
+      <rect x="4" y="4" width="347" height="708" rx="58" fill="#04050a" stroke="#050a12" stroke-width="2"/>
+      <rect x="11" y="11" width="333" height="694" rx="51" fill="url(#glass)" stroke="#394054" stroke-width=".8"/>
+      <rect x="132" y="3" width="90" height="3" rx="1.5" fill="#060815"/>
+      <circle cx="177.5" cy="31" r="10" fill="#030509" stroke="#343943"/>
+      <circle cx="177.5" cy="31" r="4" fill="#161e30"/><circle cx="179" cy="29" r="1.7" fill="#5f6d90"/>
+      <text x="47" y="39" style="font-size:16px;font-weight:600">9:41</text>
+      <path d="M246 37h3v-4h-3zm5 0h3v-7h-3zm5 0h3V27h-3zm5 0h3V24h-3z" fill="#eff5ff"/>
+      <path d="M267 28q9-8 18 0l-9 10z" fill="#eff5ff"/>
+      <rect x="290" y="25" width="19" height="12" rx="3" fill="#eff5ff"/><rect x="311" y="29" width="2" height="5" fill="#c0d0e5"/>
+      <use xlink:href="#mark" x="36" y="77"/>
+      <text x="84" y="107" style="font-size:32px;letter-spacing:-1.2px;font-weight:650">PiDesk</text>
+      <use xlink:href="#status" x="296" y="96"/>
+      <path d="M31 129H323" stroke="#364056"/>
+      <path class="icon" color="#9caccc" d="M46 159L37 168L46 177"/>
+      <use xlink:href="#chevron" x="299" y="168" color="#afbeda"/>
+      <rect x="33" y="392" width="289" height="108" rx="15" fill="#090d15" stroke="#334057"/>
+      <rect x="30" y="548" width="295" height="111" rx="21" fill="#1a2232" stroke="#465573" stroke-width="1.4"/>
+      <text class="caption" x="50" y="585">Message…</text>
+      <circle cx="291" cy="627" r="21" fill="#346deb"/>
+      <path d="M291 636V618M283 626L291 618L299 626" class="icon" color="white" style="stroke-width:2.8"/>
+      <rect x="118" y="681" width="119" height="5" rx="2.5" fill="#bac6d9"/>
+      <g class="first blue">
+        <text class="bold" x="65" y="176">Mac mini</text>
+        <rect x="96" y="215" width="226" height="59" rx="21" fill="#244b90"/>
+        <text x="117" y="253">Fix path search</text>
+        <g class="reply">
+          <use xlink:href="#codex" transform="translate(29 304) scale(1.6)"/>
+          <text x="78" y="333" class="bold">Codex CLI</text>
+          <text x="36" y="372">2 files changed</text>
+          <text class="detail" x="49" y="434">search.ts<tspan x="253" fill="#65e2ae">+3</tspan><tspan dx="7" fill="#ff99aa">−1</tspan></text>
+          <text class="detail" x="49" y="475">search.test.ts<tspan x="253" fill="#65e2ae">+4</tspan></text>
+        </g>
+        <use xlink:href="#codex" transform="translate(45 611) scale(1.25)"/>
+        <text x="84" y="635" class="caption">Codex CLI</text>
+        <use xlink:href="#chevron" x="204" y="627"/>
+      </g>
+      <g class="second purple">
+        <text class="bold" x="65" y="176">ThinkPad</text>
+        <rect x="132" y="215" width="190" height="59" rx="21" fill="#503690"/>
+        <text x="153" y="253">Build the app</text>
+        <g class="reply">
+          <use xlink:href="#opencode" transform="translate(29 304) scale(1.6)"/>
+          <text x="78" y="333" class="bold">OpenCode</text>
+          <text x="36" y="372">Build complete</text>
+          <text class="detail" x="49" y="434">$ npm run build</text>
+          <use xlink:href="#check" x="50" y="469"/>
+          <text class="detail" x="79" y="475">built in 840ms</text>
+        </g>
+        <use xlink:href="#opencode" transform="translate(45 611) scale(1.25)"/>
+        <text x="84" y="635" class="caption">OpenCode</text>
+        <use xlink:href="#chevron" x="208" y="627"/>
+      </g>
+      <g class="third orange">
+        <text class="bold" x="65" y="176">Ubuntu</text>
+        <rect x="128" y="215" width="194" height="59" rx="21" fill="#863b2c"/>
+        <text x="149" y="253">Run API tests</text>
+        <g class="reply">
+          <use xlink:href="#pi" transform="translate(29 304) scale(1.6)"/>
+          <text x="78" y="333" class="bold">Pi</text>
+          <text x="36" y="372">24 tests passed</text>
+          <text class="detail" x="49" y="434">$ npm test</text>
+          <use xlink:href="#check" x="50" y="469"/>
+          <text class="detail" x="79" y="475">24 passed in 1.29s</text>
+        </g>
+        <use xlink:href="#pi" transform="translate(45 611) scale(1.25)"/>
+        <text x="84" y="635" class="caption">Pi</text>
+        <use xlink:href="#chevron" x="124" y="627"/>
+      </g>
+      <!-- The Mac session exposes the other two installed agents without changing hosts. -->
+      <g class="picker">
+        <rect x="32" y="391" width="291" height="111" rx="16" fill="#0e111a" opacity=".94"/>
+        <rect x="37" y="428" width="248" height="174" rx="19" fill="#02040a" opacity=".8" filter="url(#glow)"/>
+        <rect x="36" y="426" width="248" height="174" rx="17" fill="#1e2737" stroke="#647694" stroke-width="1.5"/>
+        <rect x="43" y="433" width="234" height="52" rx="11" fill="#2c4160"/>
+        <use xlink:href="#codex" transform="translate(52 443) scale(1.35)" class="blue"/>
+        <text x="97" y="467" class="caption" style="fill:white">Codex CLI</text>
+        <use xlink:href="#check" x="244" y="459"/>
+        <use xlink:href="#opencode" transform="translate(52 497) scale(1.35)" class="purple"/>
+        <text x="97" y="521" class="caption">OpenCode</text>
+        <use xlink:href="#pi" transform="translate(52 551) scale(1.35)" class="orange"/>
+        <text x="97" y="575" class="caption">Pi</text>
+      </g>
+    </g>
+    <use xlink:href="#port" x="422" y="288" class="blue"/><use xlink:href="#port" x="560" y="163" class="blue"/>
+    <use xlink:href="#port" x="422" y="420" class="purple"/><use xlink:href="#port" x="1022" y="420" class="purple"/>
+    <use xlink:href="#port" x="422" y="552" class="orange"/><use xlink:href="#port" x="560" y="601" class="orange"/>
+  </g>
+</svg>

@@ -1,114 +1,129 @@
 <div align="center">
-  <img src="build/icons/128x128.png" width="84" height="84" alt="PiDesk" />
-  <h1>PiDesk</h1>
-  <p><strong>为 <a href="https://github.com/earendil-works/pi">pi</a>、<a href="https://github.com/openai/codex">Codex CLI</a> 与 <a href="https://opencode.ai/">OpenCode</a> 编程 Agent 打造的轻量、原生桌面工作台。</strong></p>
+  <h1><img src="build/icons/128x128.png" width="42" height="42" align="absmiddle" alt="" /> PiDesk</h1>
+  <p><strong>并排使用 <a href="https://github.com/earendil-works/pi">Pi</a>、<a href="https://github.com/openai/codex">Codex CLI</a> 和 <a href="https://opencode.ai/">OpenCode</a></strong><br />
+  桌面最多同时看四个会话。用一部 Android 手机就能切换电脑和内核，继续发指令。</p>
   <p>
-    <a href="./README.md">English</a> · <strong>简体中文</strong>
-  </p>
-  <p>
-    <a href="https://github.com/lhz3791/PiDesk/releases/latest">
-      <img src="https://img.shields.io/github/v/release/lhz3791/PiDesk?style=flat-square&color=2563eb&label=Release" alt="最新版本" />
-    </a>
-    <a href="https://github.com/lhz3791/PiDesk/actions/workflows/ci.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/lhz3791/PiDesk/ci.yml?style=flat-square&label=CI" alt="CI" />
-    </a>
-    <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-475569?style=flat-square" alt="支持平台" />
-    <a href="./LICENSE">
-      <img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT 许可证" />
-    </a>
-  </p>
-  <p>
-    <a href="#下载安装">下载安装</a> ·
-    <a href="#核心特性">核心特性</a> ·
-    <a href="#远程访问与手机客户端">远程访问</a> ·
-    <a href="#为什么选择-pidesk">为什么选择 PiDesk</a> ·
-    <a href="#快捷键">快捷键</a> ·
-    <a href="#从源码构建">从源码构建</a>
+    <strong><a href="https://github.com/lhz3791/PiDesk/releases/latest">下载</a></strong> ·
+    <a href="#快速上手">桌面分屏</a> ·
+    <a href="#如何配对多台电脑">手机配对</a> ·
+    <a href="./README.md">English</a>
   </p>
 </div>
 
-<br />
-
 <p align="center">
-  <img src="docs/images/split-dark.png" alt="PiDesk 暗色四分屏：同时查看代码修改、接口测试、键盘操作和接口文档" width="100%" />
-  <br />
-  <sub>三个项目，四个并排会话（Pi / Codex CLI / OpenCode） · <a href="docs/images/split-light.png">查看浅色英文界面</a></sub>
+  <img src="docs/images/workspace.svg" width="100%" alt="一部 Android 手机分别连接 macOS、Windows 和 Linux 电脑。三台电脑的 PiDesk 窗口分别显示 Codex CLI、OpenCode 和 Pi。手机上可以查看远程会话、发送指令和选择内核。" />
 </p>
 
-## 为什么选择 PiDesk？
+## 一部手机管理多台电脑
 
-PiDesk 把本机的 Pi、Codex CLI 和 OpenCode 会话放在同一个桌面窗口里。可以在一个窗格查看代码变更，同时在另一个项目里跟进测试。
+**在手机上接着聊。** 用 Codex CLI 在 Mac mini 上改路径搜索，切到 Windows 笔记本查看 OpenCode 的构建结果，再去 Ubuntu 工作站看 Pi 跑的测试。点手机左上角的返回箭头就能换电脑，其他任务继续运行。
 
-- **沿用已有配置。** PiDesk 通过 `pi --mode rpc`、`codex app-server` 和 `opencode acp` 连接各内核。模型、凭证、扩展和历史仍由各自的 CLI 管理，随时可以切回终端继续工作。
-- **按需加载。** 打开长会话时先展示最近的消息，向上翻阅时再加载更早的记录。最多可以同时查看四个会话。
-- **原生桌面应用。** 基于 Tauri 和 Rust 构建。应用内更新会校验发布清单的签名和安装包的大小及 SHA-256 摘要。
-- **手机端远程接续。** 扫码即可配对电脑，支持局域网直连与自建端到端加密中继服务器（`pidesk-relay`），在手机上管理多台设备并随时接续桌面会话。
+**在同一台电脑上换内核。** 比如让 OpenCode 给 Codex CLI 的改动补测试。等会话空闲，点输入框左上角的内核名，选择这台电脑上已安装的另一个内核。PiDesk 会在当前项目新开会话，保留原会话和默认内核。
+
+<details>
+<summary><strong>查看手机界面 · 设备、会话与内核切换</strong></summary>
+
+<p align="center">
+  <img src="docs/images/devices-dark.png" width="264" alt="Android 设备列表中已绑定五台电脑，四台在线，分别显示连接方式、运行中的会话数和可用内核" />
+  <img src="docs/images/mobile-dark.png" width="264" alt="点进 Ubuntu 工作站，在手机上查看路径搜索的代码差异并继续提问" />
+  <img src="docs/images/kernel-switch-dark.png" width="264" alt="手机端展开输入框上方的内核菜单，当前为 Pi，可切换到 Codex CLI 或 OpenCode" />
+  <br />
+  <sub>点开 Ubuntu 工作站的会话，再点输入框上方的 Pi，即可看到这台电脑上的其他内核。</sub>
+</p>
+
+每张设备卡片都列出可用内核和运行中的会话数。点「⋮」可以重命名或置顶电脑，长按可在同组内拖动排序。点击会话通知可直接回到对应电脑的对话。
+
+</details>
+
+### 如何配对多台电脑
+
+1. **电脑端**打开「设置 → 远程访问」，开启后会自动显示配对二维码。想关掉窗口后继续访问，可开启「关闭窗口后后台运行」。
+2. **Android 端**安装 [PiDesk APK](#下载安装)，连接到同一局域网，点「扫码添加电脑」扫描二维码。
+3. **添加下一台**时，在那台电脑上也开启远程访问，再用手机点「+ → 扫一扫」扫描它的二维码。也可以选「手动配对」粘贴配对码。
+
+局域网内可直接连接，跨网访问可[部署自己的中继服务](./relay/README.md)。会话内容在手机与电脑之间端到端加密，中继只转发密文。每台电脑都能单独撤销手机的访问权限。
+
+## 快速上手
+
+**装一个 CLI 就能用。** PiDesk 直接调用本机的编程工具，沿用各自的模型、凭证、扩展和会话历史。随时可以切回终端继续同一个会话。PiDesk 默认不会注入隐藏提示词或扩展。
+
+<p align="center">
+  <img src="docs/images/split-dark.png" alt="三个项目的四个会话同时展示路径搜索代码差异、接口测试、键盘导航和文档示例" width="100%" />
+  <br />
+  <sub>一个路径搜索功能，四个并行会话。Pi 改搜索逻辑、写文档，Codex 跑接口测试，OpenCode 加键盘导航。</sub>
+</p>
+
+1. **[安装 PiDesk](#下载安装)**。桌面端需要 [Node.js 22.12+](https://nodejs.org/)。PiDesk 会自动检测已安装的 CLI。还没装过的话，在欢迎页任选一个内核，点击「安装」，然后连接模型。
+2. **打开项目**。按 `Ctrl/⌘+O` 选择项目文件夹，从侧栏打开已有会话，或按 `Ctrl/⌘+N` 新建会话。在输入框里选择内核和模型，按需调整推理强度。
+3. **试试分屏**。先发出下面第一条提问，再在同一项目里新建会话，发送第二条。把侧栏里的第一个会话拖进对话区，即可并排看回复。拖动窗格标题栏可以交换位置。
+
+| 会话     | 可以直接试试这两条提问                                                             |
+| -------- | ---------------------------------------------------------------------------------- |
+| 找到实现 | 这个项目在哪里处理搜索？从输入到返回结果，帮我梳理一次查询经过的函数。先别改文件。 |
+| 检查测试 | 哪些测试覆盖了搜索功能？帮我检查有没有漏掉大小写和空格相关的场景。先别改文件。     |
+
+可以把「搜索」换成自己项目里的功能。两个会话可以使用不同内核，也可以来自不同项目。桌面端同样可以点输入框左上角的内核名来切换。点击窗格就能切换提问对象，其他任务继续运行。
+
+## 对照回复审查代码
+
+打开右侧的 **Git** 面板，点文件看差异，展开「提交历史」追溯之前的修改，点击分支名切换分支。切到「文件」可以直接编辑代码。要追问某处改动，可以把文件拖进输入框，或粘贴一张报错截图。
+
+<p align="center">
+  <img src="docs/images/preview-dark.png" alt="在会话里追问路径中的空格如何处理，右侧 Git 面板列出变更文件和提交历史" width="100%" />
+</p>
+
+### 在长会话里找到关键一步
+
+- **核对执行过程**。展开回复上方的摘要，按顺序查看命令和输出。向上滚动即可暂停自动跟随，新回复不会打断阅读。
+- **找回当时的决定**。点左上角放大镜，跨项目搜索会话标题。打开后按 `Ctrl/⌘+F` 搜索对话内容。长会话先显示最近的消息，往上翻再加载更早的记录。
+- **换个思路试试**。内核支持时，可以从之前的提问分叉、撤回消息，或在任务运行时追加指令。如果其他进程正在写入 Codex 会话，可以先只读查看已保存的历史，等占用解除后重新打开。
+
+### 看懂上下文和费用
+
+点击会话标题旁的圆环。图中 **64k / 200k** 是当前上下文占用，**110k** 是整个会话累计使用的 Token，包含缓存读写。
+
+<p align="center">
+  <img src="docs/images/usage-dark.png" alt="示例用量面板显示上下文占用 32%、各类 Token 用量、费用和缓存命中率" width="410" />
+</p>
+
+费用、缓存数据和手动压缩功能取决于内核和模型服务。流式输出足够长时，输入框旁还会显示首字延迟和每秒生成的 Token 数。
 
 ## 下载安装
 
-前往 **[GitHub Releases](https://github.com/lhz3791/PiDesk/releases/latest)** 查看本次发布提供的安装包。如果缺少对应平台的版本，可查看[历史发布](https://github.com/lhz3791/PiDesk/releases)。
+<p align="center">
+  <a href="https://github.com/lhz3791/PiDesk/releases/latest"><img src="https://img.shields.io/github/v/release/lhz3791/PiDesk?style=flat-square&color=2563eb&label=Download" alt="下载最新版本" /></a>
+  <a href="#下载安装"><img src="https://img.shields.io/badge/Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-334155?style=flat-square" alt="支持 Linux、Windows、macOS 和 Android" /></a>
+  <a href="https://github.com/lhz3791/PiDesk/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/lhz3791/PiDesk/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT 许可证" /></a>
+</p>
 
-| 平台                                  | 安装包                                       | 说明                                                                    |
-| ------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------- |
-| **Linux (Debian / Ubuntu)**           | `pidesk-desktop_*_amd64.deb`                 | `sudo dpkg -i pidesk-desktop_*.deb`                                     |
-| **Linux (Fedora / RHEL / openSUSE)**  | `pidesk-desktop-*.x86_64.rpm`                | `sudo rpm -Uvh pidesk-desktop-*.rpm`                                    |
-| **Windows 10 / 11 (x64)**             | `pidesk-desktop_*_x86_64-setup.exe` / `.msi` | 用户级安装，支持静默应用内升级                                          |
-| **macOS 12+ (Apple Silicon / Intel)** | `PiDesk_*_aarch64.dmg` / `PiDesk_*_x64.dmg`  | 拖入 Applications 即可使用                                              |
-| **Android 8.0+（手机客户端）**        | `pidesk-mobile_*.apk`                        | 直接安装，支持多设备管理、扫码配对与在线升级                            |
-| **中继服务器（Linux x64）**           | `pidesk-relay_*_linux-x86_64`                | 可选单文件无状态 E2EE 中继，详见 [`relay/README.md`](./relay/README.md) |
+在 **[GitHub Releases](https://github.com/lhz3791/PiDesk/releases/latest)** 选择对应的安装包。如果当前版本缺少某个平台，可查看[历史版本](https://github.com/lhz3791/PiDesk/releases)。
 
-> **运行前提** — 本机需安装 [Node.js 22.12+](https://nodejs.org/)。在应用内安装 CLI 还需要 npm。PiDesk 会自动检测已有的 CLI。
+| 平台                           | 安装包                                                  | 安装方式                             |
+| ------------------------------ | ------------------------------------------------------- | ------------------------------------ |
+| Debian / Ubuntu · x64          | `pidesk-desktop_*_amd64.deb`                            | `sudo dpkg -i pidesk-desktop_*.deb`  |
+| Fedora / RHEL / openSUSE · x64 | `pidesk-desktop-*.x86_64.rpm`                           | `sudo rpm -Uvh pidesk-desktop-*.rpm` |
+| Windows 10 / 11 · x64          | `*-setup.exe` 或 `.msi`                                 | 运行安装程序                         |
+| macOS 12+                      | `*_aarch64.dmg`（Apple Silicon）或 `*_x64.dmg`（Intel） | 拖入 Applications                    |
+| Android 8.0+                   | `pidesk-mobile_*.apk`                                   | [添加多台电脑](#如何配对多台电脑)    |
+| 可选中继服务 · Linux x64       | `pidesk-relay_*_linux-x86_64`                           | [部署指南](./relay/README.md)        |
 
-### 安装和更新内核
+**桌面端需要 [Node.js 22.12+](https://nodejs.org/)**，应用内安装 CLI 还需要 npm。仅支持独立 CLI。Pi 会以当前用户权限运行，打开陌生项目前请先检查仓库中的 `.pi` 目录。
 
-如果未检测到默认内核，可在欢迎页选择 Pi、OpenCode 或 Codex CLI，点击「安装」或「继续」。接着沿用已有配置，或填写 API 地址、密钥和模型 ID，保存后即可开始对话。所选内核会设为默认内核，无需打开终端或重启应用。
+<details>
+<summary><strong>配置模型、管理内核和设置自动更新</strong></summary>
 
-在 **设置 → 内核管理** 中可以选择默认内核、补装其他 CLI、单独更新或全部更新。点击内核名称或左侧单选按钮即可设为新会话的默认内核。鼠标悬停在文件夹图标上可查看配置目录路径，点击即可在系统文件管理器中打开该目录。新安装的 CLI 使用 npm 安装到当前用户目录，启动文件位于 `~/.local/bin`。即使目录不在终端的 PATH 中，PiDesk 也能识别。仅支持独立 CLI。
+如果缺少默认内核，在欢迎页选择 Pi、OpenCode 或 Codex CLI，点击「安装」或「继续」，再选择「沿用已有配置并开始」，或填写 API 地址、密钥和模型 ID。启动会话后，所选内核会成为默认内核。
+
+在「设置 → 内核管理」中可以切换默认内核、安装其他 CLI、打开配置目录或更新已安装的 CLI。设置里还能管理当前内核支持的模型服务、MCP 服务和本地技能。
+
+新安装的 CLI 使用 npm 安装到当前用户目录，启动文件位于 `~/.local/bin`。即使目录不在终端的 PATH 中，PiDesk 也能识别。
 
 自动更新默认关闭。开启后，PiDesk 会在会话结束、窗口退到后台等时机随机检查更新，要求所有会话空闲，两次后台检查至少间隔 12 小时。不会自动安装缺失的内核。随时可以手动检查。若 Codex 有托管的后台服务，更新命令可能重启该服务，因此需要手动点击更新。其他无法识别安装来源的 CLI 请用原包管理器更新。
 
-## 核心特性
+使用桌面端和 Android 客户端的应用内更新时，PiDesk 会校验更新签名。
 
-### 从单会话到四分屏
-
-在对话里查看代码差异，右侧对照 Git 变更文件和提交历史。把左侧栏的其他会话拖进对话区就能分屏，拖动窗格标题栏还能调整排列顺序。
-
-<p align="center">
-  <img src="docs/images/preview-dark.png" alt="PiDesk 单会话中的工具调用摘要、路径搜索改动、回归测试与 Git 面板" width="100%" />
-  <br />
-  <sub>暗色主题 · 简体中文 · <a href="docs/images/preview-light.png">查看浅色英文界面</a></sub>
-</p>
-
-### 跟进回复，随时翻阅历史
-
-- **查看进度。** 连续的思考和工具调用默认合并为一行。运行时可以看到当前命令，结束后显示思考轮数和命令执行次数。点击摘要可按顺序查看详情。
-- **控制滚动。** 上翻时，新回复不会打断阅读。发送消息或在回复中追加指令后，会话自动回到底部并跟随输出。再次上翻即可暂停。
-- **只读查看。** 当 Codex 报告会话已被其他写入进程占用且历史可读时，PiDesk 在原窗格展示历史并隐藏输入框。占用解除后，重新打开会话即可继续。
-
-### 查看上下文和用量
-
-点击会话标题旁的圆环，查看当前上下文占用和整个会话累计使用的 Token。内核提供相应数据时，还会显示缓存命中率和费用合计。支持手动压缩的内核可在这里点击「压缩」。
-
-<p align="center">
-  <img src="docs/images/usage-dark.png" alt="示例会话的上下文占用、Token 分类、费用合计与缓存命中率" width="410" />
-</p>
-
-当输出产生速率读数时，会同步显示首字延迟与每秒生成 Token 数——桌面宽屏下位于输入框上下文栏右侧，手机端或窄屏下自动转为悬浮在输入框右上角的轻巧浮标；没有速率读数时自动隐藏。
-
-### 远程访问与手机客户端
-
-无需依赖第三方云服务，随时在手机上访问并接续电脑端的 Pi、Codex CLI 与 OpenCode 会话：
-
-- **扫码配对与多设备管理。** 在桌面端打开 **设置 → 远程访问** 开启开关，手机 App 扫码即可完成配对；支持同时管理多台电脑、窗口关闭后后台驻留响应，以及随时在桌面端吊销已配对设备。
-- **局域网直连 + 可选自建中继。** 同局域网优先加密直连；外出跨网时可配置自建的轻量级中继服务器 [`pidesk-relay`](./relay/README.md)（单文件 Rust 二进制，约 800 KB，可部署在任意 Linux 云主机并搭配 Caddy / Nginx 提供 `wss://`）。
-- **端到端加密（E2EE）。** 所有对话、工具输出与历史记录在电脑和手机之间通过 ECDH P-256 + HKDF-SHA256 + AES-256-GCM 端到端加密，中继服务器仅转发密文帧，并支持配置共享令牌（`PIDESK_RELAY_SECRET`）防止未授权接入。
-- **移动端适配与在线升级。** 手机客户端复用 PiDesk 完整对话体验，窄屏下自动将思考级别、审批策略、沙盒权限等次级下拉收纳进统一参数面板（不精简任何功能），Android APK 支持签名校验的应用内在线升级。
-
-### 项目与会话操作
-
-- 在输入框中选择内核、模型和推理强度。在设置中管理模型服务和 MCP 服务。
-- 从右侧面板打开和编辑文件、切换分支、对比差异或查看提交记录。可将文件拖入输入框，也可粘贴图片。
-- 使用 `Ctrl/⌘+F` 搜索当前会话。内核支持时，可从历史节点分叉、撤回消息或在回复过程中追加指令。
+</details>
 
 ## 快捷键
 

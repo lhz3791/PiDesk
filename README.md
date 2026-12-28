@@ -1,114 +1,129 @@
 <div align="center">
-  <img src="build/icons/128x128.png" width="84" height="84" alt="PiDesk" />
-  <h1>PiDesk</h1>
-  <p><strong>A fast, native desktop workspace for <a href="https://github.com/earendil-works/pi">pi</a>, <a href="https://github.com/openai/codex">Codex CLI</a>, and <a href="https://opencode.ai/">OpenCode</a> coding agents.</strong></p>
+  <h1><img src="build/icons/128x128.png" width="42" height="42" align="absmiddle" alt="" /> PiDesk</h1>
+  <p><strong><a href="https://github.com/earendil-works/pi">Pi</a>, <a href="https://github.com/openai/codex">Codex CLI</a> and <a href="https://opencode.ai/">OpenCode</a> in one app</strong><br />
+  View up to four chats side by side. Switch computers and agents from one Android phone.</p>
   <p>
-    <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
-  </p>
-  <p>
-    <a href="https://github.com/lhz3791/PiDesk/releases/latest">
-      <img src="https://img.shields.io/github/v/release/lhz3791/PiDesk?style=flat-square&color=2563eb&label=Release" alt="Latest Release" />
-    </a>
-    <a href="https://github.com/lhz3791/PiDesk/actions/workflows/ci.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/lhz3791/PiDesk/ci.yml?style=flat-square&label=CI" alt="CI" />
-    </a>
-    <img src="https://img.shields.io/badge/Platform-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-475569?style=flat-square" alt="Platforms" />
-    <a href="./LICENSE">
-      <img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT License" />
-    </a>
-  </p>
-  <p>
-    <a href="#download">Download</a> ·
-    <a href="#highlights">Highlights</a> ·
-    <a href="#remote-access--mobile-app">Remote Access</a> ·
-    <a href="#why-pidesk">Why PiDesk</a> ·
-    <a href="#keyboard-shortcuts">Shortcuts</a> ·
-    <a href="#build-from-source">Build from Source</a>
+    <strong><a href="https://github.com/lhz3791/PiDesk/releases/latest">Download</a></strong> ·
+    <a href="#quick-start">Desktop</a> ·
+    <a href="#pair-your-first-computer-and-add-more">Android</a> ·
+    <a href="./README.zh-CN.md">简体中文</a>
   </p>
 </div>
 
-<br />
-
 <p align="center">
-  <img src="docs/images/split-light.png" alt="PiDesk in light mode with four sessions showing a code diff, API tests, keyboard navigation and documentation" width="100%" />
-  <br />
-  <sub>Four parallel sessions across Pi, Codex CLI, and OpenCode · <a href="docs/images/split-dark.png">View in dark mode (简体中文)</a></sub>
+  <img src="docs/images/workspace.svg" width="100%" alt="One Android phone connects to three computers running PiDesk. Codex CLI is open on macOS, OpenCode on Windows and Pi on Linux. The phone shows remote chats and the agent picker." />
 </p>
 
-## Why PiDesk?
+## Control multiple computers from one phone
 
-PiDesk brings your local Pi, Codex CLI, and OpenCode sessions into one desktop window. Review a change in one pane while following tests in another project.
+**Continue a chat from your phone.** Ask Codex CLI to fix path search on the Mac mini. Check the OpenCode build on the Windows laptop, then see how Pi’s tests went on Ubuntu. Tap the back arrow to switch computers. Tasks keep running on each machine.
 
-- **Keep your CLI setup.** PiDesk connects through `pi --mode rpc`, `codex app-server`, and `opencode acp`. Each CLI manages its own models, credentials, extensions, and history. You can pick up the same work in a terminal.
-- **Open long conversations quickly.** PiDesk loads recent messages first and fetches earlier ones as you scroll up. Keep up to four conversations visible at once.
-- **Native desktop app.** Built with Tauri and Rust. In-app updates verify the manifest signature and check the package size and SHA-256 digest.
-- **Continue from mobile.** Pair your phone with a QR code to access your desktop sessions over LAN or your own end-to-end encrypted relay (`pidesk-relay`), manage multiple computers, and keep working away from your desk.
+**Switch agents on the same computer.** Want OpenCode to test the changes Codex CLI made on the Mac mini? Once the chat is idle, tap the agent name at the top left of the message box and choose another available CLI. PiDesk opens a fresh chat in the same project and keeps your original chat and default CLI intact.
+
+<details>
+<summary><strong>See the Android app · Devices, chat and agent picker</strong></summary>
+
+<p align="center">
+  <img src="docs/images/devices-dark-en.png" width="264" alt="Android device list showing five paired computers, four online, with connection type, running sessions and available CLIs" />
+  <img src="docs/images/mobile-dark-en.png" width="264" alt="The Ubuntu workstation's path search session open on Android with a diff and a follow-up question" />
+  <img src="docs/images/kernel-switch-dark-en.png" width="264" alt="Mobile agent menu with Pi active and Codex CLI and OpenCode available" />
+  <br />
+  <sub>Open the Ubuntu workstation, then tap Pi above the message box to see the other available agents. The Android device list uses Chinese labels.</sub>
+</p>
+
+Each device lists its available agents and running session count. Use the three-dot menu to rename or pin a computer. Long-press and drag to reorder devices within a group. Tap a session notification to jump to the conversation on the right computer.
+
+</details>
+
+### Pair your first computer and add more
+
+1. **On the desktop**, turn on **Settings → Remote access**. A pairing QR code appears automatically. Enable **Keep running in background** to stay connected after closing the window.
+2. **On Android**, install the [PiDesk APK](#download) and join the same local network. Tap **扫码添加电脑** (Scan to add a computer) and scan the code.
+3. **For each additional computer**, enable remote access on that machine and tap **+ → 扫一扫** (Scan) on your phone. You can also choose **手动配对** (Manual pairing) and paste the pairing code.
+
+Connect directly over your LAN or [set up your own relay](./relay/README.md) for access across networks. Session content is encrypted end to end between phone and computer. The relay forwards ciphertext. You can revoke phone access on each computer independently.
+
+## Quick start
+
+**You only need one CLI.** PiDesk uses your local installation, including its models, credentials, extensions and history. You can return to the same session in your terminal. PiDesk adds no hidden prompts or extensions by default.
+
+<p align="center">
+  <img src="docs/images/split-dark-en.png" alt="Four PiDesk panes show a path search diff, API tests, keyboard navigation and a documentation example across three projects" width="100%" />
+  <br />
+  <sub>Four sessions for one feature. Pi updates path search and its docs, Codex tests the API, and OpenCode adds keyboard controls.</sub>
+</p>
+
+1. **[Install PiDesk](#download).** The desktop app needs [Node.js 22.12+](https://nodejs.org/). PiDesk detects installed CLIs. If you're starting fresh, choose one on the welcome screen, click **Install** and connect a model.
+2. **Open a project** with `Ctrl/⌘+O`. Pick a saved session or press `Ctrl/⌘+N` to start one. Choose the CLI, model and, where supported, reasoning effort in the composer.
+3. **Try a split view.** Send the first prompt below, then start a second chat in the same project and send the second prompt. Drag the first chat from the sidebar into the conversation. Drag pane headers to rearrange them.
+
+| Session | Try this prompt |
+| --- | --- |
+| Find the code | Where does this project handle search? Trace one query from input to results. Don't edit files. |
+| Check coverage | Which tests cover search? Look for missing cases involving case sensitivity and spaces. Don't edit files. |
+
+Substitute any feature in your project for “search.” Mix CLIs and projects in the same window. To switch agents on desktop, click the agent name at the top left of the message box. Select a pane to direct your next message to that session. Other sessions keep running.
+
+## Review changes
+
+Open **Git** on the right to compare the agent's reply with the actual changes. Select a file to inspect its diff, expand **History** to check earlier commits or click the branch name to switch branches. Edit code directly in **Files**. To ask about a change, drag a file into the composer or paste a screenshot of the error.
+
+<p align="center">
+  <img src="docs/images/preview-dark-en.png" alt="A follow-up about spaces in search paths, with an inline diff, the changed files and Git commit history" width="100%" />
+</p>
+
+### Find the turn that matters
+
+- **Check what ran.** Expand the activity summary to see the commands and their output in order. Scroll up to pause automatic scrolling while a reply streams.
+- **Return to a decision.** Search session titles across projects with the magnifying glass, then use `Ctrl/⌘+F` inside the conversation. Long sessions open at the latest messages and load earlier turns as you scroll up.
+- **Try another approach.** Where the CLI supports it, fork from an earlier prompt, take back a message or steer a running reply. If another process is writing to a Codex thread, PiDesk can show its saved history read-only. Reopen it once the lock clears.
+
+### Check context and cost
+
+Click the ring beside the session title. In this example, the current context holds **64k of 200k tokens**. The **110k** total counts usage across the whole conversation, including cache reads and writes.
+
+<p align="center">
+  <img src="docs/images/usage-dark-en.png" alt="Example usage panel with 32% context used, billed tokens by category, cost and cache hit rate" width="410" />
+</p>
+
+Cost, cache data and manual compaction depend on the CLI and provider. When there is enough streaming data, the composer also shows time to first token and tokens per second.
 
 ## Download
 
-Check the [latest release](https://github.com/lhz3791/PiDesk/releases/latest) for available installers. If your platform is missing, check [earlier releases](https://github.com/lhz3791/PiDesk/releases).
+<p align="center">
+  <a href="https://github.com/lhz3791/PiDesk/releases/latest"><img src="https://img.shields.io/github/v/release/lhz3791/PiDesk?style=flat-square&color=2563eb&label=Download" alt="Download the latest release" /></a>
+  <a href="#download"><img src="https://img.shields.io/badge/Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-334155?style=flat-square" alt="Linux, Windows, macOS and Android" /></a>
+  <a href="https://github.com/lhz3791/PiDesk/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/lhz3791/PiDesk/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-16a34a?style=flat-square" alt="MIT license" /></a>
+</p>
 
-| Platform | Installer | Notes |
+Choose your package in **[GitHub Releases](https://github.com/lhz3791/PiDesk/releases/latest)**. If a build is missing, check [earlier releases](https://github.com/lhz3791/PiDesk/releases).
+
+| Platform | Package | Installation |
 | --- | --- | --- |
-| **Linux (Debian / Ubuntu)** | `pidesk-desktop_*_amd64.deb` | `sudo dpkg -i pidesk-desktop_*.deb` |
-| **Linux (Fedora / RHEL / openSUSE)** | `pidesk-desktop-*.x86_64.rpm` | `sudo rpm -Uvh pidesk-desktop-*.rpm` |
-| **Windows 10 / 11 (x64)** | `pidesk-desktop_*_x86_64-setup.exe` / `.msi` | Per-user installer, supports silent in-app updates |
-| **macOS 12+ (Apple Silicon / Intel)** | `PiDesk_*_aarch64.dmg` / `PiDesk_*_x64.dmg` | Drag `PiDesk.app` into Applications |
-| **Android 8.0+ (Mobile App)** | `pidesk-mobile_*.apk` | Direct install; supports multi-host management, QR pairing & signed in-app updates |
-| **Relay Server (Linux x64)** | `pidesk-relay_*_linux-x86_64` | Optional self-hosted stateless E2EE WebSocket relay (see [`relay/README.md`](./relay/README.md)) |
+| Debian / Ubuntu · x64 | `pidesk-desktop_*_amd64.deb` | `sudo dpkg -i pidesk-desktop_*.deb` |
+| Fedora / RHEL / openSUSE · x64 | `pidesk-desktop-*.x86_64.rpm` | `sudo rpm -Uvh pidesk-desktop-*.rpm` |
+| Windows 10 / 11 · x64 | `*-setup.exe` or `.msi` | Run the installer |
+| macOS 12+ | `*_aarch64.dmg` (Apple Silicon) or `*_x64.dmg` (Intel) | Drag PiDesk into Applications |
+| Android 8.0+ | `pidesk-mobile_*.apk` | [Pair computers](#pair-your-first-computer-and-add-more) |
+| Optional relay · Linux x64 | `pidesk-relay_*_linux-x86_64` | [Deployment guide](./relay/README.md) |
 
-> **Prerequisites** — [Node.js 22.12+](https://nodejs.org/) and npm for in-app CLI installation. PiDesk detects existing CLI installations.
+**Desktop prerequisites** include [Node.js 22.12+](https://nodejs.org/) and, for installing CLIs in PiDesk, npm. Use standalone CLIs. Before opening an unfamiliar project with Pi, review its `.pi` directory. Pi runs with your user permissions.
 
-### Installing and updating agent CLIs
+<details>
+<summary><strong>Set up models, manage CLIs and configure updates</strong></summary>
 
-If the default CLI is missing, choose Pi, OpenCode or Codex CLI on the welcome screen. Click **Install** or **Continue**, then use your existing configuration or enter an API endpoint, key and model ID. Starting the session sets the selected CLI as the default. No terminal or restart is needed.
+If the default CLI is missing, choose Pi, OpenCode or Codex CLI on the welcome screen. Select **Install** or **Continue**, then use your existing settings or enter an API endpoint, key and model ID. Starting the session sets that CLI as the default.
 
-Open **Settings → Kernel manager** to choose your default CLI, install additional CLIs, or update them individually or together. Select a CLI name to make it the default for new chats. Hover over the folder icon to see the CLI’s configuration directory, or click it to open that directory in your file manager. New installations use npm in your user directory with launchers in `~/.local/bin`. PiDesk discovers them even when this directory is outside your shell’s PATH. Only standalone CLIs are supported.
+Open **Settings → Kernel manager** to change the default, install another CLI, open its configuration folder or update installed CLIs. In Settings you can also manage model providers, MCP servers and local skills for supported CLIs.
+
+New installations use npm in your user directory with launchers in `~/.local/bin`. PiDesk discovers them even when this directory is outside your shell’s PATH.
 
 Automatic updates are off by default and never install missing CLIs. When enabled, PiDesk randomly checks for updates as sessions go idle or the window loses focus. Background checks are at least 12 hours apart and require all sessions to be idle. You can check manually at any time. If Codex has a managed background server, start its update manually because the command can restart that server. Use the original package manager for installations marked as externally managed.
 
-## Highlights
+Both the desktop and Android apps verify signatures for in-app updates.
 
-### From one session to four
-
-Review an inline diff alongside the Git file tree and commit history. Drag another session from the sidebar into the conversation to split the view, then drag pane headers to rearrange them.
-
-<p align="center">
-  <img src="docs/images/preview-light.png" alt="Collapsed activity, a path search diff, regression tests and the Git panel in PiDesk" width="100%" />
-  <br />
-  <sub>Light theme · English · <a href="docs/images/preview-dark.png">View in dark mode (简体中文)</a></sub>
-</p>
-
-### Follow a reply or read back
-
-- **Check progress.** Consecutive reasoning steps and tool calls share one expandable row. See the current command while it runs, then review the counts or expand the row for details in order.
-- **Control scrolling.** Scroll up to pause following. Send a message or steer a running reply to return to the bottom and follow new output. Scroll up again to pause.
-- **Read a busy Codex thread.** When Codex reports another writer and saved history is available, PiDesk opens the thread read-only in the same pane and hides the composer. Reopen the session after the lock clears to continue.
-
-### Check context and usage
-
-Click the ring beside the session title to compare current context usage with total tokens for the conversation. The panel shows cache hit rate and total cost when the CLI reports the necessary data. Use **Compact** here if the CLI supports manual compaction.
-
-<p align="center">
-  <img src="docs/images/usage-light.png" alt="Sample context usage, token breakdown, total cost and cache hit rate" width="410" />
-</p>
-
-Latency and tokens per second appear once a speed reading is available — inline on wide desktop windows, and as a compact floating badge above the top-right corner of the composer on narrow or mobile screens. Short replies delivered in one burst may have no speed reading.
-
-### Remote access & mobile app
-
-Pick up any desktop Pi, Codex CLI, or OpenCode session from your phone without exposing your machine to a third-party cloud:
-
-- **QR pairing & multi-host management.** Enable **Settings → Remote access** on desktop and scan the pairing QR code in the mobile app. Save multiple computers, switch between them, keep the desktop running in the background when closing the window, and revoke paired devices at any time.
-- **LAN direct + optional self-hosted relay.** Connects directly over your local network whenever possible, and seamlessly falls back to your own lightweight [`pidesk-relay`](./relay/README.md) (~800 KB single Rust binary) deployed on any Linux VPS behind Caddy or Nginx (`wss://`) when away from home.
-- **End-to-end encrypted.** All prompts, replies, tool outputs, and history are encrypted between your desktop and phone using ECDH P-256 + HKDF-SHA256 + AES-256-GCM. The relay only forwards opaque ciphertext frames and supports an optional shared token (`PIDESK_RELAY_SECRET`).
-- **Mobile-first composer & in-app updates.** Secondary kernel options (thinking level, mode, approval policy, sandbox) fold cleanly into a single options tray on mobile screens without dropping any capability, and the Android APK checks and verifies signed updates directly from GitHub Releases.
-
-### Work with your projects
-
-- Choose the CLI, model, and reasoning effort in the composer. Manage providers and MCP servers in Settings.
-- Open and edit files, switch branches, compare diffs, and browse commits in the right panel. Drag files into the composer or paste images.
-- Search the current conversation with `Ctrl/⌘+F`. Where supported, fork from an earlier turn, revert a message, or steer a running reply.
+</details>
 
 ## Keyboard Shortcuts
 
