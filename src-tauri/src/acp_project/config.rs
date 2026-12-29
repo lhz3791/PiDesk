@@ -188,3 +188,17 @@ pub fn current_thinking_level(config_options: &Value) -> String {
         _ => "off".to_owned(),
     }
 }
+
+impl AcpProjector {
+    // ACP replaces its entire option list after mode/model changes. Keep session
+    // rules separate so they survive updates but never carry into another chat.
+    pub fn visible_options(&self) -> Value {
+        let mut options = self.config_options.clone();
+        if let (Some(items), Some(policy)) = (options.as_array_mut(), &self.session_permissions) {
+            if !items.iter().any(|item| item["id"] == policy["id"]) {
+                items.push(policy.clone());
+            }
+        }
+        options
+    }
+}

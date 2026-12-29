@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "
 
 import { scopeModelKey } from "@shared/domain/model-scope";
 import { errorMessage } from "@shared/domain/errors";
-import type { ModelSummary, ThinkingLevel } from "@shared/protocol/types";
+import type { ModelSummary } from "@shared/protocol/types";
 
 import { ChevronDownIcon } from "../../../shared/ui";
 import { useT } from "../../../i18n";
@@ -12,24 +12,20 @@ import { usePiStore } from "../../../app/store";
 import { ModelFavorite, useModelFavorites } from "./ModelFavorite";
 import { ModelScopeTabs } from "./ModelScopeTabs";
 
-export type SessionConfigKind = "model" | "thinking";
-
 interface ModelGroup {
 	provider: string;
 	entries: Array<{ model: ModelSummary; index: number }>;
 }
 
 /** Keep the pickers independent of composer keystrokes. */
-export const SessionConfigControl = memo(function SessionConfigControl({ kind }: { kind: SessionConfigKind }) {
+export const SessionConfigControl = memo(function SessionConfigControl() {
 	const t = useT();
 	const session = usePiStore((state) => state.session);
 	const models = usePiStore((state) => state.models);
-	const thinkingLevels = usePiStore((state) => state.thinkingLevels);
 	const harness = usePiStore((state) => state.activeHarness);
 	const supportsFavorites = harness === "pi" || harness === "opencode";
 	const sessionKey = usePiStore((state) => state.activeSessionKey);
 	const setModel = usePiStore((state) => state.setModel);
-	const setThinkingLevel = usePiStore((state) => state.setThinkingLevel);
 	const pushNotice = usePiStore((state) => state.pushNotice);
 
 	const [open, setOpen] = useState(false);
@@ -42,7 +38,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	const ref = useRef<HTMLDivElement | null>(null);
 	const listRef = useRef<HTMLDivElement | null>(null);
 
-	const favorites = useModelFavorites(open && kind === "model" && supportsFavorites ? sessionKey : undefined);
+	const favorites = useModelFavorites(open && supportsFavorites ? sessionKey : undefined);
 	const close = useCallback(() => setOpen(false), []);
 	useDismissPopover(open, ref, close);
 
@@ -59,7 +55,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	};
 
 	const groups = useMemo<ModelGroup[]>(() => {
-		if (!open || kind !== "model") return [];
+		if (!open) return [];
 		const visible = modelsForScope(models, scopedKeys, tab);
 		const filtered = normalized
 			? visible.filter((model) => {
@@ -72,20 +68,9 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 			provider,
 			entries: entries.map((model) => ({ model, index: index++ })),
 		}));
-	}, [open, kind, models, normalized, scopedKeys, tab]);
+	}, [open, models, normalized, scopedKeys, tab]);
 
-	const levels = useMemo(
-		() =>
-			kind !== "thinking"
-				? []
-				: normalized
-					? thinkingLevels.filter((level) => level.includes(normalized))
-					: thinkingLevels,
-		[kind, normalized, thinkingLevels],
-	);
-
-	const optionCount =
-		kind === "model" ? groups.reduce((count, group) => count + group.entries.length, 0) : levels.length;
+	const optionCount = groups.reduce((count, group) => count + group.entries.length, 0);
 	// Filtering can shrink the list under the highlighted row; clamp instead of
 	// storing a second source of truth in an effect.
 	const active = optionCount ? Math.min(activeIndex, optionCount - 1) : 0;
@@ -122,17 +107,10 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 	};
 
 	const choose = (index: number) => {
-		if (kind === "model") {
-			const model = groups.flatMap((group) => group.entries)[index]?.model;
-			if (!model) return;
-			close();
-			void setModel(model.provider, model.id).catch((error) => pushNotice("error", errorMessage(error)));
-			return;
-		}
-		const level = levels[index];
-		if (!level) return;
+		const model = groups.flatMap((group) => group.entries)[index]?.model;
+		if (!model) return;
 		close();
-		void setThinkingLevel(level).catch((error) => pushNotice("error", errorMessage(error)));
+		void setModel(model.provider, model.id).catch((error) => pushNotice("error", errorMessage(error)));
 	};
 
 	const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -162,37 +140,28 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 		}
 	};
 
-	const current = session?.model ?? null;
-	if (!session || (kind === "model" && !current)) return null;
-
-	const isCurrentModel = (model: ModelSummary) =>
-		current !== null && current.provider === model.provider && current.id === model.id;
-
-	const emptyMessage = kind === "model" && models.length === 0 ? t("composer.noModels") : t("picker.noResults");
-	const label = kind === "model" ? ((current?.name || current?.id) ?? "") : session.thinkingLevel;
-	const title = kind === "model" ? label : t("composer.thinkingLevel");
+	const current = session?.model;
+	if (!current) return null;
+	const isCurrentModel = (model: ModelSummary) => current.provider === model.provider && current.id === model.id;
+	const emptyMessage = models.length === 0 ? t("composer.noModels") : t("picker.noResults");
+	const label = current.name || current.id;
 
 	return (
-		<div className="session-config-control" data-kind={kind} ref={ref}>
+		<div className="session-config-control" data-kind="model" ref={ref}>
 			<button
 				type="button"
-				className={kind === "model" ? "status-model" : "status-level"}
+				className="status-model"
 				data-open={open ? "true" : "false"}
 				onClick={toggle}
 				aria-haspopup="dialog"
 				aria-expanded={open}
-				title={title}
+				title={label}
 			>
 				<span>{label}</span>
-				<ChevronDownIcon size={11} />
+				<ChevronDownIcon size={12} />
 			</button>
 			{open ? (
-				<div
-					className="session-config-popover"
-					data-kind={kind}
-					role="dialog"
-					aria-label={kind === "model" ? t("composer.model") : t("composer.thinkingLevel")}
-				>
+				<div className="session-config-popover" data-kind="model" role="dialog" aria-label={t("composer.model")}>
 					{scopedKeys ? <ModelScopeTabs tab={tab} panelId={panelId} onChange={changeTab} /> : null}
 					<div
 						className="picker-panel"
@@ -204,7 +173,7 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 							ref={searchRef}
 							autoFocus
 							value={query}
-							placeholder={kind === "model" ? t("picker.searchModels") : t("picker.searchLevels")}
+							placeholder={t("picker.searchModels")}
 							onChange={(event) => {
 								setQuery(event.target.value);
 								setActiveIndex(0);
@@ -213,62 +182,43 @@ export const SessionConfigControl = memo(function SessionConfigControl({ kind }:
 							onKeyDown={onKeyDown}
 						/>
 						<div className="picker-list" ref={listRef} role={favorites ? "group" : "listbox"}>
-							{kind === "model"
-								? groups.map((group) => (
-										<div className="picker-group" key={group.provider}>
-											<div className="picker-group-label">{group.provider}</div>
-											{group.entries.map(({ model, index }) => (
-												<div
-													key={scopeModelKey(model)}
-													className={favorites ? "picker-favorite-row" : undefined}
-													data-keyboard={keyboardNavigation && index === active}
-													onMouseEnter={() => focusRow(index)}
-													onMouseMove={keyboardNavigation ? () => focusRow(index) : undefined}
-													onFocus={() => focusRow(index)}
-												>
-													<button
-														title={model.name || undefined}
-														type="button"
-														className="picker-option"
-														role={favorites ? undefined : "option"}
-														aria-selected={favorites ? undefined : index === active}
-														aria-current={isCurrentModel(model) ? "true" : undefined}
-														data-active={index === active}
-														data-current={isCurrentModel(model)}
-														onClick={() => choose(index)}
-													>
-														<span className="picker-option-label">{model.name || model.id}</span>
-													</button>
-													{favorites ? (
-														<ModelFavorite
-															name={model.name}
-															selected={favorites.keys.includes(scopeModelKey(model))}
-															saving={favorites.saving}
-															onToggle={() => toggleFavorite(model)}
-														/>
-													) : null}
-												</div>
-											))}
-										</div>
-									))
-								: levels.map((level: ThinkingLevel, index: number) => (
-										<button
-											key={level}
-											type="button"
-											className="picker-option"
-											role="option"
-											aria-selected={index === active}
-											data-active={index === active}
-											data-current={session.thinkingLevel === level}
-											onMouseEnter={() => setActiveIndex(index)}
-											onClick={() => choose(index)}
+							{groups.map((group) => (
+								<div className="picker-group" key={group.provider}>
+									<div className="picker-group-label">{group.provider}</div>
+									{group.entries.map(({ model, index }) => (
+										<div
+											key={scopeModelKey(model)}
+											className={favorites ? "picker-favorite-row" : undefined}
+											data-keyboard={keyboardNavigation && index === active}
+											onMouseEnter={() => focusRow(index)}
+											onMouseMove={keyboardNavigation ? () => focusRow(index) : undefined}
+											onFocus={() => focusRow(index)}
 										>
-											<span className="picker-option-label">{level}</span>
-											{session.thinkingLevel === level ? (
-												<span className="picker-option-meta">{t("picker.current")}</span>
+											<button
+												title={model.name || undefined}
+												type="button"
+												className="picker-option"
+												role={favorites ? undefined : "option"}
+												aria-selected={favorites ? undefined : index === active}
+												aria-current={isCurrentModel(model) ? "true" : undefined}
+												data-active={index === active}
+												data-current={isCurrentModel(model)}
+												onClick={() => choose(index)}
+											>
+												<span className="picker-option-label">{model.name || model.id}</span>
+											</button>
+											{favorites ? (
+												<ModelFavorite
+													name={model.name}
+													selected={favorites.keys.includes(scopeModelKey(model))}
+													saving={favorites.saving}
+													onToggle={() => toggleFavorite(model)}
+												/>
 											) : null}
-										</button>
+										</div>
 									))}
+								</div>
+							))}
 							{optionCount === 0 ? <div className="picker-empty">{emptyMessage}</div> : null}
 						</div>
 					</div>

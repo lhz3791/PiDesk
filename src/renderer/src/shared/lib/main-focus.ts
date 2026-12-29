@@ -8,8 +8,8 @@
  * the page observes, and the reducer turns them into the one answer the grid
  * reads.
  *
- * Only a press the page sees moves the column, never the window's own focus and
- * never the mere presence of the pointer. The title strip is the exception the
+ * Opening a session from the rail returns attention to the column. Hover and
+ * window focus changes leave it alone. The title strip is the exception the
  * page cannot read: it is a native window-drag region, so the platform takes its
  * presses before Chromium dispatches them, and a click there is invisible. That
  * is deliberate ground to leave alone rather than infer from the pointer entering
@@ -22,6 +22,8 @@
 export type FocusGesture =
 	/** A press the page saw; `inside` is whether it landed in the column. */
 	| { kind: "pointerdown"; inside: boolean }
+	/** The user activated a conversation from the session rail. */
+	| { kind: "session-open" }
 	/** A press ending. With no press of ours in flight it began outside the page. */
 	| { kind: "pointerup" }
 	/** A press the window took over — a lost pointer, a native drag — so nothing ended. */
@@ -32,7 +34,7 @@ export type FocusGesture =
 	| { kind: "blur" };
 
 export interface MainFocusState {
-	/** Whether the user's last press in this window landed in the column. */
+	/** Whether the user is working in the main column. */
 	inColumn: boolean;
 	/** Whether the page saw the press of the gesture still in flight. */
 	pressed: boolean;
@@ -52,6 +54,8 @@ export function reduceMainFocus(state: MainFocusState, gesture: FocusGesture): M
 	switch (gesture.kind) {
 		case "pointerdown":
 			return { inColumn: gesture.inside, pressed: true };
+		case "session-open":
+			return { inColumn: true, pressed: false };
 		case "pointerup":
 			// A press the page saw already decided where it landed. A release without
 			// one began outside the page — on a native window control, or on the title

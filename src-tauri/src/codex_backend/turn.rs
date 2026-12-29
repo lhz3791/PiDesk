@@ -224,6 +224,7 @@ impl CodexBackend {
             if !p.current_effort.is_empty() {
                 params["effort"] = Value::String(p.current_effort.clone());
             }
+            p.apply_speed_override(&mut params);
             if p.approval_overridden {
                 params["approvalPolicy"] = Value::String(p.approval_policy.clone());
             }

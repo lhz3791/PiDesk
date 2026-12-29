@@ -6,7 +6,7 @@
  * state. One listener set for the whole shell: the split grid reads its answer,
  * so every cell agrees about it.
  */
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 import { INITIAL_MAIN_FOCUS, reduceMainFocus, type FocusGesture } from "./main-focus";
 
@@ -29,9 +29,8 @@ function inside(region: HTMLElement | null, target: EventTarget | null): boolean
  * Whether the main column holds the user's attention.
  *
  * `regionRef` is the column's element: a press inside it enters, a press anywhere
- * else in the window leaves. Presses are the only evidence used — the pointer
- * moving over a rail or the title strip is not a gesture, so passing over the
- * strip on the way to a window control leaves the answer alone.
+ * else in the window leaves. A session click returns attention to the column
+ * after the rail press, even when the session was already active.
  *
  * The title strip is also a native window-drag region, so the platform takes its
  * presses before the page sees them. A click there and a window drag are
@@ -40,23 +39,22 @@ function inside(region: HTMLElement | null, target: EventTarget | null): boolean
  * is considered active.
  *
  * The window's own focus does not decide the answer. A native window drag blurs
- * the window for the length of the move, and that must not take the tint away;
- * only a press the page can see moves the reading. The blur listener below is
- * only there to forget a press the page lost sight of.
+ * the window for the length of the move, and that must not take the tint away.
+ * The blur listener only forgets a press the page lost sight of.
  */
-export function useMainFocus(regionRef: RefObject<HTMLElement | null>): boolean {
+export function useMainFocus(regionRef: RefObject<HTMLElement | null>) {
 	// Keep the full reducer state in a ref so pointerdown/pointerup transitions
 	// that leave `inColumn` unchanged never re-render the App root.
 	const stateRef = useRef(INITIAL_MAIN_FOCUS);
 	const [inColumn, setInColumn] = useState(INITIAL_MAIN_FOCUS.inColumn);
 
-	useEffect(() => {
-		const send = (gesture: FocusGesture) => {
-			const next = reduceMainFocus(stateRef.current, gesture);
-			stateRef.current = next;
-			setInColumn((current) => (current === next.inColumn ? current : next.inColumn));
-		};
+	const send = useCallback((gesture: FocusGesture) => {
+		const next = reduceMainFocus(stateRef.current, gesture);
+		stateRef.current = next;
+		setInColumn(next.inColumn);
+	}, []);
 
+	useEffect(() => {
 		const onPointerDown = (event: PointerEvent) => {
 			if (isWindowChromePress(event)) return;
 			send({ kind: "pointerdown", inside: inside(regionRef.current, event.target) });
@@ -82,7 +80,7 @@ export function useMainFocus(regionRef: RefObject<HTMLElement | null>): boolean 
 			document.removeEventListener("pointercancel", onCancel, true);
 			document.removeEventListener("drop", onDrop, true);
 		};
-	}, [regionRef]);
+	}, [regionRef, send]);
 
-	return inColumn;
+	return { inColumn, focusSession: () => send({ kind: "session-open" }) };
 }

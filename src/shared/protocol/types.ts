@@ -77,6 +77,8 @@ export interface ModelSummary {
 	providerName?: string;
 	api: string;
 	reasoning: boolean;
+	/** Pi's provider effort for each native level. Null disables a level. */
+	thinkingLevelMap?: Partial<Record<ThinkingLevel, string | null>>;
 	input: string[];
 	contextWindow: number;
 	maxTokens: number;

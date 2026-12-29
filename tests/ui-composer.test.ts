@@ -25,7 +25,7 @@ describe("composer controls", () => {
 	it("puts model and thinking controls immediately before stop and send", () => {
 		const submit = composer.slice(composer.indexOf('className="composer-submit"'));
 		expect(submit).toMatch(
-			/<SessionConfigControl kind="model" \/>\s*<div className="composer-inline-options">\s*\{activeHarness === "pi" \? <SessionConfigControl kind="thinking" \/> : null\}[\s\S]*?<HarnessOptionControl key=\{option\.id\} option=\{option\} \/>\s*\)\)\}\s*<\/div>\s*<SessionOptionsTray \/>\s*\{busy \?/,
+			/<CodexFastModeButton disabled=\{sendBlocked\} \/>\s*<SessionConfigControl \/>\s*<SessionOptionsTray \/>\s*\{!runtimeMissing && !opening \? <SessionOptionsTray key=\{activeSessionKey\} permissionsOnly \/> : null\}\s*\{busy \?/,
 		);
 		expect(submit).toContain('className="stop-button"');
 		expect(submit).toContain('className="send-button"');
@@ -43,15 +43,19 @@ describe("composer controls", () => {
 		expect(rule(".session-config-control > button span")).toContain("text-overflow: ellipsis");
 	});
 
-	it("lists the available thinking levels and marks the current choice", () => {
-		expect(dialog).toContain('t("picker.searchLevels")');
+	it("keeps search in the model picker and shares the segmented panel for desktop and mobile options", () => {
+		const controls = readFileSync(
+			fileURLToPath(
+				new URL("../src/renderer/src/features/models/components/HarnessOptionControl.tsx", import.meta.url),
+			),
+			"utf8",
+		);
+		expect(dialog).toContain('t("picker.searchModels")');
 		expect(dialog).toContain('role={favorites ? "group" : "listbox"}');
-		expect(dialog).toContain("thinkingLevels.filter");
-		expect(dialog).toContain("data-current={session.thinkingLevel === level}");
-		expect(dialog).toContain("setThinkingLevel(level)");
-		expect(dialog).not.toContain('type="range"');
+		expect(controls).toContain("<SessionOptionsTrayPanel");
+		expect(controls).not.toContain("picker-list");
+		expect(controls).not.toContain("picker-hint");
 	});
-
 	it("hangs each picker off its own button instead of a modal", () => {
 		expect(dialog).toContain("useDismissPopover");
 		expect(dialog).not.toContain("DialogBackdrop");
@@ -69,13 +73,13 @@ describe("composer controls", () => {
 	});
 
 	it("shows just the model name, including in the button tooltip", () => {
-		const rows = dialog.slice(dialog.indexOf("groups.map((group)"), dialog.indexOf("levels.map((level"));
+		const rows = dialog.slice(dialog.indexOf("groups.map((group)"));
 		expect(rows).toContain('className="picker-option-label"');
 		expect(rows).not.toContain("picker-option-meta");
 		expect(rows).not.toContain('t("picker.current")');
 		expect(rows).toContain("title={model.name || undefined}");
 		expect(dialog).not.toContain("title={`${model.provider}/${model.id}`}");
-		expect(dialog).toContain('kind === "model" ? label : t("composer.thinkingLevel")');
+		expect(dialog).toContain("title={label}");
 	});
 
 	it("does not render the keyboard hint row", () => {

@@ -34,6 +34,8 @@ pub(super) fn open_session(
     };
 
     let api = probe.and_then(|p| p.bind(cwd, &sid, caps));
+    let permissions = api.as_ref().and_then(opencode::OpenCode::permissions);
+    projector.lock().unwrap().session_permissions = permissions;
     Ok((sid, init_result, api))
 }
 
@@ -186,7 +188,7 @@ impl AcpBackend {
             "autoCompactionEnabled": false,
             "messageCount": p.message_count(),
             "pendingMessageCount": 0,
-            "configOptions": p.config_options,
+            "configOptions": p.visible_options(),
         });
         if let Some(model) = current_model(&p.config_options, self.harness) {
             state["model"] = model;

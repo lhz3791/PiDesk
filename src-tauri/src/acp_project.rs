@@ -144,6 +144,7 @@ pub struct AcpProjector {
     harness: HarnessId,
     pub replaying: bool,
     pub config_options: Value,
+    pub session_permissions: Option<Value>,
     pub session_name: Option<String>,
     pub first_message: String,
     messages: Vec<Value>,
@@ -176,6 +177,7 @@ impl AcpProjector {
             harness,
             replaying: false,
             config_options: json!([]),
+            session_permissions: None,
             session_name: None,
             first_message: String::new(),
             messages: Vec::new(),
@@ -248,6 +250,7 @@ impl AcpProjector {
         self.messages = previous.messages;
         self.refresh_totals = true;
         self.config_options = previous.config_options;
+        self.session_permissions = previous.session_permissions;
         self.session_name = previous.session_name;
         if end > 0 {
             self.first_message = previous.first_message;

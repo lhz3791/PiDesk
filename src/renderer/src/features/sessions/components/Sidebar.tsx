@@ -14,8 +14,8 @@ export function Sidebar({
 	onNavigate,
 }: {
 	collapsed?: boolean;
-	/** Compact layout: reveal the conversation or its split drop target. */
-	onNavigate?: () => void;
+	/** Both actions dismiss the compact drawer, but only a click selects a session. */
+	onNavigate?: (action: "open" | "drag") => void;
 } = {}) {
 	const t = useT();
 	const sessions = usePiStore((state) => state.sessions);
@@ -64,12 +64,12 @@ export function Sidebar({
 					event.target instanceof Element &&
 					event.target.closest("button.session-open, [data-new-session], [data-new-split-session]")
 				) {
-					onNavigate?.();
+					onNavigate?.("open");
 				}
 			}}
 			onDragStart={(event) => {
 				// The row has tagged the drag by the time it bubbles to the sidebar.
-				if (hasSessionDrag(event.dataTransfer.types)) onNavigate?.();
+				if (hasSessionDrag(event.dataTransfer.types)) onNavigate?.("drag");
 			}}
 		>
 			<PanelResizer side="left" />

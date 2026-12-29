@@ -16,6 +16,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+pub(super) mod permissions;
 mod stats;
 
 #[derive(Clone)]
@@ -24,12 +25,14 @@ pub(super) struct OpenCode {
     cwd: PathBuf,
     session: String,
     session_get: bool,
+    session_permissions: bool,
 }
 
 struct Support {
     fork: bool,
     edit: bool,
     session_get: bool,
+    session_permissions: bool,
 }
 
 // The sidebar and foreground can discover the same binary concurrently.
@@ -108,6 +111,7 @@ impl SchemaProbe {
                     fork,
                     edit,
                     session_get,
+                    session_permissions: session_get && permissions::supported(&schema),
                 })
             })
             .as_ref()
@@ -127,6 +131,7 @@ impl SchemaProbe {
             cwd: cwd.into(),
             session: session.into(),
             session_get: probe.session_get,
+            session_permissions: probe.session_permissions,
         })
     }
 }
@@ -377,6 +382,7 @@ impl OpenCode {
         match load_session(&backend.rpc, projector, &self.session, &backend.cwd) {
             Ok(loaded) => {
                 let mut p = projector.lock().unwrap();
+                p.session_permissions = previous.session_permissions;
                 let next_opts = extract_config_options(&loaded);
                 if next_opts.as_array().is_some_and(|a| !a.is_empty()) {
                     p.config_options = next_opts;
@@ -402,6 +408,7 @@ pub fn delete_remote_session(executable: &Path, cwd: &str, session_id: &str) -> 
         cwd: cwd.into(),
         session: session_id.into(),
         session_get: false,
+        session_permissions: false,
     };
     let sid = format!("sessionID={session_id}");
     api.run_with_timeout(

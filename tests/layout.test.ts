@@ -184,6 +184,9 @@ describe("app layout", () => {
 		expect(strip).toContain("harnessId: item.id");
 		expect(strip).not.toContain("setDefaultHarness");
 		expect(rule(".composer-strip")).toMatch(/display:\s*flex/);
+		expect(rule(".strip-label")).toEqual(rule(".strip-button"));
+		expect(rule(".strip-label")).not.toContain("cursor: pointer");
+		expect(css).not.toContain(".strip-label:hover");
 		expect(rule(".strip-name")).toMatch(/text-overflow:\s*ellipsis/);
 		// The header keeps only the session: the project left the topbar with it.
 		const header = readFileSync(fileURLToPath(new URL("../src/renderer/src/app/App.tsx", import.meta.url)), "utf8");
@@ -371,23 +374,66 @@ describe("provider form layout", () => {
 });
 
 describe("composer pickers", () => {
-	it("keeps the level visible beside the model and opens a compact list above it", () => {
-		expect(rule('.session-config-control[data-kind="thinking"]')).toContain("flex: none");
-		expect(rule('.session-config-popover[data-kind="thinking"]')).toContain("width: 200px");
-		expect(rule(".session-config-popover")).toContain("bottom: calc(100% + 8px)");
-		expect(rule(".picker-list")).toContain("overflow-y: auto");
+	it("keeps the shared permissions shield visible and distinguishes elevated settings", () => {
+		expect(rule('.session-config-control[data-kind="permissions"]')).toContain("flex: none");
+		expect(css).toMatch(
+			/@container \(min-width: 521px\)\s*\{\s*\.session-config-control\[data-kind="permissions"\] > \.session-config-popover\s*\{\s*width: 336px/,
+		);
+		expect(css).not.toContain(".session-permission-detail");
+		expect(rule('[data-remote="mobile"] .session-config-control > .permissions-trigger')).toContain("width: 34px");
+		for (const tone of ["success", "muted", "accent", "warning", "alert", "danger"]) {
+			expect(rule(`.session-config-control > .permissions-trigger[data-tone="${tone}"]`)).toContain(
+				`color: var(--${tone === "muted" ? "text-muted" : tone})`,
+			);
+		}
 	});
 
-	it("fits effort, approval and access menus to the widest label plus the current marker", () => {
-		const menu = '.session-config-popover[data-kind="option"]';
-		expect(rule(menu)).toContain("width: max-content");
-		expect(rule(menu)).toContain("max-width: min(280px, 100cqi - 26px)");
-		expect(rule(`${menu} .picker-list`)).toContain("grid-template-columns: minmax(0, 1fr) max-content");
-		expect(rule(`${menu} .picker-list`)).toContain("column-gap: min(12px, 4cqi)");
-		expect(rule(`${menu} .picker-option`)).toContain("grid-template-columns: subgrid");
-		expect(rule(`${menu} .picker-option`)).toContain("padding-inline: min(9px, 3cqi)");
-		expect(rule(`${menu} .picker-option-label`)).toContain("white-space: normal");
-		expect(rule(`${menu} .picker-option-label`)).toContain("overflow-wrap: anywhere");
+	it("aligns the composer icons with the model and level labels", () => {
+		expect(rule(".session-config-control > button span")).toContain("line-height: 16px");
+		expect(rule(".session-config-control > button span")).toContain("padding-block-start: 2px");
+		for (const selector of [".session-config-control > button", ".codex-fast-mode", ".send-button"]) {
+			expect(rule(selector)).toContain("align-items: center");
+		}
+		for (const selector of [".session-config-control > button", ".codex-fast-mode"]) {
+			expect(rule('[data-remote="mobile"] .composer-submit ' + selector)).toContain("height: 34px");
+		}
+	});
+
+	it("leaves space for the model when the shield, stop and send are visible", () => {
+		const compact = css
+			.split("@container (max-width: 320px) {")
+			.find((section) => section.trimStart().startsWith(".composer-submit {"));
+		expect(compact).toMatch(/\.composer-submit\s*\{\s*gap: 2px/);
+		expect(compact).toMatch(/\.status-model\s*\{\s*padding-inline-end: 3px/);
+		expect(compact).toMatch(/\[data-kind="model"\] > button svg\s*\{\s*display: none/);
+		expect(mediaBlock("(max-width: 860px)")).toMatch(/\.composer-submit \.codex-fast-mode\s*\{\s*height: 34px/);
+	});
+
+	it("keeps a 28px fast mode target and highlights only the bolt when pressed", () => {
+		const button = rule(".codex-fast-mode");
+		expect(button).toContain("flex: none");
+		expect(button).toContain("justify-content: center");
+		expect(rule('.codex-fast-mode + .session-config-control[data-kind="model"] > .status-model')).toContain(
+			"padding-inline-start: 2px",
+		);
+		expect(button).toContain("width: 28px");
+		expect(button).toContain("height: 28px");
+		expect(button).not.toMatch(/background|border|box-shadow/);
+		expect(rule(".codex-fast-mode:hover")).not.toMatch(/background|border|box-shadow/);
+		const active = rule('.codex-fast-mode[aria-pressed="true"]');
+		expect(active).toContain("color: var(--accent)");
+		expect(active).not.toMatch(/background|border|box-shadow/);
+	});
+
+	it("anchors desktop segments above the trigger and leaves space for adjacent composer controls", () => {
+		expect(rule('.session-config-control[data-kind="thinking"]')).toContain("flex: none");
+		expect(rule(".session-config-popover")).toContain("bottom: calc(100% + 8px)");
+		const menu = rule(".composer-inline-options .session-config-popover");
+		expect(menu).toContain("width: max-content");
+		expect(menu).toContain("min-width: 184px");
+		expect(menu).toContain("max-width: min(480px, 100cqi - 180px)");
+		expect(rule(".composer-inline-options .session-options-choice")).toContain("min-width: 44px");
+		expect(rule('.session-config-popover[data-kind="tray"]')).toContain("overflow-y: auto");
 	});
 });
 
@@ -411,7 +457,6 @@ describe("scoped models in the model picker", () => {
 		expect(rule(".picker-panel")).toContain("min-height: 0");
 		expect(rule(".picker-list")).toContain("overflow-y: auto");
 		expect(rule(".picker-group .picker-option")).toContain("width: 100%");
-		expect(rule(".picker-option-meta")).toContain("text-overflow: ellipsis");
 		expect(dialog).not.toContain("ScopedModelsCard");
 		expect(css).not.toContain(".scoped-models");
 	});
@@ -1858,15 +1903,50 @@ describe("multi-harness layout contracts", () => {
 	it("keeps safe-area bottom padding and touch ergonomics for the mobile remote shell", () => {
 		expect(rule('[data-remote="mobile"] .composer')).toContain("env(safe-area-inset-bottom)");
 		expect(rule('[data-remote="mobile"] .composer-inner')).toContain("padding: 0 8px");
-		expect(rule('[data-remote="mobile"] .session-config-control > .session-options-trigger')).toContain("width: 34px");
 		expect(rule('[data-remote="mobile"] .app')).toContain("touch-action: manipulation");
+	});
+
+	it("keeps the session sliders icon unframed and centered in a shield-sized touch target", () => {
+		const trigger = rule(".session-config-control > button.session-options-trigger");
+		expect(trigger).toContain("background: transparent");
+		expect(trigger).not.toMatch(/border|box-shadow/);
+		expect(trigger).toContain("justify-content: center");
+		expect(trigger).toContain("padding: 0");
+		const mobile = rule('[data-remote="mobile"] .session-config-control > .session-options-trigger');
+		expect(mobile).toEqual(rule('[data-remote="mobile"] .session-config-control > .permissions-trigger'));
+		expect(mobile).toContain("width: 34px");
+		expect(mobile).toContain("height: 34px");
+	});
+
+	it("uses blue segments with white text and keeps native radio navigation in both themes", () => {
+		expect(rule(":root")).toContain("--segment-selected: var(--accent)");
+		expect(rule(":root")).toContain("--segment-selected-text: var(--on-accent)");
+		const dark = rule('html[data-theme="dark"]');
+		expect(dark).toContain("--segment-selected: #1a73e8");
+		expect(dark).toContain("--segment-selected-text: #ffffff");
+		expect(rule(".session-options-choice")).toContain("position: relative");
+		const input = rule(".session-options-choice input");
+		for (const property of ["position: absolute", "inset: 0", "width: 100%", "height: 100%", "opacity: 0"]) {
+			expect(input).toContain(property);
+		}
+		expect(input).not.toMatch(/display: none|visibility: hidden|pointer-events: none/);
+		const selected = rule(".session-options-choice:has(input:checked)");
+		expect(selected).toContain("background: var(--segment-selected)");
+		expect(selected).toContain("color: var(--segment-selected-text)");
+		expect(rule(".session-options-choice:has(input:focus-visible)")).toContain("outline: 2px solid var(--accent)");
 	});
 
 	it("folds secondary composer dropdowns into a full-width tray on narrow cards without clipping top strip menus", () => {
 		expect(rule(".composer-inline-options")).toContain("display: contents");
 		expect(rule('.session-config-control[data-kind="tray"]')).toContain("display: none");
 		expect(rule(".session-options-choices")).toContain("flex-wrap: wrap");
-		expect(rule('.session-options-pill[data-current="true"]')).toContain("color: var(--accent)");
+		const shortChoices = rule('.session-options-choices[data-compact="true"] .session-options-choice');
+		expect(shortChoices).toContain("flex-basis: 32px");
+		expect(shortChoices).toContain("padding-inline: 3px");
+		expect(rule('.session-config-control[data-kind="permissions"] .session-options-choices')).toContain(
+			"flex-wrap: nowrap",
+		);
+		expect(css).toMatch(/@container \(max-width: 340px\)\s*\{\s*\.session-options-choice\s*\{[^}]*padding-inline: 2px/);
 		expect(css).toMatch(
 			/@container \(max-width: 520px\)[\s\S]*?\.composer-strip \.status-metrics\s*\{[^}]*position:\s*absolute;[^}]*bottom:\s*calc\(100% \+ 6px\);[^}]*border-radius:\s*999px/,
 		);

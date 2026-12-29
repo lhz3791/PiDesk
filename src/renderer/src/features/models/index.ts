@@ -1,5 +1,5 @@
 /** Feature public surface. */
 export * from "./model";
-export { SessionConfigControl, type SessionConfigKind } from "./components/SessionConfigControl";
-export { HarnessOptionControl } from "./components/HarnessOptionControl";
+export { CodexFastModeButton } from "./components/CodexFastModeButton";
+export { SessionConfigControl } from "./components/SessionConfigControl";
 export { SessionOptionsTray } from "./components/SessionOptionsTray";

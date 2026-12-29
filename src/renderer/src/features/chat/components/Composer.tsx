@@ -26,7 +26,7 @@ import {
 import { DraftChips } from "./DraftChips";
 import { usePiStore } from "../../../app/store";
 import { visibleHarnessName } from "../../../app/session-harness";
-import { SessionConfigControl, HarnessOptionControl, SessionOptionsTray } from "../../models";
+import { CodexFastModeButton, SessionConfigControl, SessionOptionsTray } from "../../models";
 import { StatusMetrics } from "../../status";
 import { ProjectStrip } from "../../workspace";
 
@@ -43,8 +43,8 @@ type EditorTextDetail = string | { text: string; images?: ImageContent[] };
 
 function PaperclipIcon() {
 	return (
-		<Icon size={17}>
-			<path d="m20.5 10-9.2 9.2a5.65 5.65 0 0 1-8-8l8.1-8.1a3.7 3.7 0 1 1 5.2 5.2l-8.1 8.1a1.75 1.75 0 0 1-2.5-2.5L13.5 6.4" />
+		<Icon size={16}>
+			<path d="m21.5 10.75-9.2 9.2a5.65 5.65 0 0 1-8-8l8.1-8.1a3.7 3.7 0 1 1 5.2 5.2l-8.1 8.1a1.75 1.75 0 0 1-2.5-2.5L14.5 7.15" />
 		</Icon>
 	);
 }
@@ -83,10 +83,8 @@ export const Composer = memo(function Composer() {
 	const compacting = usePiStore((state) => Boolean(state.session?.isCompacting));
 	const status = usePiStore((state) => state.status);
 	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
-	const activeHarness = usePiStore((state) => state.activeHarness);
 	const harnessName = usePiStore(visibleHarnessName);
 	const canSteer = usePiStore((state) => supportsSteering(state.activeCapabilities));
-	const configOptions = usePiStore((state) => state.configOptions);
 	// The visible target can change before its process is ready. Hold send
 	// until activation, while leaving the draft editable.
 	const opening = usePiStore((state) => state.opening);
@@ -361,18 +359,10 @@ export const Composer = memo(function Composer() {
 								<PaperclipIcon />
 							</button>
 							<div className="composer-submit">
-								<SessionConfigControl kind="model" />
-								<div className="composer-inline-options">
-									{activeHarness === "pi" ? <SessionConfigControl kind="thinking" /> : null}
-									{configOptions
-										.filter(
-											(option) => option.category !== "model" && (activeHarness !== "pi" || option.id !== "thinking"),
-										)
-										.map((option) => (
-											<HarnessOptionControl key={option.id} option={option} />
-										))}
-								</div>
+								<CodexFastModeButton disabled={sendBlocked} />
+								<SessionConfigControl />
 								<SessionOptionsTray />
+								{!runtimeMissing && !opening ? <SessionOptionsTray key={activeSessionKey} permissionsOnly /> : null}
 								{busy ? (
 									<button
 										type="button"
@@ -393,7 +383,7 @@ export const Composer = memo(function Composer() {
 										title={runtimeMissing ? t("composer.missingPiHint") : t("composer.send")}
 										aria-label={t("composer.send")}
 									>
-										<ArrowUpIcon size={15} />
+										<ArrowUpIcon size={16} />
 									</button>
 								) : null}
 							</div>

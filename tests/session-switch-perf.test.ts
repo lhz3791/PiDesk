@@ -259,6 +259,27 @@ describe("session switch performance optimizations", () => {
 		expect(bridge.getAvailableThinkingLevels).toHaveBeenCalledTimes(2);
 	});
 
+	it("reuses the workspace catalog but reloads Pi levels for a different provider or model", async () => {
+		const store = await freshStore();
+		const open = async (key: string, path: string, model: ModelSummary, levels: ThinkingLevel[]) => {
+			bridge.switchSession.mockResolvedValueOnce(
+				ready(key, path, {
+					state: sessionState(path, { model }),
+					transcript: history(key),
+				}),
+			);
+			bridge.getAvailableThinkingLevels.mockResolvedValueOnce(levels);
+			await store.getState().switchSession(path);
+			expect(store.getState().thinkingLevels).toEqual(levels);
+		};
+		const first = modelList[0]!;
+		await open("k-b", sessionB.path, first, ["off", "low"]);
+		await open("k-a2", sessionA.path, { ...first, id: "other" }, ["minimal", "low", "max"]);
+		await open("k-b2", sessionB.path, { ...first, id: "other", provider: "another" }, []);
+		expect(bridge.getAvailableModels).toHaveBeenCalledTimes(1);
+		expect(bridge.getAvailableThinkingLevels).toHaveBeenCalledTimes(3);
+	});
+
 	it("paginates tail transcripts and loads earlier messages on demand or outline jump", async () => {
 		const store = await freshStore();
 		bridge.switchSession.mockResolvedValueOnce(

@@ -2,10 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-	buildSessionOptionSections,
-	SessionOptionsTrayPanel,
-} from "../src/renderer/src/features/models/components/SessionOptionsTray";
+import { SessionOptionsTrayPanel } from "../src/renderer/src/features/models/components/HarnessOptionControl";
+import { buildSessionOptionSections } from "../src/renderer/src/features/models/components/SessionOptionsTray";
 import { translate, type MessageKey } from "../src/renderer/src/i18n/messages";
 import type { HarnessConfigOption, SessionState } from "../src/shared/protocol/types";
 
@@ -36,6 +34,51 @@ function makeSession(overrides: Partial<SessionState> = {}): SessionState {
 }
 
 describe("SessionOptionsTray", () => {
+	it("groups Pi aliases by provider effort and highlights a restored alias using the native choice", () => {
+		const session = makeSession({ thinkingLevel: "minimal" });
+		session.model = { ...session.model!, thinkingLevelMap: { off: null, minimal: "low", low: "low" } };
+		const sections = buildSessionOptionSections({
+			harness: "pi",
+			session,
+			thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+			configOptions: [],
+			t,
+		});
+		expect(sections[0]?.choices.map(({ value, name }) => [value, name])).toEqual([
+			["low", "低"],
+			["medium", "中"],
+			["high", "高"],
+			["xhigh", "超高"],
+			["max", "最高"],
+		]);
+		expect(sections[0]?.currentValue).toBe("low");
+		expect(session.thinkingLevel).toBe("minimal");
+	});
+
+	it("keeps native Pi inputs for provider-only efforts and preserves levels when no mapping is reported", () => {
+		const session = makeSession({ thinkingLevel: "minimal" });
+		const options = () =>
+			buildSessionOptionSections({
+				harness: "pi",
+				session,
+				thinkingLevels: ["off", "minimal", "low", "high"],
+				configOptions: [],
+				t,
+			});
+		expect(options()[0]?.choices.map(({ name }) => name)).toEqual(["关闭", "极低", "低", "高"]);
+		session.model = { ...session.model!, thinkingLevelMap: { off: "none", minimal: "low", low: null, high: "ultra" } };
+		expect(options()[0]).toMatchObject({
+			currentValue: "minimal",
+			choices: [
+				{ value: "off", name: "无" },
+				{ value: "minimal", name: "低" },
+				{ value: "high", name: "极高" },
+			],
+		});
+		session.model.thinkingLevelMap = { off: null, minimal: null, low: null, high: null };
+		expect(options()).toEqual([]);
+	});
+
 	it("collects Pi thinking levels without duplicating model or thinking config options", () => {
 		const sections = buildSessionOptionSections({
 			harness: "pi",
@@ -66,10 +109,28 @@ describe("SessionOptionsTray", () => {
 			currentValue: "high",
 		});
 		expect(sections[0]?.choices.map((c) => c.value)).toEqual(["off", "low", "medium", "high"]);
+		expect(sections[0]?.choices.map((c) => c.name)).toEqual(["关闭", "低", "中", "高"]);
+		const html = renderToStaticMarkup(
+			createElement(SessionOptionsTrayPanel, { sections, label: t("composer.sessionOptions"), onSelect: vi.fn() }),
+		);
+		expect(html).toContain('data-compact="true"');
+		expect(html).toContain('type="radio"');
+		expect(html).toContain('value="high"');
+		expect(html).toContain("<span>高</span>");
 	});
 
 	it("collects and localizes all Codex options (effort, approval, sandbox) without dropping any", () => {
 		const configOptions: HarnessConfigOption[] = [
+			// The fast mode button remains visible beside the model even in narrow layouts.
+			{
+				id: "fastMode",
+				name: "Fast mode",
+				currentValue: "on",
+				options: [
+					{ value: "on", name: "On" },
+					{ value: "off", name: "Off" },
+				],
+			},
 			{
 				id: "effort",
 				name: "Reasoning effort",
@@ -78,6 +139,7 @@ describe("SessionOptionsTray", () => {
 					{ value: "low", name: "low" },
 					{ value: "medium", name: "medium" },
 					{ value: "high", name: "high" },
+					{ value: "persistent", name: "Persistent" },
 				],
 			},
 			{
@@ -102,15 +164,13 @@ describe("SessionOptionsTray", () => {
 			},
 		];
 
-		const sections = buildSessionOptionSections({
-			harness: "codex",
-			session: makeSession(),
-			thinkingLevels: [],
-			configOptions,
-			t,
-		});
-
-		expect(sections.map((s) => s.id)).toEqual(["effort", "approval", "sandbox"]);
+		const params = { harness: "codex" as const, session: makeSession(), thinkingLevels: [], configOptions, t };
+		const tray = buildSessionOptionSections(params);
+		expect(tray.map((s) => s.id)).toEqual(["effort"]);
+		expect(tray[0]?.name).toBe(t("picker.reasoning"));
+		expect(tray[0]?.choices).toContainEqual(expect.objectContaining({ value: "persistent", name: "持续" }));
+		const sections = buildSessionOptionSections({ ...params, permissionsOnly: true });
+		expect(sections.map((s) => s.id)).toEqual(["approval", "sandbox"]);
 		const html = renderToStaticMarkup(
 			createElement(SessionOptionsTrayPanel, {
 				sections,
@@ -119,12 +179,24 @@ describe("SessionOptionsTray", () => {
 			}),
 		);
 		expect(html).toContain('data-kind="tray"');
-		expect(html).toContain(t("picker.reasoning"));
+		expect(html).not.toContain('data-compact="true"');
+		expect(html).not.toContain(t("picker.reasoning"));
 		expect(html).toContain(t("picker.approval"));
 		expect(html).toContain(t("picker.sandbox"));
 		expect(html).toContain(t("picker.approval.onRequest"));
 		expect(html).toContain(t("picker.sandbox.workspaceWrite"));
-		expect(html).toContain('aria-checked="true" data-current="true"');
+		expect(html.match(/type="radio"/g)).toHaveLength(6);
+		const groups = html.split('role="radiogroup"').slice(1);
+		expect(groups).toHaveLength(2);
+		const names = groups.map((group) => {
+			expect(group.match(/checked=""/g)).toHaveLength(1);
+			const names = Array.from(group.matchAll(/name="([^"]+)"/g), (match) => match[1]);
+			expect(names).toHaveLength(3);
+			expect(new Set(names).size).toBe(1);
+			return names[0];
+		});
+		expect(names[0]).not.toBe(names[1]);
+		expect(html).not.toContain("session-options-value");
 	});
 
 	it("collects and localizes OpenCode mode and effort options with descriptions", () => {
@@ -162,6 +234,66 @@ describe("SessionOptionsTray", () => {
 		expect(sections[0]?.name).toBe(t("picker.mode"));
 		expect(sections[1]?.name).toBe(t("picker.effort"));
 	});
+
+	it("offers OpenCode session presets separately from modes and preserves custom rules", () => {
+		const build = (currentValue: string) =>
+			buildSessionOptionSections({
+				harness: "opencode",
+				session: makeSession(),
+				thinkingLevels: [],
+				permissionsOnly: true,
+				t,
+				configOptions: [
+					{ id: "mode", name: "Mode", currentValue: "plan", options: [{ value: "plan", name: "Plan" }] },
+					{
+						id: "sessionPermissions",
+						name: "Session policy",
+						currentValue,
+						options:
+							currentValue === "custom"
+								? []
+								: ["default", "ask", "deny", "allow"].map((value) => ({ value, name: value })),
+					},
+				],
+			});
+		const sections = build("ask");
+		expect(sections).toHaveLength(1);
+		expect(sections[0]?.choices.map((item) => item.name)).toEqual(["默认", "询问", "拒绝", "允许"]);
+		const presets = renderToStaticMarkup(
+			createElement(SessionOptionsTrayPanel, {
+				sections,
+				label: t("composer.permissions"),
+				onSelect: vi.fn(),
+			}),
+		);
+		expect(presets.match(/type="radio"/g)).toHaveLength(4);
+		expect(presets.match(/checked=""/g)).toHaveLength(1);
+		expect(presets).not.toMatch(/跟随默认|当前会话|session-permission-detail/);
+		const html = renderToStaticMarkup(
+			createElement(SessionOptionsTrayPanel, {
+				sections: build("custom"),
+				label: t("composer.permissions"),
+				onSelect: vi.fn(),
+			}),
+		);
+		expect(html).toContain(t("permission.custom"));
+		expect(html).not.toMatch(/<button|<input|role="radio|session-permission-detail/);
+	});
+
+	it.each(["pi", "opencode", "codex"] as const)(
+		"omits %s thinking and mode choices from the permissions panel",
+		(harness) => {
+			const sections = buildSessionOptionSections({
+				harness,
+				session: makeSession(),
+				thinkingLevels: ["high"],
+				configOptions: [{ id: "mode", name: "Mode", currentValue: "plan", options: [{ value: "plan", name: "Plan" }] }],
+				permissionsOnly: true,
+				t,
+			});
+			expect(sections).toEqual([]);
+		},
+	);
 
 	it("returns no sections when a kernel exposes only the model picker", () => {
 		const sections = buildSessionOptionSections({

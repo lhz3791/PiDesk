@@ -25,10 +25,34 @@ fn capitalize(value: &str) -> String {
     }
 }
 
+fn is_fast(tier: &str) -> bool {
+    matches!(tier, "priority" | "fast")
+}
+
+// Newer servers advertise "priority" alongside the legacy "fast" alias.
+// Use the catalog's wire id, never a model name or a speed description.
+fn fast_tier(row: &Value) -> Option<String> {
+    let tier = row["serviceTiers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|tier| tier["id"].as_str())
+        .find(|id| is_fast(id))
+        .or_else(|| {
+            row["additionalSpeedTiers"]
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|id| is_fast(id))
+        })?;
+    Some(tier.to_owned())
+}
+
+// Do not present an unreported or custom policy as a selected preset.
 fn normalize_approval_policy(raw: &Value) -> String {
     match raw.as_str() {
-        Some("on-request" | "untrusted" | "never") => raw.as_str().unwrap().to_owned(),
-        _ => "on-request".to_owned(),
+        Some(value @ ("on-request" | "untrusted" | "never")) => value.to_owned(),
+        _ => String::new(),
     }
 }
 
@@ -37,7 +61,8 @@ fn normalize_sandbox_mode(raw: &Value) -> String {
     match candidate {
         "read-only" | "readOnly" => "read-only".to_owned(),
         "danger-full-access" | "dangerFullAccess" => "danger-full-access".to_owned(),
-        _ => "workspace-write".to_owned(),
+        "workspace-write" | "workspaceWrite" => "workspace-write".to_owned(),
+        _ => String::new(),
     }
 }
 
@@ -47,6 +72,7 @@ pub struct CodexModelSpec {
     pub display_name: String,
     pub supported_efforts: Vec<(String, String)>,
     pub default_effort: String,
+    fast_tier: Option<String>,
     pub input_modalities: Vec<String>,
 }
 
@@ -88,6 +114,7 @@ impl CodexModelSpec {
             display_name,
             supported_efforts,
             default_effort,
+            fast_tier: fast_tier(row),
             input_modalities,
         })
     }
@@ -123,6 +150,11 @@ impl CodexProjector {
         let prev_model = self.current_model.clone();
         if let Some(m) = response["model"].as_str().filter(|s| !s.is_empty()) {
             self.current_model = m.to_owned();
+        }
+        // A follow-up thread/read for history may omit the settings entirely.
+        if let Some(tier) = response.get("serviceTier") {
+            self.fast_mode = tier.as_str().is_some_and(is_fast);
+            self.fast_mode_overridden = false;
         }
         if let Some(e) = response["reasoningEffort"]
             .as_str()
@@ -250,40 +282,73 @@ impl CodexProjector {
                 .map(|(v, n)| json!({"value": v, "name": n}))
                 .collect()
         };
-        json!([
-            {
+        let mut options = vec![
+            json!({
                 "id": "model",
                 "category": "model",
                 "name": "Model",
                 "currentValue": self.current_model,
                 "options": model_choices,
-            },
-            {
+            }),
+            json!({
                 "id": "effort",
                 "category": "thought_level",
                 "name": "Reasoning",
                 "currentValue": self.current_effort,
                 "options": effort_choices,
-            },
-            {
+            }),
+            json!({
                 "id": "approval",
                 "category": "mode",
                 "name": "Approval",
                 "currentValue": self.approval_policy,
                 "options": make_choices(APPROVAL_CHOICES),
-            },
-            {
+            }),
+            json!({
                 "id": "sandbox",
                 "category": "other",
                 "name": "Sandbox",
                 "currentValue": self.sandbox_mode,
                 "options": make_choices(SANDBOX_CHOICES),
-            },
-        ])
+            }),
+        ];
+        if self.current_fast_tier().is_some() {
+            options.push(json!({
+                "id": "fastMode",
+                "category": "other",
+                "name": "Fast mode",
+                "currentValue": if self.fast_mode { "on" } else { "off" },
+                "options": [{"value":"off","name":"Off"}, {"value":"on","name":"On"}],
+            }));
+        }
+        Value::Array(options)
+    }
+
+    fn current_fast_tier(&self) -> Option<&str> {
+        self.models
+            .iter()
+            .find(|m| m.id == self.current_model)?
+            .fast_tier
+            .as_deref()
+    }
+
+    pub fn apply_speed_override(&self, params: &mut Value) {
+        // Omission inherits the thread's setting. Explicit null clears it.
+        if self.fast_mode_overridden {
+            params["serviceTier"] = if self.fast_mode {
+                json!(self.current_fast_tier())
+            } else {
+                Value::Null
+            };
+        }
     }
 
     pub fn set_model(&mut self, model_id: &str) {
         self.current_model = model_id.to_owned();
+        if self.fast_mode && self.current_fast_tier().is_none() {
+            self.fast_mode = false;
+            self.fast_mode_overridden = true;
+        }
         if let Some(spec) = self.models.iter().find(|m| m.id == model_id) {
             if !spec.supported_efforts.is_empty()
                 && !spec
@@ -300,12 +365,16 @@ impl CodexProjector {
         match option_id {
             "model" => self.set_model(value),
             "effort" => self.current_effort = value.to_owned(),
-            "approval" | "mode" => {
-                self.approval_policy = normalize_approval_policy(&Value::String(value.to_owned()));
+            "fastMode" if self.current_fast_tier().is_some() && matches!(value, "on" | "off") => {
+                self.fast_mode = value == "on";
+                self.fast_mode_overridden = true;
+            }
+            "approval" | "mode" if APPROVAL_CHOICES.iter().any(|(id, _)| *id == value) => {
+                self.approval_policy = value.to_owned();
                 self.approval_overridden = true;
             }
-            "sandbox" => {
-                self.sandbox_mode = normalize_sandbox_mode(&Value::String(value.to_owned()));
+            "sandbox" if SANDBOX_CHOICES.iter().any(|(id, _)| *id == value) => {
+                self.sandbox_mode = value.to_owned();
                 self.sandbox_overridden = true;
             }
             _ => {}

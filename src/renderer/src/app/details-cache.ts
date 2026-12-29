@@ -1,3 +1,4 @@
+import { scopeModelKey } from "@shared/domain/model-scope";
 import type { HarnessId, ModelSummary, ThinkingLevel } from "@shared/protocol/types";
 import type { StoreApi } from "./store-api";
 
@@ -5,8 +6,14 @@ export const DETAILS_CACHE_TTL_MS = 60_000;
 
 interface CachedDetails {
 	models: ModelSummary[];
-	thinkingLevels: ThinkingLevel[];
+	thinkingLevels?: ThinkingLevel[];
+	levelModel?: string;
 	at: number;
+}
+
+// The model catalog belongs to the workspace, but Pi reports levels for the active model.
+function levelModel(harness: HarnessId, model?: ModelSummary): string | undefined {
+	return harness === "pi" && model ? scopeModelKey(model) : undefined;
 }
 
 const cache = new Map<string, CachedDetails>();
@@ -29,14 +36,18 @@ export function getCachedDetails(harness: HarnessId, cwd: string): CachedDetails
 export function setCachedDetails(
 	harness: HarnessId,
 	cwd: string,
-	data: { models?: ModelSummary[]; thinkingLevels?: ThinkingLevel[] },
+	data: { model?: ModelSummary; models?: ModelSummary[]; thinkingLevels?: ThinkingLevel[] },
 ): void {
-	if (!cwd || !data.models?.length) return;
-	const prev = cache.get(keyOf(harness, cwd));
+	if (!cwd) return;
+	const prev = getCachedDetails(harness, cwd);
+	const models = data.models ?? prev?.models;
+	if (!models?.length) return;
+	const model = levelModel(harness, data.model);
 	cache.set(keyOf(harness, cwd), {
-		models: data.models,
-		thinkingLevels: data.thinkingLevels?.length ? data.thinkingLevels : (prev?.thinkingLevels ?? []),
-		at: Date.now(),
+		models,
+		levelModel: model,
+		thinkingLevels: data.thinkingLevels ?? (prev?.levelModel === model ? prev?.thinkingLevels : undefined),
+		at: data.models || !prev ? Date.now() : prev.at,
 	});
 }
 
@@ -62,26 +73,24 @@ export function clearDetailsCache(): void {
 export async function refreshSessionDetails({ get, set }: StoreApi): Promise<void> {
 	// A switch replaces the whole view, so an answer that describes the previous
 	// session must not put its models or statistics on the new one.
-	const { activeSessionKey: key, activeHarness: harness, cwd } = get();
+	const { activeSessionKey: key, activeHarness: harness, cwd, session } = get();
+	const model = levelModel(harness, session?.model);
 	const cached = getCachedDetails(harness, cwd);
 	const stats = get().refreshStats();
-	if (cached) {
-		set({
-			models: cached.models,
-			...(cached.thinkingLevels.length ? { thinkingLevels: cached.thinkingLevels } : {}),
-		});
+	if (cached?.thinkingLevels && cached.levelModel === model) {
+		set({ models: cached.models, thinkingLevels: cached.thinkingLevels });
 		return stats;
 	}
+	if (harness === "pi") set({ thinkingLevels: [] });
 	const [models, thinkingLevels] = await Promise.all([
-		window.pi.getAvailableModels().catch(() => undefined),
+		cached ? undefined : window.pi.getAvailableModels().catch(() => undefined),
 		window.pi.getAvailableThinkingLevels().catch(() => undefined),
 		stats,
 	]);
-	if (get().activeSessionKey !== key) return;
-	setCachedDetails(harness, cwd, { models, thinkingLevels });
+	if (get().activeSessionKey !== key || levelModel(harness, get().session?.model) !== model) return;
+	setCachedDetails(harness, cwd, { model: session?.model, models, thinkingLevels });
 	set({
-		// A failed read keeps the previous list instead of emptying a picker.
-		...(models ? { models } : {}),
-		...(thinkingLevels?.length ? { thinkingLevels } : {}),
+		models: models ?? cached?.models ?? get().models,
+		...(thinkingLevels ? { thinkingLevels } : {}),
 	});
 }

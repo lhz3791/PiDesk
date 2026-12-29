@@ -55,7 +55,7 @@ export default function App() {
 	const mainRef = useRef<HTMLElement | null>(null);
 	const locked = usePiStore(readOnlySession);
 	const sessionId = usePiStore((state) => (locked ? locked.summary.id : state.session?.sessionId));
-	const inColumn = useMainFocus(mainRef);
+	const { inColumn, focusSession } = useMainFocus(mainRef);
 	// Compact (phone-width) layout: the rails leave the grid and become drawers,
 	// so their open state lives here where the titlebar's two buttons can reach it.
 	const [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -225,7 +225,13 @@ export default function App() {
 				/>
 			) : null}
 			<SessionTouchDrag value={compactLayout ? splitDrop.startTouchDrag : null}>
-				<Sidebar collapsed={sidebarCollapsed} onNavigate={closeSidebarDrawer} />
+				<Sidebar
+					collapsed={sidebarCollapsed}
+					onNavigate={(action) => {
+						if (action === "open") focusSession();
+						closeSidebarDrawer();
+					}}
+				/>
 			</SessionTouchDrag>
 			<main className="main" style={{ position: "relative" }} ref={mainRef}>
 				{/* The viewer takes the session header's band as its own title row, so the

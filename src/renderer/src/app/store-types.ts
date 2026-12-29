@@ -273,6 +273,8 @@ export interface PiStore {
 	addKernel(id: KernelId): Promise<KernelUpdate | undefined>;
 	startKernel(id: KernelId): Promise<boolean>;
 	retryRuntime(): Promise<boolean>;
+	refreshingHarnesses: boolean;
+	refreshMissingHarnesses(): Promise<void>;
 	/**
 	 * Restores the stored view for `key` (when present), then replays everything
 	 * the session emitted while it was in the background. Returns true when the

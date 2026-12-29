@@ -322,6 +322,9 @@ impl SessionBackend for AcpBackend {
     }
 
     fn set_config_option(&self, option_id: &str, value: &str) -> Result<Value> {
+        if self.harness == HarnessId::OpenCode && option_id == opencode::permissions::OPTION {
+            return self.set_session_permissions(value);
+        }
         let sid = self.session_id();
         let result = self.rpc.request(
             "session/set_config_option",
@@ -372,7 +375,11 @@ impl SessionBackend for AcpBackend {
             }
             Err(err) => return Err(err),
         };
-        self.projector.lock().unwrap().config_options = next_options.clone();
+        let next_options = {
+            let mut p = self.projector.lock().unwrap();
+            p.config_options = next_options;
+            p.visible_options()
+        };
         let _ = self.event_tx.send(BridgeItem::Event(json!({
             "type": "config_options_changed",
             "configOptions": next_options,

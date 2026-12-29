@@ -8,22 +8,16 @@ import { useT } from "../../../i18n";
 import type { MessageKey } from "../../../i18n/messages";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
 import { Icon } from "../../../shared/ui";
-import { localizeHarnessOption } from "../lib/harness-options";
+import {
+	isPermissionOption,
+	isPickerOption,
+	localizeHarnessOption,
+	permissionTone,
+	piThinkingOptions,
+} from "../lib/harness-options";
+import { HarnessOptionControl, SessionOptionsTrayPanel, type SessionOptionSection } from "./HarnessOptionControl";
 
-export interface SessionOptionChoice {
-	value: string;
-	name: string;
-	description?: string;
-}
-
-export interface SessionOptionSection {
-	id: string;
-	name: string;
-	currentValue: string;
-	choices: SessionOptionChoice[];
-}
-
-function SlidersIcon({ size = 15 }: { size?: number }) {
+function SlidersIcon({ size = 16 }: { size?: number }) {
 	return (
 		<Icon size={size}>
 			<path d="M4 6h16M4 12h16M4 18h16" />
@@ -34,37 +28,46 @@ function SlidersIcon({ size = 15 }: { size?: number }) {
 	);
 }
 
-/** Collects every secondary (non-model) session option so narrow layouts keep full parity with desktop. */
+function ShieldIcon({ warning }: { warning: boolean }) {
+	return (
+		<Icon size={14}>
+			<path d="M12 2.5c2.4 1.8 5.1 3 8 3.5v5c0 5.2-3.1 8.5-8 10.5C7.1 19.5 4 16.2 4 11V6c2.9-.5 5.6-1.7 8-3.5Z" />
+			{warning ? <path d="M12 8v4.5M12 16h.01" strokeWidth={2.4} /> : null}
+		</Icon>
+	);
+}
+
+/** The shield owns permissions at every width. The narrow tray holds the remaining controls. */
 export function buildSessionOptionSections({
 	harness,
 	session,
 	thinkingLevels,
 	configOptions,
+	permissionsOnly = false,
 	t,
 }: {
 	harness: HarnessId;
 	session: SessionState | null;
 	thinkingLevels: ThinkingLevel[];
 	configOptions: HarnessConfigOption[];
+	permissionsOnly?: boolean;
 	t: (key: MessageKey) => string;
 }): SessionOptionSection[] {
 	const sections: SessionOptionSection[] = [];
-	if (harness === "pi" && session && thinkingLevels.length > 0) {
-		sections.push({
-			id: "thinking",
-			name: t("composer.thinkingLevel"),
-			currentValue: session.thinkingLevel,
-			choices: thinkingLevels.map((level) => ({ value: level, name: level })),
-		});
+	if (!permissionsOnly && harness === "pi" && session && thinkingLevels.length > 0) {
+		const thinking = piThinkingOptions(session, thinkingLevels, t);
+		if (thinking.choices.length) sections.push({ id: "thinking", name: t("composer.thinkingLevel"), ...thinking });
 	}
 	for (const source of configOptions) {
-		if (source.category === "model" || (harness === "pi" && source.id === "thinking")) continue;
+		if (!isPickerOption(harness, source)) continue;
+		if (permissionsOnly !== isPermissionOption(harness, source.id)) continue;
 		const localized = localizeHarnessOption(harness, source, t);
-		if (localized.options.length === 0) continue;
+		if (!permissionsOnly && localized.options.length === 0) continue;
+		const custom = harness === "opencode" && source.id === "sessionPermissions" && source.currentValue === "custom";
 		sections.push({
 			id: localized.id,
 			name: localized.name,
-			currentValue: localized.currentValue,
+			currentValue: custom ? t("permission.custom") : localized.currentValue || t("permission.unknown"),
 			choices: localized.options.map((choice) => ({
 				value: choice.value,
 				name: choice.name,
@@ -75,61 +78,14 @@ export function buildSessionOptionSections({
 	return sections;
 }
 
-export function SessionOptionsTrayPanel({
-	sections,
-	label,
-	onSelect,
+export const SessionOptionsTray = memo(function SessionOptionsTray({
+	permissionsOnly = false,
 }: {
-	sections: SessionOptionSection[];
-	label: string;
-	onSelect: (sectionId: string, value: string) => void;
+	permissionsOnly?: boolean;
 }) {
-	return (
-		<div className="session-config-popover" data-kind="tray" role="dialog" aria-label={label}>
-			<div className="session-options-panel">
-				{sections.map((section) => {
-					const current = section.choices.find((choice) => choice.value === section.currentValue);
-					return (
-						<div key={section.id} className="session-options-section">
-							<div className="session-options-head">
-								<span className="session-options-label">{section.name}</span>
-								<span className="session-options-value">{current?.name ?? section.currentValue}</span>
-							</div>
-							<div className="session-options-choices" role="radiogroup" aria-label={section.name}>
-								{section.choices.map((choice) => {
-									const active = choice.value === section.currentValue;
-									return (
-										<button
-											key={choice.value}
-											type="button"
-											className="session-options-pill"
-											role="radio"
-											aria-checked={active}
-											data-current={active || undefined}
-											title={choice.description}
-											onClick={() => onSelect(section.id, choice.value)}
-										>
-											{choice.name}
-										</button>
-									);
-								})}
-							</div>
-						</div>
-					);
-				})}
-			</div>
-		</div>
-	);
-}
-
-/**
- * Compact popover organizer for secondary session options (thinking level, mode,
- * reasoning effort, approval policy, sandbox mode) on narrow and mobile screens.
- */
-export const SessionOptionsTray = memo(function SessionOptionsTray() {
 	const t = useT();
 	const activeHarness = usePiStore((state) => state.activeHarness);
-	const session = usePiStore((state) => state.session);
+	const session = usePiStore((state) => (!permissionsOnly && state.activeHarness === "pi" ? state.session : null));
 	const thinkingLevels = usePiStore((state) => state.thinkingLevels);
 	const configOptions = usePiStore((state) => state.configOptions);
 	const setThinkingLevel = usePiStore((state) => state.setThinkingLevel);
@@ -137,17 +93,29 @@ export const SessionOptionsTray = memo(function SessionOptionsTray() {
 	const pushNotice = usePiStore((state) => state.pushNotice);
 
 	const [open, setOpen] = useState(false);
+	const [saving, setSaving] = useState(false);
 	const ref = useRef<HTMLDivElement | null>(null);
 	const close = useCallback(() => setOpen(false), []);
 	useDismissPopover(open, ref, close);
 
 	const sections = useMemo(
-		() => buildSessionOptionSections({ harness: activeHarness, session, thinkingLevels, configOptions, t }),
-		[activeHarness, session, thinkingLevels, configOptions, t],
+		() =>
+			buildSessionOptionSections({
+				harness: activeHarness,
+				session,
+				thinkingLevels,
+				configOptions,
+				permissionsOnly,
+				t,
+			}),
+		[activeHarness, session, thinkingLevels, configOptions, permissionsOnly, t],
 	);
 
 	if (sections.length === 0) return null;
 
+	const label = t(permissionsOnly ? "composer.permissions" : "composer.sessionOptions");
+	const tone = permissionsOnly ? permissionTone(activeHarness, configOptions) : undefined;
+	const warning = tone === "warning" || tone === "alert" || tone === "danger";
 	const summary = sections
 		.map((section) => {
 			const current = section.choices.find((choice) => choice.value === section.currentValue);
@@ -156,31 +124,48 @@ export const SessionOptionsTray = memo(function SessionOptionsTray() {
 		.join(" · ");
 
 	const handleSelect = (sectionId: string, value: string) => {
-		if (sections.length === 1) close();
+		if (open && sections.length === 1) close();
 		if (activeHarness === "pi" && sectionId === "thinking") {
 			void setThinkingLevel(value as ThinkingLevel).catch((error) => pushNotice("error", errorMessage(error)));
 			return;
 		}
-		void setConfigOption(sectionId, value).catch((error) => pushNotice("error", errorMessage(error)));
+		if (sectionId === "sessionPermissions") setSaving(true);
+		void setConfigOption(sectionId, value)
+			.catch((error) => pushNotice("error", errorMessage(error)))
+			.finally(() => setSaving(false));
 	};
 
 	return (
-		<div className="session-config-control session-options-tray" data-kind="tray" ref={ref}>
-			<button
-				type="button"
-				className="session-options-trigger"
-				data-open={open ? "true" : "false"}
-				aria-haspopup="dialog"
-				aria-expanded={open}
-				aria-label={t("composer.sessionOptions")}
-				title={summary}
-				onClick={() => setOpen((value) => !value)}
-			>
-				<SlidersIcon size={15} />
-			</button>
-			{open ? (
-				<SessionOptionsTrayPanel sections={sections} label={t("composer.sessionOptions")} onSelect={handleSelect} />
+		<>
+			{!permissionsOnly ? (
+				<div className="composer-inline-options">
+					{sections.map((section) => (
+						<HarnessOptionControl key={section.id} section={section} onSelect={handleSelect} />
+					))}
+				</div>
 			) : null}
-		</div>
+			<div
+				className="session-config-control session-options-tray"
+				data-kind={permissionsOnly ? "permissions" : "tray"}
+				ref={ref}
+			>
+				<button
+					type="button"
+					className={permissionsOnly ? "permissions-trigger" : "session-options-trigger"}
+					data-tone={tone}
+					disabled={saving}
+					aria-busy={saving}
+					data-open={open ? "true" : "false"}
+					aria-haspopup="dialog"
+					aria-expanded={open}
+					aria-label={label}
+					title={summary}
+					onClick={() => setOpen((value) => !value)}
+				>
+					{permissionsOnly ? <ShieldIcon warning={warning} /> : <SlidersIcon />}
+				</button>
+				{open ? <SessionOptionsTrayPanel sections={sections} label={label} onSelect={handleSelect} /> : null}
+			</div>
+		</>
 	);
 });

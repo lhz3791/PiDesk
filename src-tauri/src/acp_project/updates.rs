@@ -229,7 +229,7 @@ impl AcpProjector {
                 if !self.replaying {
                     out.push(json!({
                         "type": "config_options_changed",
-                        "configOptions": self.config_options,
+                        "configOptions": self.visible_options(),
                     }));
                 }
             }
@@ -245,7 +245,7 @@ impl AcpProjector {
                     if !self.replaying {
                         out.push(json!({
                             "type": "config_options_changed",
-                            "configOptions": self.config_options,
+                            "configOptions": self.visible_options(),
                         }));
                     }
                 }

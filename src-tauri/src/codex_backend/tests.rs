@@ -64,7 +64,7 @@ rl.on("line", (line) => {
     send({ id: msg.id, result: { codexHome: cwd } });
   } else if (msg.method === "model/list") {
     send({ id: msg.id, result: { data: [
-      { id: "gpt-test", model: "gpt-test", displayName: "GPT Test", defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }] }
+      { id: "gpt-test", model: "gpt-test", displayName: "GPT Test", serviceTiers: [{ id: "priority" }], defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }] }
     ] } });
   } else if (msg.method === "thread/start") {
     send({ id: msg.id, result: { thread: { id: "thr_1", cwd, preview: "" }, model: "gpt-test", modelProvider: "openai", reasoningEffort: "high", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" } } });
@@ -75,6 +75,7 @@ rl.on("line", (line) => {
   } else if (msg.method === "thread/list") {
     send({ id: msg.id, result: { data: [{ id: "thr_sync", cwd, name: "Synced", preview: "hello", updatedAt: 1797909993 }] } });
   } else if (msg.method === "turn/start") {
+    if (msg.params.serviceTier !== "priority" || msg.params.effort !== "low") throw Error("Wrong turn settings");
     activeTurn = "turn_1";
     send({ id: msg.id, result: { turn: { id: activeTurn, status: "inProgress" } } });
     send({ method: "turn/started", params: { threadId: "thr_1", turn: { id: activeTurn } } });
@@ -112,6 +113,7 @@ rl.on("line", (line) => {
     assert_eq!(backend.session_ref(), "acp://codex/thr_1");
     assert_eq!(backend.get_models()?.as_array().unwrap().len(), 1);
     backend.set_config_option("effort", "low")?;
+    backend.set_config_option("fastMode", "on")?;
     backend.prompt(json!({"message": "run"}))?;
 
     let mut saw_text = false;
@@ -287,8 +289,8 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
   if (method === "thread/read") {
     send(id, {thread: {turns: [{items: [{type: "agentMessage", text: "restored"}]}]}});
   } else if (pending["model/list"] && pending["thread/resume"]) {
-    send(pending["thread/resume"], {thread: {id: "saved"}, model: "test"});
-    send(pending["model/list"], {data: [{id: "test", model: "test", defaultReasoningEffort: "high"}]});
+    send(pending["thread/resume"], {thread: {id: "saved"}, model: "test", serviceTier: "fast"});
+    send(pending["model/list"], {data: [{id: "test", model: "test", additionalSpeedTiers: ["fast"], defaultReasoningEffort: "high"}]});
   }
 });
 "#,
@@ -302,6 +304,12 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     rpc.stop();
     let p = p.lock().unwrap();
     assert_eq!(p.current_thinking_level(), "high");
+    assert!(p
+        .build_config_options()
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["id"] == "fastMode" && o["currentValue"] == "on"));
     assert_eq!(p.message_count(), 1);
     Ok(())
 }

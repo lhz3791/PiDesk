@@ -12,6 +12,8 @@
 	--text-muted: #5f6368;
 	--text-faint: #747775;
 	--accent: #1a73e8;
+	--segment-selected: var(--accent);
+	--segment-selected-text: var(--on-accent);
 	--accent-soft: rgba(26, 115, 232, 0.08);
 	--accent-soft-weak: rgba(26, 115, 232, 0.05);
 	--accent-border: rgba(26, 115, 232, 0.26);
@@ -111,6 +113,9 @@ html[data-theme="dark"] {
 	--text-muted: #9aa0a6;
 	--text-faint: #747775;
 	--accent: #8ab4f8;
+	/* The lighter dark-theme accent lacks contrast with white labels. */
+	--segment-selected: #1a73e8;
+	--segment-selected-text: #ffffff;
 	--accent-soft: rgba(138, 180, 248, 0.14);
 	--accent-soft-weak: rgba(138, 180, 248, 0.08);
 	--accent-border: rgba(138, 180, 248, 0.28);
@@ -4301,6 +4306,7 @@ button.split-pane-title:hover .split-pane-name {
 	min-width: 24px;
 }
 
+.strip-label,
 .strip-button {
 	display: inline-flex;
 	align-items: center;
@@ -4314,7 +4320,6 @@ button.split-pane-title:hover .split-pane-name {
 	font-family: inherit;
 	font-size: var(--font-ui);
 	line-height: 1.4;
-	cursor: pointer;
 }
 
 .strip-button:hover,
@@ -4323,6 +4328,7 @@ button.split-pane-title:hover .split-pane-name {
 	color: var(--text);
 }
 
+.strip-label svg,
 .strip-button svg {
 	flex: none;
 	opacity: 0.8;
@@ -4608,6 +4614,30 @@ button.split-pane-title:hover .split-pane-name {
 
 .composer-inline-options {
 	display: contents;
+}
+
+.codex-fast-mode {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	color: var(--text-muted);
+}
+
+.codex-fast-mode:hover {
+	color: var(--text);
+}
+
+.codex-fast-mode[aria-pressed="true"] {
+	color: var(--accent);
+}
+
+/* Keep the bolt close to the model without overlapping their touch targets. */
+.codex-fast-mode + .session-config-control[data-kind="model"] > .status-model {
+	padding-inline-start: 2px;
 }
 
 .composer-submit .stop-button,
@@ -5583,7 +5613,10 @@ button.usage-row:hover {
 	color: var(--text-muted);
 }
 
+/* Centre the painted glyphs of the Latin and CJK labels against the adjacent icons. */
 .session-config-control > button span {
+	line-height: 16px;
+	padding-block-start: 2px;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -5704,6 +5737,7 @@ button.usage-row:hover {
 		max-width: 100%;
 	}
 
+	.composer-strip .strip-label,
 	.composer-strip .strip-button {
 		padding-inline: 5px;
 		gap: 3px;
@@ -5727,6 +5761,18 @@ button.usage-row:hover {
 }
 
 @container (max-width: 320px) {
+	.composer-submit {
+		gap: 2px;
+	}
+
+	.composer-submit .session-config-control[data-kind="model"] > .status-model {
+		padding-inline-end: 3px;
+	}
+
+	.session-config-control[data-kind="model"] > button svg {
+		display: none;
+	}
+
 	.composer-strip .git-branch-wrap {
 		flex: none;
 	}
@@ -5768,13 +5814,15 @@ button.usage-row:hover {
 	animation: menu-in 0.1s ease-out;
 }
 
-.session-config-popover[data-kind="thinking"] {
-	width: 200px;
+/* Size desktop segments to the available choices and leave room for the controls to their right. */
+.composer-inline-options .session-config-popover {
+	width: max-content;
+	min-width: 184px;
+	max-width: min(480px, 100cqi - 180px);
 }
 
-.session-config-popover[data-kind="option"] {
-	width: max-content;
-	max-width: min(280px, 100cqi - 26px);
+.composer-inline-options .session-options-choice {
+	min-width: 44px;
 }
 
 .session-config-popover[data-kind="tray"] {
@@ -5793,30 +5841,45 @@ button.usage-row:hover {
 	}
 }
 
-.session-config-control > .session-options-trigger {
-	display: inline-flex;
-	align-items: center;
+.session-config-control > button.session-options-trigger {
 	justify-content: center;
 	width: 28px;
-	height: 28px;
 	padding: 0;
-	border: 1px solid var(--border);
-	border-radius: 8px;
-	background: var(--bg-elevated);
+	background: transparent;
+}
+
+.session-config-control[data-kind="permissions"] {
+	flex: none;
+}
+
+@container (min-width: 521px) {
+	.session-config-control[data-kind="permissions"] > .session-config-popover {
+		width: 336px;
+	}
+}
+
+.session-config-control > .permissions-trigger[data-tone="success"] {
+	color: var(--success);
+}
+
+.session-config-control > .permissions-trigger[data-tone="muted"] {
 	color: var(--text-muted);
-	cursor: pointer;
 }
 
-.session-config-control > .session-options-trigger:hover {
-	color: var(--text);
-	border-color: var(--border-strong);
-	background: var(--hover);
-}
-
-.session-config-control > .session-options-trigger[data-open="true"] {
+.session-config-control > .permissions-trigger[data-tone="accent"] {
 	color: var(--accent);
-	border-color: var(--accent-border-strong);
-	background: var(--accent-soft);
+}
+
+.session-config-control > .permissions-trigger[data-tone="warning"] {
+	color: var(--warning);
+}
+
+.session-config-control > .permissions-trigger[data-tone="alert"] {
+	color: var(--alert);
+}
+
+.session-config-control > .permissions-trigger[data-tone="danger"] {
+	color: var(--danger);
 }
 
 .session-options-panel {
@@ -5852,56 +5915,72 @@ button.usage-row:hover {
 .session-options-choices {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 6px;
-}
-
-.session-options-pill {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	min-height: 30px;
-	padding: 4px 10px;
-	border: 1px solid var(--border);
-	border-radius: 8px;
-	background: var(--bg-elevated);
-	color: var(--text-muted);
-	font-family: inherit;
-	font-size: var(--font-ui);
-	line-height: 1.3;
-	cursor: pointer;
-}
-
-.session-options-pill:hover {
-	color: var(--text);
-	border-color: var(--border-strong);
+	padding: 3px;
+	border-radius: calc(var(--button-radius) + 3px);
 	background: var(--hover);
 }
 
-.session-options-pill[data-current="true"] {
-	color: var(--accent);
-	border-color: var(--accent-border-strong);
-	background: var(--accent-soft);
-	font-weight: 500;
-}
-
-/* Share the label and current-marker columns so changing selection keeps the same width. */
-.session-config-popover[data-kind="option"] .picker-list {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) max-content;
-	column-gap: min(12px, 4cqi);
-}
-
-.session-config-popover[data-kind="option"] .picker-option {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
-	column-gap: inherit;
-	padding-inline: min(9px, 3cqi);
-}
-
-.session-config-popover[data-kind="option"] .picker-option-label {
-	white-space: normal;
+.session-options-choice {
+	position: relative;
+	display: flex;
+	flex: 1 1 auto;
+	align-items: center;
+	justify-content: center;
+	min-height: 30px;
+	padding: 4px 6px;
+	border-radius: var(--button-radius);
+	color: var(--text-muted);
+	font-size: var(--font-ui);
+	line-height: 1.3;
 	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.session-options-choices[data-compact="true"] .session-options-choice {
+	flex-basis: 32px;
+	padding-inline: 3px;
+}
+
+.session-options-choice span {
+	padding-block-start: 1px;
+	line-height: 16px;
+	text-align: center;
+}
+
+/* Preserve native radio navigation and make the entire segment the touch target. */
+.session-options-choice input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: inherit;
+}
+
+.session-options-choice:hover {
+	color: var(--text);
+}
+
+.session-options-choice:has(input:checked) {
+	background: var(--segment-selected);
+	color: var(--segment-selected-text);
+}
+
+.session-options-choice:has(input:focus-visible) {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+
+/* Keep each permission group on one track, allowing long labels to wrap inside it. */
+.session-config-control[data-kind="permissions"] .session-options-choices {
+	flex-wrap: nowrap;
+}
+
+@container (max-width: 340px) {
+	.session-options-choice {
+		padding-inline: 2px;
+	}
 }
 
 .picker-scope .panel-tab {
@@ -6021,17 +6100,6 @@ button.usage-row:hover {
 
 .picker-option[data-current="true"] .picker-option-label {
 	color: var(--accent);
-}
-
-.picker-option-meta {
-	flex: none;
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-family: var(--mono);
-	font-size: 10px;
-	color: var(--text-faint);
 }
 
 .picker-empty {
@@ -8333,6 +8401,11 @@ button.usage-row:hover {
 		gap: 6px;
 	}
 
+	.composer-submit .session-config-control > button,
+	.composer-submit .codex-fast-mode {
+		height: 34px;
+	}
+
 	.attach-button {
 		width: 34px;
 		height: 34px;
@@ -9118,7 +9191,15 @@ button.usage-row:hover {
 	padding-inline: 8px;
 }
 
+[data-remote="mobile"] .composer-submit .session-config-control > button,
+[data-remote="mobile"] .composer-submit .codex-fast-mode {
+	height: 34px;
+}
+
+[data-remote="mobile"] .session-config-control > .permissions-trigger,
 [data-remote="mobile"] .session-config-control > .session-options-trigger {
+	justify-content: center;
+	padding: 0;
 	width: 34px;
 	height: 34px;
 }

@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, SyncSender};
 const TIMEOUT: Duration = Duration::from_millis(1500);
 
 impl OpenCode {
-    fn session_totals(&self) -> Option<Value> {
+    pub(super) fn session_info(&self) -> Option<Value> {
         if !self.session_get {
             return None;
         }
@@ -58,7 +58,7 @@ impl OpenCode {
                 }
                 next_read = Instant::now() + Duration::from_secs(5);
                 let rows = api.recent_steps();
-                let totals = api.session_totals();
+                let totals = api.session_info();
                 let (Some(active), Some(projector)) = (active.upgrade(), projector.upgrade())
                 else {
                     return;
@@ -97,7 +97,7 @@ impl OpenCode {
         drop(p);
         let api = self.clone();
         thread::spawn(move || {
-            let session = api.session_totals();
+            let session = api.session_info();
             let rows = if read_steps {
                 api.recent_steps()
             } else {

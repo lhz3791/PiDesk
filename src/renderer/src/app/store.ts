@@ -2,7 +2,7 @@
 import { create } from "zustand";
 
 import { harnessOfSession } from "@shared/domain/harness";
-import { THINKING_LEVELS, type PiStatusPayload } from "@shared/protocol/types";
+import type { PiStatusPayload } from "@shared/protocol/types";
 import { errorMessage, stripAnsi } from "@shared/domain/errors";
 
 import { defaultHarness, harnessCapabilities, needsSetup, startupState } from "./session-harness";
@@ -108,7 +108,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 
 		models: [],
 		// pi's levels are fixed; the first read narrows them to the model's own.
-		thinkingLevels: THINKING_LEVELS,
+		thinkingLevels: [],
 		harnesses: [],
 		activeHarness: initialHarness,
 		activeCapabilities: harnessCapabilities(initialHarness, []),
@@ -308,13 +308,15 @@ export const usePiStore = create<PiStore>((set, get) => {
 		restartAgent: () => restartAgent(api),
 
 		async newSession(options) {
-			const cwd = options?.cwd ?? get().cwd;
-			const sameProject = cwd === get().cwd;
-			const requestedHarness = options?.harnessId ?? get().activeHarness;
-			if (get().runtimeMissing && requestedHarness === get().activeHarness) return focusSetupGuide(api, options?.cwd);
+			const state = get();
+			const cwd = options?.cwd ?? state.cwd;
+			const sameProject = cwd === state.cwd;
+			const requestedHarness = options?.harnessId ?? state.activeHarness;
+			const detected = state.harnesses.some((h) => h.id === options?.harnessId && h.available);
+			if (state.runtimeMissing && requestedHarness === state.activeHarness && !detected)
+				return focusSetupGuide(api, options?.cwd);
 			startupRef.resume = undefined;
 			// A Codex blank belongs to its live process. Let the native lookup handle reuse.
-			const state = get();
 			const blank = workspaceBlank(state, cwd);
 			const sameHarnessBlank = blank && harnessOfSession({ path: blank }) === requestedHarness;
 			if (
@@ -393,7 +395,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 					window.pi.getAvailableThinkingLevels().catch(() => undefined),
 				]);
 				if (!current()) return;
-				setCachedDetails(get().activeHarness, get().cwd, { models, thinkingLevels });
+				setCachedDetails(get().activeHarness, get().cwd, { model: session.model, models, thinkingLevels });
 				// A lifecycle event may have overtaken get_state while the model list
 				// was loading. Never let the older answer hide the stop button.
 				set((state) => ({
@@ -405,7 +407,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 							}
 						: {}),
 					...(models ? { models } : {}),
-					...(thinkingLevels?.length ? { thinkingLevels } : {}),
+					thinkingLevels: thinkingLevels ?? [],
 				}));
 			} catch (error) {
 				if (current()) get().pushNotice("error", errorMessage(error));

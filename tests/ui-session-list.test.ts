@@ -14,13 +14,13 @@ describe("session drawer navigation", () => {
 
 	it("dismisses the drawer for both new-session buttons, split and open", () => {
 		expect(sidebar).toMatch(
-			/closest\("button\.session-open, \[data-new-session\], \[data-new-split-session\]"\)[\s\S]*?onNavigate\?\.\(\)/,
+			/closest\("button\.session-open, \[data-new-session\], \[data-new-split-session\]"\)[\s\S]*?onNavigate\?\.\("open"\)/,
 		);
 	});
 
 	it("reveals the drop target as soon as a session drag starts", () => {
 		expect(sidebar).toMatch(
-			/onDragStart=[\s\S]*?if \(hasSessionDrag\(event\.dataTransfer\.types\)\) onNavigate\?\.\(\)/,
+			/onDragStart=[\s\S]*?if \(hasSessionDrag\(event\.dataTransfer\.types\)\) onNavigate\?\.\("drag"\)/,
 		);
 	});
 });

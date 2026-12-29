@@ -335,3 +335,88 @@ fn context_count_survives_a_missing_or_changed_model_limit() {
     assert!(unlimited["contextWindow"].is_null());
     assert!(unlimited["percent"].is_null());
 }
+
+#[test]
+fn fast_mode_follows_the_thread_and_only_overrides_speed_after_selection() {
+    let mut p = CodexProjector::new();
+    p.load_models(&json!({"data":[
+        {"model":"new","serviceTiers":[{"id":"flex"},{"id":"priority"}],"additionalSpeedTiers":["fast"]},
+        {"model":"legacy","additionalSpeedTiers":["fast"]},
+        {"model":"standard","serviceTiers":[{"id":"flex"}]},
+    ]}));
+    let mode = |p: &CodexProjector| {
+        p.build_config_options()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == "fastMode")
+            .map(|o| o["currentValue"].clone())
+    };
+    let params = |p: &CodexProjector| {
+        let mut value = json!({});
+        p.apply_speed_override(&mut value);
+        value
+    };
+
+    p.apply_thread_settings(&json!({"model":"new","serviceTier":"priority"}));
+    p.apply_thread_settings(&json!({"thread":{"name":"History"}}));
+    assert_eq!(mode(&p), Some(json!("on")));
+    assert_eq!(params(&p), json!({}));
+    p.set_config_option("fastMode", "off");
+    assert_eq!(mode(&p), Some(json!("off")));
+    assert_eq!(params(&p), json!({"serviceTier": null}));
+    p.set_config_option("fastMode", "on");
+    assert_eq!(params(&p), json!({"serviceTier":"priority"}));
+    p.set_model("legacy");
+    assert_eq!(params(&p), json!({"serviceTier":"fast"}));
+    p.set_model("standard");
+    assert_eq!(mode(&p), None);
+    assert_eq!(params(&p), json!({"serviceTier":null}));
+
+    p.reset_for_thread();
+    p.apply_thread_settings(&json!({"model":"unknown"}));
+    p.set_config_option("fastMode", "on");
+    assert_eq!(mode(&p), None);
+    assert_eq!(params(&p), json!({}));
+    p.set_model("new");
+    assert_eq!(mode(&p), Some(json!("off")));
+    p.set_config_option("fastMode", "invalid");
+    assert_eq!(params(&p), json!({}));
+}
+
+#[test]
+fn permissions_do_not_claim_presets_for_unknown_or_missing_settings() {
+    let mut p = CodexProjector::new();
+    for settings in [
+        json!({}),
+        json!({"approvalPolicy":{"granular":{}}, "sandbox":{"type":"externalSandbox"}}),
+    ] {
+        p.apply_thread_settings(&settings);
+        for id in ["approval", "sandbox"] {
+            let options = p.build_config_options();
+            let option = options
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["id"] == id)
+                .unwrap();
+            assert_eq!(option["currentValue"], "");
+            assert!(!option["options"].as_array().unwrap().is_empty());
+            p.set_config_option(id, "unknown");
+        }
+        assert!(!p.approval_overridden && !p.sandbox_overridden);
+    }
+    p.apply_thread_settings(
+        &json!({"approvalPolicy":"never", "sandbox":{"type":"dangerFullAccess"}}),
+    );
+    p.apply_thread_settings(&json!({"thread":{"name":"History"}}));
+    assert_eq!(p.approval_policy, "never");
+    assert_eq!(p.sandbox_mode, "danger-full-access");
+    p.set_config_option("approval", "untrusted");
+    p.set_config_option("sandbox", "read-only");
+    assert!(p.approval_overridden && p.sandbox_overridden);
+    assert_eq!(p.approval_policy, "untrusted");
+    assert_eq!(p.sandbox_mode, "read-only");
+    p.reset_for_thread();
+    assert!(p.approval_policy.is_empty() && p.sandbox_mode.is_empty());
+}

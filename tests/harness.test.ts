@@ -33,7 +33,8 @@ const mockPiState = vi.hoisted(() => ({
 	status: "ready",
 	stats: null,
 	session: null as { isStreaming?: boolean; isCompacting?: boolean; messageCount?: number } | null,
-	items: [],
+	items: [] as unknown[],
+	transcriptTotal: 0,
 	newSession: async () => {},
 	pushNotice: () => {},
 	compact: async () => {},
@@ -70,6 +71,8 @@ afterEach(() => {
 	mockPiState.pendingUi = [];
 	mockPiState.opening = null;
 	mockPiState.session = null;
+	mockPiState.items = [];
+	mockPiState.transcriptTotal = 0;
 	mockPiState.harnesses = [];
 	mockPiState.activeHarness = "pi";
 	mockPiState.activeCapabilities = DEFAULT_PI_CAPABILITIES;
@@ -298,17 +301,31 @@ describe("multi-harness UI affordances", () => {
 			];
 			mockPiState.opening = opening;
 			const html = renderToStaticMarkup(createElement(ProjectStrip));
-			expect(html).toMatch(/<button[^>]*aria-busy="true"[^>]*disabled[^>]*title="Starting OpenCode…"/);
+			expect(html).toMatch(/<span class="strip-label" title="Starting OpenCode…" aria-busy="true"/);
 			expect(html).toContain('class="strip-name">Starting OpenCode…');
 		},
 	);
 
-	it.each([{ isStreaming: true }, { isCompacting: true }])("disables the session switcher while busy %o", (session) => {
-		mockUiState.locale = "zh";
-		mockPiState.harnesses = [{ id: "pi" }, { id: "opencode" }];
-		mockPiState.session = session;
-		const html = renderToStaticMarkup(createElement(ProjectStrip));
-		expect(html).toMatch(/<button[^>]*disabled[^>]*title="当前会话空闲后可切换内核"/);
+	it.each(["pi", "opencode", "codex"] as const)("shows a read-only %s kernel once a conversation starts", (id) => {
+		mockPiState.activeHarness = id;
+		mockPiState.harnesses = [{ id: "pi" }, { id: "opencode" }, { id: "codex" }];
+		const name = harnessDisplayName(id);
+		for (const state of [
+			{ session: { isStreaming: true } },
+			{ session: { isCompacting: true } },
+			{ session: { messageCount: 1 } },
+			{ items: [{ role: "user" }] },
+			{ transcriptTotal: 1 },
+		]) {
+			Object.assign(mockPiState, { session: null, items: [], transcriptTotal: 0 }, state);
+			const html = renderToStaticMarkup(createElement(ProjectStrip));
+			const chip = html.slice(0, html.indexOf("</div>"));
+			expect(chip).toContain('class="strip-label"');
+			expect(chip).toContain("harness-logo");
+			expect(chip).toContain('class="strip-name">' + name);
+			expect(chip).not.toMatch(/<button|aria-haspopup|<\/span><svg/);
+			expect(html).toContain('aria-label="New session with ' + name + '"');
+		}
 	});
 
 	it("renders distinct geometric SVG logos for pi, opencode, and codex", () => {

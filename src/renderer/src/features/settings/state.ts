@@ -24,6 +24,28 @@ export function createKernelSetupActions({ get, set }: StoreApi) {
 		});
 	}
 	return {
+		refreshingHarnesses: false,
+		async refreshMissingHarnesses() {
+			const { harnesses, addingKernel, checkingRuntime, refreshingHarnesses } = get();
+			if (addingKernel || checkingRuntime || refreshingHarnesses || !window.pi.listHarnesses) return;
+			if (harnesses.every((item) => item.available)) return;
+
+			// Opening the switcher must never start a session, even on older bridges.
+			set({ refreshingHarnesses: true });
+			try {
+				const rows = await window.pi.listHarnesses();
+				// A newer bootstrap or an explicit install takes precedence over this probe.
+				if (get().harnesses !== harnesses || get().addingKernel || get().checkingRuntime) return;
+				const next = harnesses.map((item) =>
+					item.available ? item : (rows.find((row) => row.id === item.id && row.available) ?? item),
+				);
+				if (next.some((item, index) => item !== harnesses[index])) detected(next);
+			} catch {
+				// Keep the last known choices and retry the next time the menu opens.
+			} finally {
+				set({ refreshingHarnesses: false });
+			}
+		},
 		async applyModelProviders(): Promise<void> {
 			const state = get();
 			invalidateDetailsCache(state.activeHarness);

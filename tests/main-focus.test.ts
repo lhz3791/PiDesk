@@ -70,7 +70,14 @@ describe("main column focus", () => {
 		expect(reduceMainFocus(away, { kind: "pointerdown", inside: true }).inColumn).toBe(true);
 	});
 
-	it("keeps a rail click from putting the column back", () => {
+	it("restores the selected pane when a sidebar click opens a session", () => {
+		const away = run({ kind: "pointerdown", inside: false }, { kind: "pointerup" });
+		const focused = reduceMainFocus(away, { kind: "session-open" });
+		expect(focused).toEqual(atColumn);
+		expect(reduceMainFocus(focused, { kind: "pointerdown", inside: false }).inColumn).toBe(false);
+	});
+
+	it("keeps an ordinary rail click from putting the column back", () => {
 		// The rail press already decided the user is outside; a release and a later
 		// refocus must not undo it.
 		const away = run({ kind: "pointerdown", inside: false }, { kind: "pointerup" });

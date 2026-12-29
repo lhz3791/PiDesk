@@ -86,6 +86,72 @@ async function freshStore() {
 	return usePiStore;
 }
 
+describe("kernel discovery from the session switcher", () => {
+	const ids = ["pi", "opencode", "codex"] as const;
+
+	it.each(ids)(
+		"detects a new %s CLI without disturbing the live session and supports reopening history",
+		async (id) => {
+			const active = id === "pi" ? "opencode" : "pi";
+			const harnesses = ids.map((key) => ({ id: key, available: key !== id }));
+			const bootstrap = await bridge.getBootstrap();
+			bridge.getBootstrap.mockResolvedValueOnce({ ...bootstrap, ...{ harnesses, defaultHarness: active } });
+			const ready = { status: "ready", cwd: "/w-a", harnessId: id };
+			const path = id === "pi" ? savedSession.path : `acp://${id}/saved`;
+			const installed = { id, available: true, version: "2.0.0" };
+			const listHarnesses = vi.fn(async () => [installed]);
+			const newSession = vi.fn(async () => ({ ...ready, sessionKey: "fresh" }));
+			const switchSession = vi.fn(async () => ({ ...ready, sessionKey: "saved", sessionPath: path }));
+			Object.assign(bridge, { listHarnesses, newSession, switchSession });
+			bridge.start.mockResolvedValueOnce({ ...ready, harnessId: active, sessionKey: "live" });
+			const store = await freshStore();
+			await store.getState().initialize();
+
+			const actions = store.getState();
+			await Promise.all([actions.refreshMissingHarnesses(), actions.refreshMissingHarnesses()]);
+			await actions.refreshMissingHarnesses();
+			expect(listHarnesses).toHaveBeenCalledOnce();
+			expect(store.getState()).toMatchObject({ activeSessionKey: "live", activeHarness: active, status: "ready" });
+			expect(store.getState().harnesses).toContainEqual(installed);
+			expect(store.getState().bootstrap?.harnesses).toEqual(store.getState().harnesses);
+			expect(bridge.start).toHaveBeenCalledOnce();
+			expect(newSession).not.toHaveBeenCalled();
+			await actions.newSession({ harnessId: id });
+			expect(newSession).toHaveBeenCalledWith("/w-a", ...(id === "pi" ? [] : [id]));
+			expect(store.getState()).toMatchObject({ activeSessionKey: "fresh", activeHarness: id });
+			await actions.openWorkspaceSession("/w-a", path);
+			expect(switchSession).toHaveBeenCalledWith(path, "/w-a");
+			expect(store.getState()).toMatchObject({ activeSessionKey: "saved", activeHarness: id, activePath: path });
+		},
+	);
+
+	it("allows explicitly selecting the previously missing default without auto-starting it", async () => {
+		const store = await freshStore();
+		const bootstrap = await bridge.getBootstrap();
+		const harnesses = [{ id: "codex", available: false }];
+		bridge.getBootstrap.mockResolvedValueOnce({ ...bootstrap, ...{ harnesses, defaultHarness: "codex" } });
+		await store.getState().initialize();
+		const newSession = vi.fn(async () => ({ status: "ready", sessionKey: "live", harnessId: "codex" }));
+		Object.assign(bridge, { newSession });
+		const actions = store.getState();
+		await actions.refreshMissingHarnesses();
+		expect(bridge.start).not.toHaveBeenCalled();
+		const listHarnesses = vi
+			.fn()
+			.mockRejectedValueOnce(new Error("offline"))
+			.mockResolvedValue([{ id: "codex", available: true }]);
+		Object.assign(bridge, { listHarnesses });
+		await actions.refreshMissingHarnesses();
+		expect(store.getState()).toMatchObject({ harnesses, refreshingHarnesses: false, notices: [] });
+		await actions.refreshMissingHarnesses();
+		await actions.newSession();
+		expect(newSession).not.toHaveBeenCalled();
+		await actions.newSession({ harnessId: "codex" });
+		expect(newSession).toHaveBeenCalledWith("/w-a", "codex");
+		expect(store.getState().runtimeMissing).toBe(false);
+	});
+});
+
 describe("missing pi CLI onboarding and offline degradation", () => {
 	it("recognizes missing pi CLI errors", () => {
 		expect(isPiMissingError(PI_CLI_MISSING_MESSAGE)).toBe(true);

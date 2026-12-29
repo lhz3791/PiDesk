@@ -1,6 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
-import { harnessDisplayName } from "@shared/domain/harness";
+import { harnessDisplayName, type HarnessInfo } from "@shared/domain/harness";
 
 import { usePiStore } from "../../../app/store";
 import { openingHarness } from "../../../app/session-harness";
@@ -9,8 +9,53 @@ import { useDismissPopover } from "../../../shared/lib/use-dismiss";
 import { CheckIcon, ChevronDownIcon, FolderIcon, HarnessLogo, PlusIcon } from "../../../shared/ui";
 import { BranchChip } from "./BranchChip";
 
-/** Quick kernel switcher sitting immediately to the left of the project selector. */
+function missingHint(item: HarnessInfo, refreshing: boolean, t: ReturnType<typeof useT>) {
+	if (item.available) return;
+	if (refreshing) return { label: t("setup.checking"), title: t("setup.checking") };
+	if (item.missingReason === "node-too-old") return { label: t("harness.oldNode"), title: t("kernel.add.node") };
+	if (item.missingReason === "desktop-binary-only")
+		return { label: t("harness.desktopOnlyShort"), title: t("harness.desktopOnly", { name: item.name }) };
+	return { label: t("harness.missingShort"), title: t("harness.unavailable") };
+}
+
 function HarnessChip() {
+	const t = useT();
+	const harnesses = usePiStore((state) => state.harnesses);
+	const activeHarness = usePiStore((state) => state.activeHarness);
+	const target = usePiStore(openingHarness);
+	const started = usePiStore((state) =>
+		Boolean(
+			state.session?.isStreaming ||
+			state.session?.isCompacting ||
+			state.session?.messageCount ||
+			state.transcriptTotal ||
+			state.items.length,
+		),
+	);
+	if (harnesses.length <= 1) return null;
+
+	const switching = target !== undefined && target !== activeHarness;
+	const name = harnessDisplayName(target ?? activeHarness, harnesses);
+	const label = switching ? t("empty.starting", { name }) : name;
+	const content = (
+		<>
+			<HarnessLogo harness={target ?? activeHarness} size={13} />
+			<span className="strip-name">{label}</span>
+		</>
+	);
+	if (started || target) {
+		return (
+			<div className="strip-wrap">
+				<span className="strip-label" title={label} aria-busy={switching}>
+					{content}
+				</span>
+			</div>
+		);
+	}
+	return <HarnessSwitcher>{content}</HarnessSwitcher>;
+}
+
+function HarnessSwitcher({ children }: { children: ReactNode }) {
 	const t = useT();
 	const [open, setOpen] = useState(false);
 	const wrapRef = useRef<HTMLDivElement>(null);
@@ -18,19 +63,21 @@ function HarnessChip() {
 	useDismissPopover(open, wrapRef, close);
 
 	const harnesses = usePiStore((state) => state.harnesses);
+	const refresh = usePiStore((state) => state.refreshMissingHarnesses);
+	const refreshing = usePiStore((state) => state.refreshingHarnesses);
+	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const activeHarness = usePiStore((state) => state.activeHarness);
-	const target = usePiStore(openingHarness);
-	const switching = target !== undefined && target !== activeHarness;
-	const busy = usePiStore((state) => Boolean(state.session?.isStreaming || state.session?.isCompacting));
-	const hasMessages = usePiStore((state) => Boolean(state.session?.messageCount || state.items.length));
 	const newSession = usePiStore((state) => state.newSession);
 
-	if (harnesses.length <= 1) return null;
-	const name = harnessDisplayName(target ?? activeHarness, harnesses);
-	const label = switching ? t("empty.starting", { name }) : name;
-	const title = switching
-		? label
-		: t(busy ? "harness.switchBusy" : hasMessages ? "harness.switchWithHistory" : "harness.switch");
+	useEffect(() => {
+		if (!open) return;
+		const check = () => void refresh();
+		check();
+		window.addEventListener("focus", check);
+		return () => window.removeEventListener("focus", check);
+	}, [open, refresh]);
+
+	const title = t("harness.switch");
 
 	return (
 		<div className="strip-wrap" ref={wrapRef}>
@@ -40,41 +87,30 @@ function HarnessChip() {
 				data-open={open}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				aria-busy={switching}
-				disabled={busy || switching}
 				title={title}
 				aria-label={title}
 				onClick={() => setOpen((value) => !value)}
 			>
-				<HarnessLogo harness={target ?? activeHarness} size={13} />
-				<span className="strip-name">{label}</span>
+				{children}
 				<ChevronDownIcon size={11} />
 			</button>
 			{open ? (
 				<div className="strip-menu" data-kind="harness" role="menu" aria-label={t("harness.switch")}>
 					{harnesses.map((item) => {
-						const current = item.id === activeHarness;
-						const outdated = item.missingReason === "node-too-old";
+						const current = item.id === activeHarness && !runtimeMissing;
+						const hint = missingHint(item, refreshing, t);
 						return (
 							<button
 								key={item.id}
 								type="button"
 								className="strip-menu-item"
 								role="menuitem"
-								disabled={busy || !item.available}
+								disabled={!item.available}
 								data-current={current}
-								title={
-									item.available
-										? item.version
-										: outdated
-											? t("kernel.add.node")
-											: item.missingReason === "desktop-binary-only"
-												? t("harness.desktopOnly", { name: item.name })
-												: t("harness.unavailable")
-								}
+								title={hint?.title ?? item.version}
 								onClick={() => {
 									close();
-									if (!current) void newSession({ force: !hasMessages, harnessId: item.id });
+									if (!current) void newSession({ force: true, harnessId: item.id });
 								}}
 							>
 								<HarnessLogo harness={item.id} size={13} />
@@ -83,14 +119,8 @@ function HarnessChip() {
 									<span className="strip-menu-check">
 										<CheckIcon size={12} />
 									</span>
-								) : !item.available ? (
-									<span className="strip-menu-meta">
-										{outdated
-											? t("harness.oldNode")
-											: item.missingReason === "desktop-binary-only"
-												? t("harness.desktopOnlyShort")
-												: t("harness.missingShort")}
-									</span>
+								) : hint ? (
+									<span className="strip-menu-meta">{hint.label}</span>
 								) : null}
 							</button>
 						);
