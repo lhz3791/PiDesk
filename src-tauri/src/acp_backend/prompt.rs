@@ -103,10 +103,13 @@ impl AcpBackend {
                 .rpc
                 .request(STEER, params.clone(), Some(CONFIG_TIMEOUT))?;
             if result["outcome"] == "injected" {
-                self.projector.lock().unwrap().record_steer(
+                let events = self.projector.lock().unwrap().record_steer(
                     cmd["message"].as_str().unwrap_or_default(),
                     cmd.get("images"),
                 );
+                for event in events {
+                    let _ = self.event_tx.send(BridgeItem::Event(event));
+                }
                 return Ok(json!({"disposition":"steered"}));
             }
             // Retry only an explicit non-delivery during startup. An ambiguous

@@ -170,7 +170,15 @@ interface Reduction {
 	/** Tool-run patches keyed by tool call id. */
 	toolPatches?: ToolPatch[];
 	/** A user message pi echoed back (used to reconcile optimistic entries). */
-	userEcho?: { entryId?: string; text: string; images?: ImageContent[]; displayKey?: string; timestamp: number };
+	userEcho?: {
+		entryId?: string;
+		text: string;
+		images?: ImageContent[];
+		displayKey?: string;
+		timestamp: number;
+		/** A provisional ACP steer start shown before its final echo arrives. */
+		pending?: boolean;
+	};
 }
 
 function patchToolCall(
@@ -197,7 +205,22 @@ function patchToolCall(
 export function reduceEvent(event: AgentEvent, current: StreamingState | null): Reduction {
 	switch (event.type) {
 		case "message_start": {
-			if (event.message.role !== "assistant") return {};
+			const message = event.message;
+			if (message.role === "user") {
+				if (!event.steer) return {};
+				const images = imagesOfContent(message.content);
+				return {
+					userEcho: {
+						...(message.entryId ? { entryId: message.entryId } : {}),
+						text: textOfContent(message.content),
+						...(message.displayKey ? { displayKey: message.displayKey } : {}),
+						...(images.length ? { images } : {}),
+						timestamp: message.timestamp,
+						pending: true,
+					},
+				};
+			}
+			if (message.role !== "assistant") return {};
 			return { streaming: createStreamingState() };
 		}
 		case "response_usage":
@@ -430,21 +453,35 @@ export function transcriptPatch(state: TranscriptState, event: AgentEvent): Part
 
 	if (reduction.userEcho) {
 		const echo = reduction.userEcho;
-		// Prefer a pending row with the same text. Falling back to the first pending
-		// row keeps extension-transformed echoes working, without letting a stale row
-		// from a handled prompt consume this message's echo.
-		const matching = state.items.findIndex((item) => item.kind === "user" && item.streaming && item.text === echo.text);
-		const index = matching !== -1 ? matching : state.items.findIndex((item) => item.kind === "user" && item.streaming);
-		const current = state.items[index];
-		const row: TranscriptItem = {
-			id: current?.id ?? nextId("user"),
-			kind: "user",
-			...echo,
-			images: echo.displayKey || echo.images?.length ? echo.images : current?.images,
-			streaming: false,
-		};
-		const rest = current ? state.items.filter((_, i) => i !== index) : state.items;
-		patch.items = appendBeforePending(rest, [row]);
+		if (echo.pending) {
+			// The sender already shows an optimistic row with the same text; another
+			// connected view (or a mid-turn reload) has no such row and needs one now.
+			const shown = state.items.some((item) => item.kind === "user" && item.streaming && item.text === echo.text);
+			if (!shown) {
+				const { pending: _pending, ...fields } = echo;
+				patch.items = [...state.items, { id: nextId("user"), kind: "user", ...fields, streaming: true }];
+			}
+		} else {
+			// Prefer a pending row with the same text. Falling back to the first pending
+			// row keeps extension-transformed echoes working, without letting a stale row
+			// from a handled prompt consume this message's echo.
+			const matching = state.items.findIndex(
+				(item) => item.kind === "user" && item.streaming && item.text === echo.text,
+			);
+			const index =
+				matching !== -1 ? matching : state.items.findIndex((item) => item.kind === "user" && item.streaming);
+			const current = state.items[index];
+			const { pending: _pending, ...fields } = echo;
+			const row: TranscriptItem = {
+				id: current?.id ?? nextId("user"),
+				kind: "user",
+				...fields,
+				images: echo.displayKey || echo.images?.length ? echo.images : current?.images,
+				streaming: false,
+			};
+			const rest = current ? state.items.filter((_, i) => i !== index) : state.items;
+			patch.items = appendBeforePending(rest, [row]);
+		}
 	}
 
 	if (reduction.toolPatches?.length) {

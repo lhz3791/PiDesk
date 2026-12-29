@@ -92,6 +92,56 @@ describe("sending while a run streams", () => {
 		},
 	);
 
+	it("shows an accepted OpenCode steer from another view before its echo", async () => {
+		const store = await freshStore(true);
+		const { handleEvent } = store.getState();
+		handleEvent({
+			type: "message_update",
+			assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "working" },
+		});
+		handleEvent({
+			type: "message_start",
+			steer: true,
+			message: { role: "user", content: "redirect", timestamp: 5 },
+		} as never);
+		expect(store.getState().items).toMatchObject([{ kind: "user", text: "redirect", streaming: true }]);
+		handleEvent({
+			type: "message_start",
+			steer: true,
+			message: { role: "user", content: "second", timestamp: 6 },
+		} as never);
+		expect(store.getState().items.map((item) => [item.text, item.streaming])).toEqual([
+			["redirect", true],
+			["second", true],
+		]);
+		handleEvent({ type: "message_end", message: { role: "user", content: "redirect", timestamp: 5 } } as never);
+		expect(store.getState().items.map((item) => [item.text, item.streaming])).toEqual([
+			["redirect", false],
+			["second", true],
+		]);
+	});
+
+	it("keeps the sender's optimistic row when the ACP steer start arrives", async () => {
+		const store = await freshStore(true);
+		store.setState({
+			activeHarness: "opencode",
+			activeCapabilities: { ...DEFAULT_ACP_CAPABILITIES, directSteering: true },
+		});
+		bridge.steer.mockResolvedValue("steered");
+		await store.getState().sendPrompt("redirect");
+		const id = store.getState().items[0]!.id;
+		store.getState().handleEvent({
+			type: "message_start",
+			steer: true,
+			message: { role: "user", content: "redirect", timestamp: 10 },
+		} as never);
+		expect(store.getState().items).toMatchObject([{ id, kind: "user", text: "redirect", streaming: true }]);
+		store
+			.getState()
+			.handleEvent({ type: "message_end", message: { role: "user", content: "redirect", timestamp: 10 } } as never);
+		expect(store.getState().items).toMatchObject([{ id, kind: "user", text: "redirect", streaming: false }]);
+	});
+
 	it("steers directly into the active run instead of queueing a follow-up", async () => {
 		const streaming = await freshStore(true);
 		await streaming.getState().sendPrompt("then run the tests");

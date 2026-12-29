@@ -298,6 +298,11 @@ impl History {
                 }
             }
             Some("message_end") => self.message(&mut event["message"]),
+            Some("message_start") if event["steer"] == true => {
+                let mut message = event["message"].take();
+                self.message(&mut message);
+                event["message"] = message;
+            }
             Some("message_start") => event["message"] = json!({"role":event["message"]["role"]}),
             Some("tool_execution_update") => crate::stream_batch::reduce_preview(event),
             Some("message_update") => {
@@ -320,6 +325,19 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn keeps_a_pending_steer_start_payload_for_live_views() {
+        let mut steer = json!({"type":"message_start","steer":true,
+            "message":{"role":"user","content":"redirect","timestamp":1}});
+        History::default().event(&mut steer);
+        assert_eq!(steer["message"]["content"], "redirect");
+        assert_eq!(steer["steer"], true);
+        let mut plain = json!({"type":"message_start",
+            "message":{"role":"user","content":"redirect","timestamp":1}});
+        History::default().event(&mut plain);
+        assert_eq!(plain["message"], json!({"role":"user"}));
+    }
+
     #[test]
     fn compact_event_only_sends_the_outcome() {
         let mut event = json!({"type":"compaction_end","reason":"threshold","aborted":false,

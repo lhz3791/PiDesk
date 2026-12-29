@@ -337,6 +337,34 @@ fn opencode_separates_steering_and_excludes_hidden_reasoning_and_tool_waits() {
 }
 
 #[test]
+fn opencode_steer_announces_a_pending_row_before_the_turn_boundary() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.record_user_prompt("go", None);
+    p.handle_update(&json!({
+        "update":{"sessionUpdate":"agent_message_chunk","messageId":"msg_plan",
+            "content":{"type":"text","text":"thinking"}}
+    }));
+    let start = p.record_steer("redirect", None);
+    assert_eq!(start.len(), 1);
+    assert_eq!(start[0]["type"], "message_start");
+    assert_eq!(start[0]["steer"], true);
+    assert_eq!(start[0]["message"]["role"], "user");
+    assert_eq!(start[0]["message"]["content"], "redirect");
+    // The stored order stays [prompt, assistant, steer] until the next boundary.
+    assert_eq!(p.messages().as_array().unwrap().len(), 1);
+    let end = p.finish_turn(false, None, None);
+    assert_eq!(end[0]["type"], "message_end");
+    assert_eq!(end[0]["message"]["role"], "assistant");
+    assert_eq!(end[1]["type"], "message_end");
+    assert_eq!(end[1]["message"], start[0]["message"]);
+    assert_eq!(end[2]["type"], "agent_settled");
+    let messages = p.messages();
+    assert_eq!(messages[1]["role"], "assistant");
+    assert_eq!(messages[2]["role"], "user");
+    assert_eq!(messages[2]["content"], "redirect");
+}
+
+#[test]
 fn delayed_opencode_stats_cannot_cross_sessions_with_equal_message_counts() {
     let mut original = AcpProjector::new(HarnessId::OpenCode);
     original.finish_replay();

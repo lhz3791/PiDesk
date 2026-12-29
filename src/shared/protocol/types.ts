@@ -364,6 +364,11 @@ export interface BaseEvent {
 export interface MessageStartEvent extends BaseEvent {
 	type: "message_start";
 	message: TranscriptMessage;
+	/**
+	 * ACP steering accepted before the runtime echoes it. The live transcript shows
+	 * the row as pending right away; the normal user `message_end` settles it later.
+	 */
+	steer?: boolean;
 }
 
 export interface MessageEndEvent extends BaseEvent {

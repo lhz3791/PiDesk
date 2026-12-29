@@ -421,11 +421,14 @@ impl AcpProjector {
     }
 
     // OpenCode does not echo steers live. It can still stream the rest of
-    // the same assistant message after accepting one. Hold only the display
-    // copy until the next response, preserving the order seen on replay.
-    pub fn record_steer(&mut self, text: &str, images: Option<&Value>) {
+    // the same assistant message after accepting one. Announce the pending
+    // user row at once for every connected view, but keep it out of `messages`
+    // until the next response boundary so replay order stays exact.
+    pub fn record_steer(&mut self, text: &str, images: Option<&Value>) -> Vec<Value> {
         self.response.steers += 1;
-        self.steer_echoes.push(Self::user_message(text, images));
+        let msg = Self::user_message(text, images);
+        self.steer_echoes.push(msg.clone());
+        vec![json!({"type": "message_start", "message": msg, "steer": true})]
     }
 
     fn flush_steers(&mut self, out: &mut Vec<Value>) {
@@ -434,7 +437,8 @@ impl AcpProjector {
         }
         self.flush_assistant("stop", None, None, out);
         for msg in std::mem::take(&mut self.steer_echoes) {
-            self.echo_user(msg, out);
+            self.messages.push(msg.clone());
+            out.push(json!({"type": "message_end", "message": msg}));
         }
     }
 
