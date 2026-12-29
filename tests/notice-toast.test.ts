@@ -5,6 +5,21 @@ import { describe, expect, it } from "vitest";
 import { NoticeToast } from "../src/renderer/src/features/notifications/components/Notices";
 
 describe("notification previews", () => {
+	it("explains the missing Node export even when stderr starts with the Windows path", () => {
+		const notice = {
+			id: "pi",
+			level: "error" as const,
+			message: "上游报错",
+			detail:
+				"file:///C:/Users/test/package-manager.js:2\nSyntaxError: The requested module 'node:fs' does not provide an export named 'globSync'\n    at ModuleJob._instantiate",
+			timestamp: 0,
+		};
+		const html = renderToStaticMarkup(createElement(NoticeToast, { notice }));
+		expect(html).toContain("Node.js LTS");
+		expect(html).not.toContain("file:///");
+		expect(html).not.toContain("上游报错");
+	});
+
 	it("shows the commit subject and offers the full body on demand", () => {
 		const notice = {
 			id: "commit",

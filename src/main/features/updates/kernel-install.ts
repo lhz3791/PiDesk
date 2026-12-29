@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { PI_PACKAGE_NAME } from "@shared/domain/runtime";
 import type { KernelAddProblem, KernelId, KernelUpdate, PiRuntimeInfo } from "@shared/protocol/types";
 import { isFile } from "../../platform/fs";
+import { nodeTooOld, piNodeTooOld } from "../runtime";
 
 const exec = promisify(execFile);
 const packages = { pi: PI_PACKAGE_NAME, codex: "@openai/codex", opencode: "@opencode/cli" };
@@ -160,6 +161,7 @@ export async function addUserCli(id: KernelId): Promise<KernelAddProblem | undef
 	if (!Object.hasOwn(packages, id)) return "failed";
 	const { prefix, root, bin } = userNpm(homedir(), process.platform);
 	try {
+		if (id === "pi" && (nodeTooOld(process.versions.node) || (await piNodeTooOld()))) return "node";
 		const cli = npmCli();
 		if (!cli) return "npm";
 		const names = id === "opencode" ? ["opencode", "opencode2"] : [id];
@@ -174,13 +176,24 @@ export async function addUserCli(id: KernelId): Promise<KernelAddProblem | undef
 				method: "npm",
 				automatic: false,
 				file: process.execPath,
-				args: [cli, "install", "--global", "--prefix", prefix, "--no-audit", "--no-fund", packages[id]],
+				args: [
+					cli,
+					"install",
+					"--global",
+					"--prefix",
+					prefix,
+					"--no-audit",
+					"--no-fund",
+					...(id === "pi" ? ["--engine-strict"] : []),
+					packages[id],
+				],
 			},
 			"latest",
 		);
 		return undefined;
 	} catch (error) {
 		const text = String(error);
+		if (id === "pi" && /EBADENGINE/.test(text)) return "node";
 		if (/EACCES|EPERM/.test(text)) return "permission";
 		if (/ENOSPC|EDQUOT|Unknown system error -122|disk quota exceeded/i.test(text)) return "space";
 		if (/EEXIST/.test(text)) return "conflict";

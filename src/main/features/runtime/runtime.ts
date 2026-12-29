@@ -15,10 +15,11 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
-import { PI_CLI_MISSING_MESSAGE } from "@shared/domain/runtime";
+import { PI_CLI_MISSING_MESSAGE, PI_PACKAGE_NAME } from "@shared/domain/runtime";
 import type { PiRuntimeInfo } from "@shared/protocol/types";
 
 import { isFile } from "../../platform/fs";
+import { piNodeTooOld } from "./node-version";
 
 const execFileAsync = promisify(execFile);
 
@@ -198,7 +199,7 @@ export function forgetPiVersions(): void {
 
 /** A cold launch must not run even `pi --version`. A standalone custom
  * launcher may have no package metadata; that is not a missing runtime. */
-function manifestVersion(cliPath: string): string | undefined {
+function piManifest(cliPath: string): { version?: string; engine?: unknown } | undefined {
 	try {
 		const cli = realpathSync(cliPath);
 		for (const candidate of CLI_CANDIDATES) {
@@ -206,7 +207,8 @@ function manifestVersion(cliPath: string): string | undefined {
 			if (!cli.endsWith(suffix)) continue;
 			const root = cli.slice(0, -suffix.length);
 			const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-			if (pkg.name === "@earendil-works/pi-coding-agent" && typeof pkg.version === "string") return pkg.version;
+			if (pkg.name === PI_PACKAGE_NAME)
+				return { version: typeof pkg.version === "string" ? pkg.version : undefined, engine: pkg.engines?.node };
 		}
 	} catch {
 		// A missing or unreadable manifest should never start a CLI as a fallback.
@@ -253,6 +255,10 @@ export async function resolvePiRuntime(
 		throw new Error(PI_CLI_MISSING_MESSAGE);
 	}
 
-	const version = versionSource === "manifest" ? manifestVersion(cliPath) : await piVersion(cliPath, nodePath);
+	const manifest = piManifest(cliPath);
+	if (await piNodeTooOld(manifest?.engine)) {
+		return { cliPath, source, nodePath, version: manifest?.version, nodeTooOld: true };
+	}
+	const version = versionSource === "manifest" ? manifest?.version : await piVersion(cliPath, nodePath);
 	return { cliPath, source, nodePath, version };
 }

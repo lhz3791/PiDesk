@@ -14,7 +14,10 @@ import {
 import { resolvePiRuntime } from "../src/main/features/runtime";
 import { PI_PACKAGE_NAME } from "../src/shared/domain/runtime";
 
-vi.mock("../src/main/features/runtime", () => ({ resolvePiRuntime: vi.fn() }));
+vi.mock("../src/main/features/runtime", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../src/main/features/runtime")>()),
+	resolvePiRuntime: vi.fn(),
+}));
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -135,6 +138,20 @@ describe("CLI update plans", () => {
 });
 
 describe("kernel update helper", () => {
+	it("diagnoses installed Pi before retrying npm or probing a broken CLI", async () => {
+		vi.mocked(resolvePiRuntime).mockResolvedValue({
+			cliPath: "/pi/dist/cli.js",
+			version: "1.2.3",
+			source: "path",
+			nodePath: "/node",
+			nodeTooOld: true,
+		});
+		const inputs = { cwd: "/", opencode: {}, codex: {} };
+		expect(await addKernel(inputs, "pi")).toEqual({ reason: "node" });
+		expect(await verifyAddition(inputs, "pi")).toEqual({ reason: "node" });
+		expect(vi.mocked(resolvePiRuntime).mock.calls.map((call) => call[2])).toEqual(["manifest", "manifest"]);
+	});
+
 	it("isolates network errors, handles semver and never fetches for missing kernels", async () => {
 		vi.mocked(resolvePiRuntime).mockRejectedValue(new Error("missing"));
 		const fetch = vi.fn(async (url: string) => {

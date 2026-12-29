@@ -54,6 +54,7 @@ function HarnessChip() {
 				<div className="strip-menu" data-kind="harness" role="menu" aria-label={t("harness.switch")}>
 					{harnesses.map((item) => {
 						const current = item.id === activeHarness;
+						const outdated = item.missingReason === "node-too-old";
 						return (
 							<button
 								key={item.id}
@@ -65,9 +66,11 @@ function HarnessChip() {
 								title={
 									item.available
 										? item.version
-										: item.missingReason === "desktop-binary-only"
-											? t("harness.desktopOnly", { name: item.name })
-											: t("harness.unavailable")
+										: outdated
+											? t("kernel.add.node")
+											: item.missingReason === "desktop-binary-only"
+												? t("harness.desktopOnly", { name: item.name })
+												: t("harness.unavailable")
 								}
 								onClick={() => {
 									close();
@@ -82,9 +85,11 @@ function HarnessChip() {
 									</span>
 								) : !item.available ? (
 									<span className="strip-menu-meta">
-										{item.missingReason === "desktop-binary-only"
-											? t("harness.desktopOnlyShort")
-											: t("harness.missingShort")}
+										{outdated
+											? t("harness.oldNode")
+											: item.missingReason === "desktop-binary-only"
+												? t("harness.desktopOnlyShort")
+												: t("harness.missingShort")}
 									</span>
 								) : null}
 							</button>

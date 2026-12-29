@@ -216,6 +216,7 @@ impl Rpc {
         path: Option<&str>,
         tools: &crate::tools::Tools,
     ) -> Result<(Self, mpsc::Receiver<Incoming>)> {
+        ensure!(runtime["nodeTooOld"] != true, "Node.js is too old for Pi");
         let mut cmd = crate::child(string(&runtime["nodePath"])?);
         // Keep the copying nursery small across multiple pi processes. Unlike
         // an old-space limit this does not cap a long session's live heap.

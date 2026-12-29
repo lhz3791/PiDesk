@@ -11,7 +11,7 @@ export function formatHarnessVersion(version?: string): string | undefined {
 	return tokens.find((token) => /\d/.test(token)) ?? tokens[tokens.length - 1];
 }
 
-export function DefaultKernel({ row, name }: { row: KernelUpdate; name: string }) {
+export function DefaultKernel({ row, name, disabled }: { row: KernelUpdate; name: string; disabled?: boolean }) {
 	const t = useT();
 	const { id } = row;
 	const selected = useUiStore((s) => s.defaultHarness === id);
@@ -19,13 +19,17 @@ export function DefaultKernel({ row, name }: { row: KernelUpdate; name: string }
 	const missing = row.status === "missing";
 	const title = t("kernel.setDefault", { name });
 	return (
-		<label className="kernel-name" data-missing={missing} title={missing ? t("harness.unavailable") : title}>
+		<label
+			className="kernel-name"
+			data-missing={missing}
+			title={disabled ? t("kernel.add.node") : missing ? t("harness.unavailable") : title}
+		>
 			<input
 				type="radio"
 				name="default-kernel"
 				value={id}
 				aria-label={title}
-				disabled={missing}
+				disabled={missing || disabled}
 				checked={selected}
 				onChange={() => void setDefault(id)}
 			/>

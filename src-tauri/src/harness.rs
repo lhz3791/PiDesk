@@ -314,16 +314,17 @@ fn probe_codex() -> ProbedHarness {
 pub fn probe_one(id: HarnessId, pi_runtime: Option<&Value>) -> ProbedHarness {
     match id {
         HarnessId::Pi => {
+            let outdated = pi_runtime.is_some_and(|rt| rt["nodeTooOld"] == true);
             let version = pi_runtime
                 .and_then(|r| r["version"].as_str())
                 .map(str::to_owned);
             ProbedHarness {
                 id,
                 protocol: HarnessProtocol::PiRpc,
-                available: pi_runtime.is_some(),
+                available: pi_runtime.is_some() && !outdated,
                 executable: None,
                 version,
-                missing_reason: None,
+                missing_reason: outdated.then(|| "node-too-old".into()),
             }
         }
         HarnessId::OpenCode => probe_opencode(),
@@ -365,6 +366,17 @@ pub fn probe_all(pi_runtime: Option<&Value>) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incompatible_pi_keeps_its_version_but_cannot_start() {
+        let mut rt = json!({"version":"1.2.3","nodeTooOld":true});
+        let info = probe_one(HarnessId::Pi, Some(&rt)).to_json();
+        assert_eq!(info["version"], "1.2.3");
+        assert_eq!(info["missingReason"], "node-too-old");
+        assert_eq!(info["available"], false);
+        rt["nodeTooOld"] = json!(false);
+        assert!(probe_one(HarnessId::Pi, Some(&rt)).available);
+    }
 
     #[test]
     fn session_ref_round_trips_and_validates() {

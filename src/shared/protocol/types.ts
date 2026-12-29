@@ -25,6 +25,7 @@ export interface PiRuntimeInfo {
 	/** pi version if it could be determined. */
 	version?: string;
 	nodePath: string;
+	nodeTooOld?: boolean;
 }
 
 export type KernelId = "pi" | "codex" | "opencode";
@@ -40,7 +41,8 @@ export interface KernelUpdate {
 	automatic: boolean;
 	status: "missing" | "unknown" | "available" | "current" | "failed";
 }
-export type KernelAddProblem = "busy" | "npm" | "conflict" | "permission" | "network" | "space" | "verify" | "failed";
+export type KernelAddProblem =
+	"busy" | "node" | "npm" | "conflict" | "permission" | "network" | "space" | "verify" | "failed";
 export type KernelAddResult =
 	{ status: "added"; harness: HarnessInfo; kernel: KernelUpdate } | { status: "failed"; reason: KernelAddProblem };
 export type KernelInstallResult = { status: "busy" | "cancelled" } | { status: "installed"; kernel: KernelUpdate };

@@ -165,29 +165,37 @@ export function PiSetupGuide() {
 					const info = harnesses.find((h) => h.id === id);
 					const name = harnessDisplayName(id, harnesses);
 					const available = !!info?.available;
+					const outdated = info?.missingReason === "node-too-old";
+					const problem = outdated ? "node" : error?.id === id ? error.reason : undefined;
 					return (
 						<div key={id} className="kernel-row">
 							<div className="setup-line">
 								<HarnessLogo harness={id} size={20} />
 								<strong>{name}</strong>
 								<span className="kernel-version">
-									{available ? info.version : adding === id ? t("kernel.downloading") : t("kernel.missing")}
+									{available || outdated
+										? info?.version
+										: adding === id
+											? t("kernel.downloading")
+											: t("kernel.missing")}
 								</span>
-								<button
-									type="button"
-									className="primary setup-retry"
-									disabled={checking || !!adding}
-									aria-label={t(available ? "setup.use" : "kernel.add", { name })}
-									onClick={async () => {
-										if (available || (await add(id))) select(id);
-									}}
-								>
-									{t(available ? "setup.next" : adding === id ? "kernel.adding" : "kernel.install")}
-								</button>
+								{!outdated && (
+									<button
+										type="button"
+										className="primary setup-retry"
+										disabled={checking || !!adding}
+										aria-label={t(available ? "setup.use" : "kernel.add", { name })}
+										onClick={async () => {
+											if (available || (await add(id))) select(id);
+										}}
+									>
+										{t(available ? "setup.next" : adding === id ? "kernel.adding" : "kernel.install")}
+									</button>
+								)}
 							</div>
-							{error?.id === id ? (
+							{problem ? (
 								<p className="setup-feedback" role="alert">
-									{t(`kernel.add.${error.reason}`)}
+									{t(`kernel.add.${problem}`)}
 								</p>
 							) : null}
 						</div>

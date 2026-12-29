@@ -22,6 +22,8 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 	const adding = usePiStore((s) => s.addingKernel === id);
 	const add = usePiStore((s) => s.addKernel);
 	const error = usePiStore((s) => (s.kernelAddError?.id === id ? s.kernelAddError.reason : undefined));
+	const outdated = usePiStore((s) => s.harnesses.some((h) => h.id === id && h.missingReason === "node-too-old"));
+	const problem = outdated ? "node" : row.status === "missing" ? error : undefined;
 	const installing = state.installing === id;
 	const waiting = state.waiting.includes(id);
 	const failed = state.failed.includes(id);
@@ -42,6 +44,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 		if (kernel) manager.added(kernel);
 	};
 	function action() {
+		if (outdated) return null;
 		if (adding) return t("kernel.adding");
 		if (!state.rows.length && state.checking) return null;
 		if (installing) return t("kernel.updating");
@@ -81,7 +84,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 	return (
 		<div className="kernel-row">
 			<div className="kernel-heading">
-				<DefaultKernel row={row} name={name} />
+				<DefaultKernel row={row} name={name} disabled={outdated} />
 				{row.status !== "missing" ? (
 					<button
 						className="kernel-config"
@@ -96,9 +99,9 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 				) : null}
 				<div className="kernel-action">{action()}</div>
 			</div>
-			{error && row.status === "missing" ? (
+			{problem ? (
 				<div className="workspace-error" role="alert">
-					{t(`kernel.add.${error}`)}
+					{t(`kernel.add.${problem}`)}
 				</div>
 			) : null}
 			{failed ? (
@@ -138,7 +141,7 @@ export function KernelDialog({ updates, onClose }: { updates: Updates; onClose: 
 					{
 						id: h.id,
 						current: formatHarnessVersion(h.version),
-						status: h.available ? "unknown" : "missing",
+						status: h.available || h.missingReason === "node-too-old" ? "unknown" : "missing",
 						method: "external",
 						automatic: false,
 					},

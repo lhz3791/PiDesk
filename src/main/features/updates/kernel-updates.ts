@@ -36,7 +36,7 @@ async function local(inputs: KernelInputs, id: KernelId) {
 	} else probe = inputs[id];
 	const { path, version } = probe;
 	const current = version?.match(/(?:^|\s)v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s|$)/)?.[1];
-	const plan = path ? await detectPlan(id, path, runtime) : undefined;
+	const plan = path && !runtime?.nodeTooOld ? await detectPlan(id, path, runtime) : undefined;
 	const row: KernelUpdate = {
 		id,
 		path,
@@ -67,7 +67,8 @@ export async function checkKernels(inputs: KernelInputs) {
 }
 
 export async function addKernel(inputs: KernelInputs, id: KernelId) {
-	const { row } = await local(inputs, id);
+	const { row, runtime } = await local(inputs, id);
+	if (runtime?.nodeTooOld) return { reason: "node" };
 	if (row.path || (id === "pi" && process.env.PIDESK_CLI)) return { reason: "conflict" };
 	const reason = await addUserCli(id);
 	return reason ? { reason } : {};
@@ -75,9 +76,11 @@ export async function addKernel(inputs: KernelInputs, id: KernelId) {
 
 export async function verifyAddition(inputs: KernelInputs, id: KernelId) {
 	const { row, runtime } = await local(inputs, id);
+	if (runtime?.nodeTooOld) return { reason: "node" };
 	if (!row.path || !row.current || row.method !== "npm") return { reason: "verify" };
 	if (id === "pi") {
 		const probed = await resolvePiRuntime(inputs.cwd);
+		if (probed.nodeTooOld) return { reason: "node" };
 		if (probed.version !== row.current) return { reason: "verify" };
 	}
 	return { kernel: { ...row, latest: row.current, status: "current" }, runtime };

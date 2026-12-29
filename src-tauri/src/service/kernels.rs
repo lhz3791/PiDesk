@@ -178,7 +178,7 @@ impl Service {
             json!([self.kernel_inputs()?, id.as_str()]),
         )?;
         if !verified["kernel"].is_object() {
-            return Ok(failure("verify"));
+            return Ok(failure(verified["reason"].as_str().unwrap_or("verify")));
         }
         let runtime = verified.get("runtime").filter(|v| v.is_object());
         let harness = harness::probe_one(id, runtime);

@@ -104,6 +104,20 @@ describe("missing pi CLI onboarding and offline degradation", () => {
 		expect(store.getState().notices).toEqual([]);
 	});
 
+	it("keeps Pi history readable with an incompatible Node even when the CLI is installed", async () => {
+		const bootstrap = await bridge.getBootstrap();
+		bridge.getBootstrap.mockResolvedValueOnce({
+			...bootstrap,
+			...{ runtimeMissing: false, harnesses: [{ id: "pi", available: false, missingReason: "node-too-old" }] },
+		});
+		const store = await freshStore();
+		await store.getState().initialize();
+		await store.getState().openWorkspaceSession("/w-a", savedSession.path);
+		expect(store.getState().sessionPreview?.readOnly).toBe(true);
+		expect(store.getState().sessionPreview?.items).toHaveLength(2);
+		expect(bridge.start).not.toHaveBeenCalled();
+	});
+
 	it("supports re-checking runtime and recovers cleanly once pi is installed", async () => {
 		const store = await freshStore();
 		await store.getState().initialize();

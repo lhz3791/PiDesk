@@ -412,6 +412,8 @@ const en = {
 	"kernel.downloading": "Downloading and verifying the CLI…",
 	"setup.defaultFailed": "The CLI started, but the default could not be saved.",
 	"kernel.add.busy": "Wait for active tasks to finish, then retry.",
+	"kernel.add.node":
+		"Node.js is too old for Pi. Install the latest Node.js LTS with npm, make sure PATH points to it, then fully quit and reopen PiDesk.",
 	"kernel.add.npm": "npm is missing. Install Node.js 22.12+ with npm and try again.",
 	"kernel.add.conflict": "A CLI or launcher already exists. Check again before retrying.",
 	"kernel.add.permission": "Check write access to your user directory and npm cache.",
@@ -709,6 +711,7 @@ const en = {
 		"Switching kernels opens a blank session and keeps your history and default kernel unchanged",
 	"harness.available": "Available",
 	"harness.unavailable": "CLI not installed",
+	"harness.oldNode": "Update Node.js",
 	"harness.missingShort": "Missing",
 	"harness.desktopOnly": "Only the {name} desktop app was found. Install its command-line tool to use ACP.",
 	"harness.desktopOnlyShort": "GUI only",
@@ -1274,6 +1277,8 @@ const zh: Record<MessageKey, string> = {
 	"kernel.downloading": "正在下载并验证 CLI…",
 	"setup.defaultFailed": "内核已启动，但未能保存为默认内核。",
 	"kernel.add.busy": "请等待当前任务结束后重试。",
+	"kernel.add.node":
+		"Node.js 版本过低，无法运行 Pi。请安装带 npm 的最新版 Node.js LTS，确认 PATH 优先使用新版，然后完全退出并重新打开 PiDesk。",
 	"kernel.add.npm": "未找到 npm，请安装带有 npm 的 Node.js 22.12 或更高版本后重试。",
 	"kernel.add.conflict": "已有 CLI 或同名启动文件，请重新检测。现有文件已保留。",
 	"kernel.add.permission": "请检查用户目录与 npm 缓存的写入权限后重试。",
@@ -1560,6 +1565,7 @@ const zh: Record<MessageKey, string> = {
 	"harness.switchWithHistory": "切换内核会打开空白会话，保留原会话记录和默认内核",
 	"harness.available": "可用",
 	"harness.unavailable": "未安装 CLI",
+	"harness.oldNode": "需升级 Node.js",
 	"harness.missingShort": "未安装",
 	"harness.desktopOnly": "仅检测到 {name} 桌面端，请安装其命令行工具以接入 ACP。",
 	"harness.desktopOnlyShort": "仅桌面端",

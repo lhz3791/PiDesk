@@ -4,7 +4,12 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const harnesses = vi.hoisted(() => [] as unknown[]);
+vi.mock("../src/renderer/src/app/store", () => ({
+	usePiStore: (select: (state: { harnesses: unknown[] }) => unknown) => select({ harnesses }),
+}));
 
 import { PiSetupGuide, SetupModel } from "../src/renderer/src/features/chat/components/PiSetupGuide";
 import { SessionPreviewHeader } from "../src/renderer/src/features/sessions/components/SessionPreviewView";
@@ -26,6 +31,19 @@ describe("missing pi onboarding UI", () => {
 		for (const name of ["Pi", "OpenCode", "Codex CLI"]) expect(initial).toContain('aria-label="安装 ' + name + '"');
 		expect(initial).toContain("重新检测");
 		expect(initial).not.toContain("终端");
+	});
+	it("does not offer a reinstall or provider setup for incompatible Pi", () => {
+		harnesses.push({ id: "pi", available: false, version: "1.2.3", missingReason: "node-too-old" });
+		try {
+			const html = renderToStaticMarkup(createElement(PiSetupGuide));
+			expect(html).toContain("1.2.3");
+			expect(html).toContain("Node.js LTS");
+			expect(html).not.toContain('aria-label="安装 Pi"');
+			expect(html).not.toContain('aria-label="使用 Pi"');
+			for (const name of ["OpenCode", "Codex CLI"]) expect(html).toContain('aria-label="安装 ' + name + '"');
+		} finally {
+			harnesses.length = 0;
+		}
 	});
 	it.each(["pi", "opencode", "codex"] as const)("can set up a model or reuse settings for %s", (id) => {
 		const form = renderToStaticMarkup(createElement(SetupModel, { id, onBack: () => undefined }));

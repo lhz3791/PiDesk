@@ -132,6 +132,12 @@ function isRawTechnicalError(text: string): boolean {
 	);
 }
 
+export function isNodeVersionError(text?: string): boolean {
+	return (
+		!!text && /Node\.js is too old for Pi|['"]node:fs['"] does not provide an export named ['"]globSync['"]/.test(text)
+	);
+}
+
 /**
  * Formats an error for display in notices, banners, and status bars.
  * Returns `null` when a benign internal cancellation should stay silent.
@@ -144,6 +150,9 @@ export function presentError(message?: string, detail?: string, harness?: Harnes
 		return { message: t("error.unexpected"), detail: t("error.unexpectedHint") };
 	}
 	const isUpstreamStderr = cleanMsg === t("store.upstreamError");
+	if (!isUpstreamStderr && (isNodeVersionError(cleanMsg) || isNodeVersionError(cleanDetail))) {
+		return { message: t("kernel.add.node") };
+	}
 	if (cleanMsg) {
 		const known = classifyKnownError(cleanMsg, harness);
 		if (known) return known;

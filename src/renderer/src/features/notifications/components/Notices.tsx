@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePiStore } from "../../../app/store";
 import type { Notice, NoticeLevel } from "../../../app/store-types";
 import { useT } from "../../../i18n";
+import { isNodeVersionError } from "../../../shared/lib/error-display";
 import { ChevronDownIcon, ChevronUpIcon, CrossIcon, Icon } from "../../../shared/ui";
 
 function NoticeSymbol({ level }: { level: NoticeLevel }) {
@@ -27,7 +28,9 @@ export function NoticeToast({ notice }: { notice: Notice }) {
 	const [expanded, setExpanded] = useState(false);
 	const [hovered, setHovered] = useState(false);
 	const [clipped, setClipped] = useState(false);
-	const detail = notice.detail?.trim();
+	// A stack trace arrives one stderr line at a time, after the toast was created.
+	const outdated = notice.message === t("store.upstreamError") && isNodeVersionError(notice.detail);
+	const detail = outdated ? undefined : notice.detail?.trim();
 	const summary = detail?.split(/[\r\n]/, 1)[0];
 	const toggleLabel = t(expanded ? "notice.collapse" : "notice.expand");
 
@@ -62,7 +65,7 @@ export function NoticeToast({ notice }: { notice: Notice }) {
 		>
 			<NoticeSymbol level={notice.level} />
 			<div className="notice-body" ref={body} role={notice.level === "error" ? "alert" : "status"}>
-				<div className="notice-message">{notice.message}</div>
+				<div className="notice-message">{outdated ? t("kernel.add.node") : notice.message}</div>
 				{detail ? <div className="notice-detail">{expanded ? detail : summary}</div> : null}
 			</div>
 			<div className="notice-actions">

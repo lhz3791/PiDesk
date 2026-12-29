@@ -5,9 +5,42 @@ import { delimiter, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { nodeTooOld } from "../src/main/features/runtime";
 import { forgetPiVersions, resolvePiRuntime } from "../src/main/features/runtime/runtime";
 
 describe("resolvePiRuntime", () => {
+	it("checks the desktop floor and Pi's declared minimum numerically", () => {
+		expect(nodeTooOld("v20.19.5")).toBe(true);
+		expect(nodeTooOld("22.11.9")).toBe(true);
+		expect(nodeTooOld("22.12.0")).toBe(false);
+		expect(nodeTooOld("22.12.0", ">=22.19.0")).toBe(true);
+		expect(nodeTooOld("22.19.0", ">=22.19.1")).toBe(true);
+		expect(nodeTooOld("22.19.0", ">=22.19.0")).toBe(false);
+		expect(nodeTooOld("24.0.0", ">=22.19.0")).toBe(false);
+		expect(nodeTooOld("24.0.0", ">=26.0.0 || ^24.0.0")).toBe(false);
+		expect(nodeTooOld("custom launcher")).toBe(false);
+	});
+
+	it("keeps an incompatible npm Pi discoverable without spawning it on discovery or verification", async () => {
+		const root = mkdtempSync(join(tmpdir(), "pidesk-engine-"));
+		try {
+			mkdirSync(join(root, "dist"));
+			const cli = join(root, "dist", "cli.js");
+			const marker = join(root, "started");
+			writeFileSync(cli, `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "started")`);
+			const pkg = { name: "@earendil-works/pi-coding-agent", version: "1.2.3", engines: { node: ">=999.0.0" } };
+			writeFileSync(join(root, "package.json"), JSON.stringify(pkg));
+			for (const mode of ["manifest", "probe"] as const) {
+				expect(await resolvePiRuntime(root, cli, mode)).toMatchObject({ version: "1.2.3", nodeTooOld: true });
+			}
+			writeFileSync(join(root, "package.json"), JSON.stringify({ ...pkg, engines: { node: ">=22.12.0" } }));
+			expect((await resolvePiRuntime(root, cli, "manifest")).nodeTooOld).toBeUndefined();
+			expect(existsSync(marker)).toBe(false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it.each(["dist", "dist/bundle"])("reads %s metadata without executing pi, even if missing", async (dir) => {
 		const root = mkdtempSync(join(tmpdir(), "pidesk-cold-"));
 		try {
