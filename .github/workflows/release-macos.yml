@@ -1,0 +1,217 @@
+name: Release macOS
+
+on:
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  schedule:
+    # Check every 2 hours off the top-of-hour CI rush and backfill macOS
+    # packages whenever the latest published release is still missing them.
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to backfill (defaults to latest published release)
+        required: false
+        default: ""
+      runner:
+        description: Preferred macOS runner pool
+        type: choice
+        required: false
+        default: auto
+        options:
+          - auto
+          - macos-26
+          - macos-15
+          - macos-26-intel
+          - macos-15-intel
+      force:
+        description: Rebuild even if macOS assets already exist on the target release
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.inspect.outputs.should_build }}
+      tag: ${{ steps.inspect.outputs.tag }}
+      version: ${{ steps.inspect.outputs.version }}
+      primary_runner: ${{ steps.inspect.outputs.primary_runner }}
+      secondary_runner: ${{ steps.inspect.outputs.secondary_runner }}
+      tertiary_runner: ${{ steps.inspect.outputs.tertiary_runner }}
+    steps:
+      - id: inspect
+        name: Check whether target release needs macOS packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_RUNNER: ${{ inputs.runner }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${EVENT_NAME}" == "workflow_run" && "${WORKFLOW_RUN_CONCLUSION}" != "success" ]]; then
+            echo "Triggering Release workflow did not succeed (${WORKFLOW_RUN_CONCLUSION}); skipping macOS backfill."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ -n "${INPUT_TAG}" ]]; then
+            tag="${INPUT_TAG#v}"
+            tag="v${tag}"
+            release_json=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}")
+          else
+            release_json=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest")
+            tag=$(jq -r '.tag_name' <<< "${release_json}")
+          fi
+
+          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Target release tag '${tag}' is not a valid semver tag; skipping."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version="${tag#v}"
+
+          has_manifest=$(jq -r '[.assets[].name] | index("latest.json") != null' <<< "${release_json}")
+          if [[ "${has_manifest}" != "true" ]]; then
+            echo "Release ${tag} has no latest.json yet; skipping."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${INPUT_FORCE}" != "true" ]]; then
+            tmp_dir=$(mktemp -d)
+            trap 'rm -rf "${tmp_dir}"' EXIT
+            gh release download "${tag}" --pattern "latest.json" --dir "${tmp_dir}" --clobber --repo "${GITHUB_REPOSITORY}"
+            has_arm_manifest=$(jq -r '.assets["darwin-aarch64"] != null' "${tmp_dir}/latest.json")
+            has_x64_manifest=$(jq -r '.assets["darwin-x86_64"] != null' "${tmp_dir}/latest.json")
+            has_arm_dmg=$(jq -r --arg name "PiDesk_${version}_aarch64.dmg" '[.assets[].name] | index($name) != null' <<< "${release_json}")
+            has_x64_dmg=$(jq -r --arg name "PiDesk_${version}_x64.dmg" '[.assets[].name] | index($name) != null' <<< "${release_json}")
+
+            if [[ "${has_arm_manifest}" == "true" && "${has_x64_manifest}" == "true" && "${has_arm_dmg}" == "true" && "${has_x64_dmg}" == "true" ]]; then
+              echo "Release ${tag} already has complete macOS Apple Silicon and Intel assets; nothing to do."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          runner_choice="${INPUT_RUNNER:-auto}"
+          if [[ "${runner_choice}" != "auto" ]]; then
+            primary="${runner_choice}"
+            secondary=""
+            tertiary=""
+          else
+            # Alternate between macos-26 and macos-15 on scheduled ticks, then fall
+            # back to the Intel x64 hardware pool if both Apple Silicon pools are full.
+            utc_hour=$((10#$(date -u +%H)))
+            if [[ "${EVENT_NAME}" == "schedule" && $((utc_hour % 2)) -eq 1 ]]; then
+              primary="macos-15"
+              secondary="macos-26"
+            else
+              primary="macos-26"
+              secondary="macos-15"
+            fi
+            tertiary="macos-26-intel"
+          fi
+
+          echo "Release ${tag} needs macOS packages. Runner plan: ${primary}${secondary:+ -> ${secondary}}${tertiary:+ -> ${tertiary}}"
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "primary_runner=${primary}" >> "$GITHUB_OUTPUT"
+          echo "secondary_runner=${secondary}" >> "$GITHUB_OUTPUT"
+          echo "tertiary_runner=${tertiary}" >> "$GITHUB_OUTPUT"
+
+  build-macos-1:
+    needs: check
+    if: ${{ needs.check.outputs.should_build == 'true' }}
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+      version: ${{ needs.check.outputs.version }}
+      runner: ${{ needs.check.outputs.primary_runner }}
+
+  build-macos-2:
+    needs: [check, build-macos-1]
+    if: >-
+      !cancelled() &&
+      needs.check.outputs.should_build == 'true' &&
+      needs.check.outputs.secondary_runner != '' &&
+      needs.build-macos-1.result != 'success' &&
+      needs.build-macos-1.outputs.started != 'true'
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+      version: ${{ needs.check.outputs.version }}
+      runner: ${{ needs.check.outputs.secondary_runner }}
+
+  build-macos-3:
+    needs: [check, build-macos-1, build-macos-2]
+    if: >-
+      !cancelled() &&
+      needs.check.outputs.should_build == 'true' &&
+      needs.check.outputs.tertiary_runner != '' &&
+      needs.build-macos-1.result != 'success' &&
+      needs.build-macos-1.outputs.started != 'true' &&
+      needs.build-macos-2.result != 'success' &&
+      needs.build-macos-2.outputs.started != 'true'
+    uses: ./.github/workflows/build-macos.yml
+    with:
+      tag: ${{ needs.check.outputs.tag }}
+      version: ${{ needs.check.outputs.version }}
+      runner: ${{ needs.check.outputs.tertiary_runner }}
+
+  publish-macos:
+    needs: [check, build-macos-1, build-macos-2, build-macos-3]
+    if: >-
+      !cancelled() &&
+      needs.check.outputs.should_build == 'true' &&
+      (needs.build-macos-1.result == 'success' ||
+       needs.build-macos-2.result == 'success' ||
+       needs.build-macos-3.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v7
+        with:
+          name: macos-packages
+          path: release/ci-artifacts/macos-packages
+      - name: Merge macOS packages and re-sign release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY_CONTENT: ${{ secrets.PIDESK_UPDATE_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SIGNING_KEY_CONTENT}" ]]; then
+            echo "Missing repository secret PIDESK_UPDATE_PRIVATE_KEY" >&2
+            exit 1
+          fi
+          key_file="${RUNNER_TEMP}/update-signing-key"
+          umask 077
+          printf '%s\n' "${SIGNING_KEY_CONTENT}" > "${key_file}"
+          export PIDESK_UPDATE_PRIVATE_KEY="${key_file}"
+
+          tag="${{ needs.check.outputs.tag }}"
+          version="${{ needs.check.outputs.version }}"
+          node scripts/merge-release-assets.mjs "${tag}" \
+            --mac-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz" \
+            --mac-x64-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-x86_64.app.tar.gz" \
+            --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_aarch64.dmg" \
+            --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_x64.dmg"
+      - name: Clean up signing key
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/update-signing-key"

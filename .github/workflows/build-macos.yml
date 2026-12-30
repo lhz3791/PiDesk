@@ -1,0 +1,77 @@
+name: Build macOS (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release git tag to check out and build
+        required: true
+        type: string
+      version:
+        description: Semantic version string matching the release tag
+        required: true
+        type: string
+      runner:
+        description: GitHub-hosted macOS runner label
+        required: true
+        type: string
+    outputs:
+      started:
+        description: Whether the macOS runner was acquired and began running steps
+        value: ${{ jobs.build.outputs.started }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    outputs:
+      started: ${{ steps.mark.outputs.started }}
+    steps:
+      - id: mark
+        name: Mark runner acquired
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            src-tauri/target/
+          key: release-macos-${{ runner.arch }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - run: npm ci
+      - run: npm run typecheck && npm run tauri:assets
+      - name: Build Apple Silicon (aarch64) app and DMG
+        run: |
+          version="${{ inputs.version }}"
+          npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.macos.conf.json --target aarch64-apple-darwin -- --locked
+          mkdir -p release/macos
+          tar -czf "release/macos/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz" \
+            -C src-tauri/target/aarch64-apple-darwin/release/bundle/macos PiDesk.app
+          cp src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg \
+            "release/macos/PiDesk_${version}_aarch64.dmg"
+      - name: Build Intel (x86_64) app and DMG
+        run: |
+          version="${{ inputs.version }}"
+          npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.macos.conf.json --target x86_64-apple-darwin -- --locked
+          tar -czf "release/macos/pidesk-desktop_${version}_darwin-x86_64.app.tar.gz" \
+            -C src-tauri/target/x86_64-apple-darwin/release/bundle/macos PiDesk.app
+          cp src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg \
+            "release/macos/PiDesk_${version}_x64.dmg"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos-packages
+          path: release/macos/*
+          if-no-files-found: error

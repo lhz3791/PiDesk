@@ -10,11 +10,6 @@ on:
         description: Optional release notes
         required: false
         default: ""
-      skip_macos:
-        description: Skip macOS build and publish Linux + Windows only
-        type: boolean
-        required: false
-        default: false
 
 permissions:
   contents: write
@@ -113,61 +108,13 @@ jobs:
             src-tauri/target/release/bundle/msi/PiDesk_${{ needs.prepare.outputs.version }}_x64_en-US.msi
           if-no-files-found: error
 
-  build-macos:
-    needs: prepare
-    if: ${{ inputs.skip_macos != true && github.event.inputs.skip_macos != 'true' }}
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/bin/
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            src-tauri/target/
-          key: release-macos-${{ runner.arch }}-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
-      - run: npm ci
-      - run: npm run typecheck && npm run tauri:assets
-      - name: Build Apple Silicon (aarch64) app and DMG
-        run: |
-          version="${{ needs.prepare.outputs.version }}"
-          npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.macos.conf.json --target aarch64-apple-darwin -- --locked
-          mkdir -p release/macos
-          tar -czf "release/macos/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz" \
-            -C src-tauri/target/aarch64-apple-darwin/release/bundle/macos PiDesk.app
-          cp src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg \
-            "release/macos/PiDesk_${version}_aarch64.dmg"
-      - name: Build Intel (x86_64) app and DMG
-        run: |
-          version="${{ needs.prepare.outputs.version }}"
-          npx --yes @tauri-apps/cli@^2 build --config src-tauri/tauri.macos.conf.json --target x86_64-apple-darwin -- --locked
-          tar -czf "release/macos/pidesk-desktop_${version}_darwin-x86_64.app.tar.gz" \
-            -C src-tauri/target/x86_64-apple-darwin/release/bundle/macos PiDesk.app
-          cp src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg \
-            "release/macos/PiDesk_${version}_x64.dmg"
-      - uses: actions/upload-artifact@v6
-        with:
-          name: macos-packages
-          path: release/macos/*
-          if-no-files-found: error
-
   publish:
-    needs: [prepare, build-linux, build-windows, build-macos]
+    needs: [prepare, build-linux, build-windows]
     if: >-
       !cancelled() &&
       needs.prepare.result == 'success' &&
       needs.build-linux.result == 'success' &&
-      needs.build-windows.result == 'success' &&
-      (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
+      needs.build-windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -208,17 +155,15 @@ jobs:
             --extra-asset "${win_msi}"
             --extra-asset "release/ci-artifacts/linux-packages/pidesk-relay_${version}_linux-x86_64"
           )
-          # Preserve a locally signed Android APK if already uploaded to this release tag.
+          # Preserve locally signed Android or previously backfilled macOS packages on re-runs.
           if gh release download "v${version}" --pattern "pidesk-mobile_${version}.apk" --dir release --clobber 2>/dev/null; then
             args+=(--android-apk "release/pidesk-mobile_${version}.apk")
           fi
-          if [[ "${{ needs.build-macos.result }}" == "success" ]]; then
-            args+=(
-              --mac-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz"
-              --mac-x64-tar "release/ci-artifacts/macos-packages/pidesk-desktop_${version}_darwin-x86_64.app.tar.gz"
-              --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_aarch64.dmg"
-              --extra-asset "release/ci-artifacts/macos-packages/PiDesk_${version}_x64.dmg"
-            )
+          if gh release download "v${version}" --pattern "pidesk-desktop_${version}_darwin-aarch64.app.tar.gz" --dir release --clobber 2>/dev/null; then
+            args+=(--mac-tar "release/pidesk-desktop_${version}_darwin-aarch64.app.tar.gz")
+          fi
+          if gh release download "v${version}" --pattern "pidesk-desktop_${version}_darwin-x86_64.app.tar.gz" --dir release --clobber 2>/dev/null; then
+            args+=(--mac-x64-tar "release/pidesk-desktop_${version}_darwin-x86_64.app.tar.gz")
           fi
           if [[ -n "${RELEASE_NOTES}" ]]; then
             args+=(--notes "${RELEASE_NOTES}")

@@ -94,10 +94,13 @@ npm run release:linux -- "${version:?Set version}" --notes "${notes:-}"
   it publishes atomically via `gh` (draft release + upload all assets -> publish latest)
   and then verifies the public signature, version, size and SHA-256. For a custom SSH
   static host, set `PIDESK_DEPLOY_HOST` and `PIDESK_DEPLOY_DIR`.
-- `.github/workflows/release.yml` builds Linux (`.deb`, `.rpm`), Windows (`.exe`, `.msi`),
-  and macOS Apple Silicon + Intel (`.app.tar.gz`, `.dmg`) on GitHub Actions whenever a
-  matching `v*` tag is pushed (or via `workflow_dispatch`), signing `latest.json` with
-  the `PIDESK_UPDATE_PRIVATE_KEY` repository secret.
+- `.github/workflows/release.yml` builds and publishes Linux (`.deb`, `.rpm`, `pidesk-relay`)
+  and Windows (`.exe`, `.msi`) on GitHub Actions whenever a matching `v*` tag is pushed
+  (or via `workflow_dispatch`), signing `latest.json` with `PIDESK_UPDATE_PRIVATE_KEY`.
+- `.github/workflows/release-macos.yml` runs asynchronously after `Release` and on a
+  2-hour schedule to backfill macOS Apple Silicon + Intel (`.app.tar.gz`, `.dmg`)
+  across `macos-26` / `macos-15` / `macos-26-intel` runner pools, merging them into the
+  target release and re-signing `latest.json` via `scripts/merge-release-assets.mjs`.
 - `--skip-build` reuses an existing deb for the selected version and architecture.
   `--skip-deploy` still updates version files and signs artifacts in `release/update/`.
 - `src/shared/update-config.json` defines the update feed and public key (overridable
