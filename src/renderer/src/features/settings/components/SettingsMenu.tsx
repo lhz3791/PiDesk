@@ -5,9 +5,10 @@ import { useDismissPopover } from "../../../shared/lib/use-dismiss";
 import { isMobileRemote } from "../../../app/bridge-mobile";
 import { useUiStore } from "../../../app/settings-store";
 import { usePiStore } from "../../../app/store";
-import { ChevronRightIcon, GearIcon } from "../../../shared/ui";
+import { ChevronRightIcon, GearIcon, TabTrack } from "../../../shared/ui";
 import { KernelDialog } from "./KernelDialog";
 import { useKernelUpdates } from "../lib/use-kernel-updates";
+import { AppUpdateDialog } from "./AppUpdateDialog";
 import { AppVersionButton, RestartAppButton, useAppUpdate } from "./AppVersionButton";
 import {
 	ContrastIcon,
@@ -42,8 +43,9 @@ export function SettingsMenu() {
 	const cwd = usePiStore((state) => state.cwd);
 	const kernel =
 		activeHarness === "pi" || activeHarness === "opencode" || activeHarness === "codex" ? activeHarness : null;
-	const update = useAppUpdate();
 	const [open, setOpen] = useState(false);
+	const close = useCallback(() => setOpen(false), []);
+	const update = useAppUpdate(close);
 	const [kernelsOpen, setKernelsOpen] = useState(false);
 	const kernels = useKernelUpdates(kernelsOpen && !mobile);
 	const kernelCount = kernels.state.rows.filter((row) => row.status === "available").length;
@@ -56,7 +58,6 @@ export function SettingsMenu() {
 	const [remoteCount, setRemoteCount] = useState(0);
 	const [remoteEnabled, setRemoteEnabled] = useState(false);
 	const ref = useRef<HTMLDivElement | null>(null);
-	const close = useCallback(() => setOpen(false), []);
 	useDismissPopover(open, ref, close);
 
 	useEffect(() => {
@@ -94,7 +95,7 @@ export function SettingsMenu() {
 									<GlobeIcon />
 								</span>
 								<span className="settings-pref-name">{t("app.language")}</span>
-								<div className="settings-choices">
+								<TabTrack className="settings-choices" activeKey={locale}>
 									<button
 										aria-pressed={locale === "zh"}
 										data-active={locale === "zh"}
@@ -109,14 +110,14 @@ export function SettingsMenu() {
 									>
 										{t("app.languageEn")}
 									</button>
-								</div>
+								</TabTrack>
 							</div>
 							<div className="settings-pref">
 								<span className="settings-link-icon">
 									<ContrastIcon />
 								</span>
 								<span className="settings-pref-name">{t("app.theme")}</span>
-								<div className="settings-choices">
+								<TabTrack className="settings-choices" activeKey={`${theme}:${locale}`}>
 									<button
 										aria-pressed={theme === "light"}
 										data-active={theme === "light"}
@@ -133,7 +134,7 @@ export function SettingsMenu() {
 										<MoonIcon />
 										{t("app.themeDark")}
 									</button>
-								</div>
+								</TabTrack>
 							</div>
 						</div>
 					</div>
@@ -196,7 +197,7 @@ export function SettingsMenu() {
 								<GlobeIcon />
 							</span>
 							<span className="settings-pref-name">{t("app.language")}</span>
-							<div className="settings-choices">
+							<TabTrack className="settings-choices" activeKey={locale}>
 								<button
 									aria-pressed={locale === "zh"}
 									data-active={locale === "zh"}
@@ -211,14 +212,14 @@ export function SettingsMenu() {
 								>
 									{t("app.languageEn")}
 								</button>
-							</div>
+							</TabTrack>
 						</div>
 						<div className="settings-pref">
 							<span className="settings-link-icon">
 								<ContrastIcon />
 							</span>
 							<span className="settings-pref-name">{t("app.theme")}</span>
-							<div className="settings-choices">
+							<TabTrack className="settings-choices" activeKey={`${theme}:${locale}`}>
 								<button
 									aria-pressed={theme === "light"}
 									data-active={theme === "light"}
@@ -235,7 +236,7 @@ export function SettingsMenu() {
 									<MoonIcon />
 									{t("app.themeDark")}
 								</button>
-							</div>
+							</TabTrack>
 						</div>
 						<RestartAppButton update={update} installing={Boolean(kernels.state.installing)} />
 					</div>
@@ -256,6 +257,7 @@ export function SettingsMenu() {
 				</span>
 				{t("app.settings")}
 			</button>
+			{update.dialogOpen && update.release && !mobile ? <AppUpdateDialog update={update} /> : null}
 			{kernelsOpen ? <KernelDialog updates={kernels} onClose={() => setKernelsOpen(false)} /> : null}
 			{skillsOpen && kernel ? (
 				<Suspense fallback={null}>

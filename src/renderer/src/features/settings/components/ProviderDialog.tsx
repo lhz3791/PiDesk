@@ -11,7 +11,7 @@ import type {
 
 import { useT } from "../../../i18n";
 import { useEscapeToClose } from "../../../shared/lib/use-dismiss";
-import { DialogBackdrop, PlusIcon } from "../../../shared/ui";
+import { DialogBackdrop, PlusIcon, TabTrack } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
 import { providerOfDefault, type ListedBuiltinProvider } from "../lib/default-model";
 import { ProviderDefaultCard } from "./ProviderDefaultCard";
@@ -188,7 +188,12 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 				) : (
 					<>
 						{config ? (
-							<div className="panel-tabs provider-tabs" role="tablist" aria-label={t("provider.dialogTitle")}>
+							<TabTrack
+								className="panel-tabs provider-tabs"
+								activeKey={tab}
+								role="tablist"
+								aria-label={t("provider.dialogTitle")}
+							>
 								<button
 									className="panel-tab"
 									role="tab"
@@ -207,7 +212,7 @@ export function ProviderDialog({ onClose }: { onClose: () => void }) {
 								>
 									{t("provider.tabBuiltin")}
 								</button>
-							</div>
+							</TabTrack>
 						) : null}
 						<div className="dialog-body">
 							{config ? (

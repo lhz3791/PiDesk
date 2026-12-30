@@ -72,6 +72,17 @@ describe("app layout", () => {
 		expect(rule(".kernel-heading")).toContain("flex-wrap: wrap");
 		expect(rule(".kernel-dialog .dialog-footer > :first-child")).toContain("display: inline-flex");
 	});
+
+	it("keeps update release notes scrollable and legible inside the update dialog", () => {
+		expect(rule(".update-dialog")).toContain("width: min(460px, 92vw)");
+		expect(rule(".update-dialog-head")).toContain("flex-wrap: wrap");
+		expect(rule(".update-dialog-version")).toContain("color: var(--accent)");
+		expect(rule(".update-dialog-version")).toContain("background: var(--accent-soft)");
+		const notes = rule(".update-notes");
+		expect(notes).toContain("overflow-y: auto");
+		expect(notes).toContain("background: var(--bg-sunken)");
+		expect(notes).toContain("user-select: text");
+	});
 	it("animates the incoming viewport independently of history and respects reduced motion", () => {
 		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
 		expect(motion).toMatch(
@@ -389,8 +400,8 @@ describe("composer pickers", () => {
 	});
 
 	it("aligns the composer icons with the model and level labels", () => {
-		expect(rule(".session-config-control > button span")).toContain("line-height: 16px");
-		expect(rule(".session-config-control > button span")).toContain("padding-block-start: 2px");
+		expect(rule(".session-config-control > button")).toContain("line-height: 1.4");
+		expect(rule(".session-config-control > button span")).not.toMatch(/padding-block-start|padding-top/);
 		for (const selector of [".session-config-control > button", ".codex-fast-mode", ".send-button"]) {
 			expect(rule(selector)).toContain("align-items: center");
 		}
@@ -1015,7 +1026,8 @@ describe("settings app update", () => {
 	);
 
 	it("keeps the update check mounted and the availability dot on the gear when settings close", () => {
-		expect(settings).toMatch(/const update = useAppUpdate\(\);[\s\S]*settings-menu[\s\S]*\{open \?/);
+		expect(settings).toMatch(/const update = useAppUpdate\([^)]*\);[\s\S]*settings-menu[\s\S]*\{open \?/);
+		expect(settings).toContain("<AppUpdateDialog update={update} />");
 		expect(settings).toContain("const indicator = update.available ?? (kernelCount");
 		expect(settings).toMatch(/<GearIcon \/>\s*\{indicator \? <span className="settings-update-dot"/);
 		expect(rule(".settings-gear")).toContain("position: relative");
@@ -1452,27 +1464,28 @@ describe("split view layout", () => {
 		);
 	});
 
-	it("marks the selected pane only through its title bar", () => {
-		// A ring around the whole cell marked the transcript rather than the session
-		// and fought the tinted header beside it; the track's own 1px gap already
-		// separates the panes, so the title band is the single cue that moves with
-		// the swap.
+	it("frames each split pane as an independent card and highlights the focused active card", () => {
+		expect(rule(".main:has(.split-grid)")).toContain("border: none");
+		expect(rule(".main:has(.split-grid)")).toContain("background: transparent");
+		const grid = rule(".split-grid");
+		expect(grid).toContain("gap: 6px");
+		expect(grid).toContain("background: transparent");
+		const pane = rule(".split-pane");
+		expect(pane).toContain("border-radius: 13px");
+		expect(pane).toContain("border: 1px solid var(--border)");
+		expect(pane).toContain("overflow: hidden");
+		expect(rule('.split-pane:not([data-active="true"])')).toContain("opacity: 0.82");
 		expect(css).not.toMatch(/\.split-pane\[data-active="true"\]::(after|before)/);
-		// The tint lives behind the focused flag as well as the active cell: a window
-		// whose user clicked a rail is not going to type in this column either.
-		const head = rule('.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-head');
-		// The rail's open-row cue, reused verbatim: the same quiet tint and the same
-		// 2px accent bar on the left edge, so the two places read as one selection.
-		expect(head).toContain("var(--accent-soft-weak)");
-		const bar = rule('.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-head::before');
-		expect(bar).toContain("var(--accent)");
-		expect(bar).toContain("width: 2px");
-		expect(bar).toMatch(/left:\s*0/);
-		// The rail's bar is inset from the row's top and bottom edges; a band's own
-		// bar has to match or the two cues stop looking like the same thing.
-		expect(bar).toMatch(/top:\s*8px/);
-		expect(bar).toMatch(/bottom:\s*8px/);
-		expect(head).not.toMatch(/box-shadow/);
+		expect(css).not.toContain(".split-pane-head::before");
+		const active = rule('.split-grid[data-focused="true"] .split-pane[data-active="true"]');
+		expect(active).toContain("border-color: var(--accent-border-strong)");
+		expect(active).toContain("var(--accent-soft)");
+		expect(rule('.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-head')).toContain(
+			"background: var(--bg-elevated)",
+		);
+		expect(rule('.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-name')).toContain(
+			"font-weight: 600",
+		);
 		expect(css).not.toMatch(/\n\.split-pane\[data-active="true"\] \.split-pane-head/);
 		const split = readFileSync(
 			fileURLToPath(new URL("../src/renderer/src/features/split/components/SplitPanes.tsx", import.meta.url)),
@@ -1612,6 +1625,36 @@ describe("soft surface transitions", () => {
 		for (const selector of [".panel-tabs", ".settings-choices", ".mcp-exposure", ".provider-apis"]) {
 			expect(rule(selector), selector).toContain("padding: 3px");
 			expect(rule(selector), selector).toContain("border-radius: calc(var(--button-radius) + 3px)");
+		}
+	});
+
+	it("glides a shared sliding indicator behind segmented tabs and respects reduced motion", () => {
+		expect(rule(".tab-track")).toContain("position: relative");
+		expect(rule(".tab-track > :not(.tab-indicator)")).toContain("z-index: 1");
+		const indicator = rule(".tab-indicator");
+		expect(indicator).toContain("position: absolute");
+		expect(indicator).toContain("border-radius: var(--button-radius)");
+		expect(indicator).toContain("pointer-events: none");
+		expect(indicator).toContain("opacity: 0");
+		expect(rule('.tab-track[data-sliding="true"] > .tab-indicator')).toContain("opacity: 1");
+		expect(rule(".session-options-choices > .tab-indicator")).toContain("background: var(--segment-selected)");
+		expect(
+			rule('.session-options-choices[data-sliding="true"] > .session-options-choice:has(input:checked)'),
+		).toContain("background: transparent");
+		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
+		expect(motion).toMatch(/\.tab-indicator\[data-animate="true"\]\s*\{[\s\S]*?transition:[\s\S]*?transform 320ms/);
+		expect(motion).toMatch(/\.session-options-choice\s*\{\s*transition: color 260ms ease/);
+		for (const relativePath of [
+			"../src/renderer/src/features/models/components/HarnessOptionControl.tsx",
+			"../src/renderer/src/features/models/components/ModelScopeTabs.tsx",
+			"../src/renderer/src/features/settings/components/ProviderDialog.tsx",
+			"../src/renderer/src/features/settings/components/ProviderForm.tsx",
+			"../src/renderer/src/features/settings/components/McpServerForm.tsx",
+			"../src/renderer/src/features/settings/components/SettingsMenu.tsx",
+			"../src/renderer/src/features/viewer/components/DiffView.tsx",
+		]) {
+			const source = readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+			expect(source, relativePath).toContain("<TabTrack");
 		}
 	});
 

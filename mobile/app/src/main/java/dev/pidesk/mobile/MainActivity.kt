@@ -63,8 +63,17 @@ class MainActivity : ComponentActivity() {
                 var refreshingHosts by remember { mutableStateOf(false) }
                 var updateChecking by remember { mutableStateOf(false) }
                 var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
+                var showUpdateDialog by remember { mutableStateOf(false) }
                 var updateDownloading by remember { mutableStateOf(false) }
                 var updateProgress by remember { mutableStateOf(0f) }
+                val updatePrefs = remember { getSharedPreferences("pidesk_updates", MODE_PRIVATE) }
+
+                val dismissUpdateDialog: () -> Unit = {
+                    availableUpdate?.version?.let { version ->
+                        updatePrefs.edit().putString("dismissed_version", version).apply()
+                    }
+                    showUpdateDialog = false
+                }
 
                 val checkUpdateSilent: () -> Unit = {
                     if (!updateChecking && !updateDownloading) {
@@ -73,10 +82,18 @@ class MainActivity : ComponentActivity() {
                             val result = AppUpdater.checkUpdate()
                             updateChecking = false
                             when (result) {
-                                is UpdateCheckResult.Available -> availableUpdate = result.update
+                                is UpdateCheckResult.Available -> {
+                                    availableUpdate = result.update
+                                    if (updatePrefs.getString("dismissed_version", null) != result.update.version) {
+                                        showUpdateDialog = true
+                                    }
+                                }
                                 is UpdateCheckResult.UpToDate,
                                 is UpdateCheckResult.Unavailable,
-                                -> availableUpdate = null
+                                -> {
+                                    availableUpdate = null
+                                    showUpdateDialog = false
+                                }
                                 is UpdateCheckResult.Error -> Unit
                             }
                         }
@@ -177,10 +194,16 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             },
-                            hasUpdate = availableUpdate != null,
+                            availableUpdate = availableUpdate,
+                            showUpdateDialog = showUpdateDialog,
                             downloadingUpdate = updateDownloading,
                             updateProgress = updateProgress,
-                            onStartUpdate = startUpdate,
+                            onOpenUpdateDialog = { if (availableUpdate != null) showUpdateDialog = true },
+                            onDismissUpdateDialog = dismissUpdateDialog,
+                            onStartUpdate = {
+                                showUpdateDialog = false
+                                startUpdate()
+                            },
                         )
                     }
                     composable("qr") {

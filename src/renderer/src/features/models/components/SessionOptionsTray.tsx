@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
 import type { HarnessConfigOption, HarnessId, SessionState, ThinkingLevel } from "@shared/protocol/types";
@@ -7,7 +7,7 @@ import { usePiStore } from "../../../app/store";
 import { useT } from "../../../i18n";
 import type { MessageKey } from "../../../i18n/messages";
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
-import { Icon } from "../../../shared/ui";
+import { Icon, TAB_SETTLE_MS, prefersReducedMotion } from "../../../shared/ui";
 import {
 	isPermissionOption,
 	isPickerOption,
@@ -94,9 +94,22 @@ export const SessionOptionsTray = memo(function SessionOptionsTray({
 
 	const [open, setOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
+	const [pendingValues, setPendingValues] = useState<Record<string, string>>({});
 	const ref = useRef<HTMLDivElement | null>(null);
-	const close = useCallback(() => setOpen(false), []);
+	const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const clearCloseTimer = useCallback(() => {
+		if (closeTimer.current !== null) {
+			clearTimeout(closeTimer.current);
+			closeTimer.current = null;
+		}
+	}, []);
+	const close = useCallback(() => {
+		clearCloseTimer();
+		setPendingValues({});
+		setOpen(false);
+	}, [clearCloseTimer]);
 	useDismissPopover(open, ref, close);
+	useEffect(() => clearCloseTimer, [clearCloseTimer]);
 
 	const sections = useMemo(
 		() =>
@@ -109,6 +122,15 @@ export const SessionOptionsTray = memo(function SessionOptionsTray({
 				t,
 			}),
 		[activeHarness, session, thinkingLevels, configOptions, permissionsOnly, t],
+	);
+
+	const displaySections = useMemo(
+		() =>
+			sections.map((section) => {
+				const pending = pendingValues[section.id];
+				return pending && pending !== section.currentValue ? { ...section, currentValue: pending } : section;
+			}),
+		[sections, pendingValues],
 	);
 
 	if (sections.length === 0) return null;
@@ -124,15 +146,40 @@ export const SessionOptionsTray = memo(function SessionOptionsTray({
 		.join(" · ");
 
 	const handleSelect = (sectionId: string, value: string) => {
-		if (open && sections.length === 1) close();
+		const previous = pendingValues[sectionId] ?? sections.find((section) => section.id === sectionId)?.currentValue;
+		if (open) {
+			if (sections.length === 1) {
+				if (value === previous || prefersReducedMotion()) {
+					close();
+				} else {
+					setPendingValues((prev) => ({ ...prev, [sectionId]: value }));
+					clearCloseTimer();
+					closeTimer.current = setTimeout(close, TAB_SETTLE_MS);
+				}
+			} else {
+				setPendingValues((prev) => ({ ...prev, [sectionId]: value }));
+			}
+		}
+		const clearPending = () =>
+			setPendingValues((prev) => {
+				if (prev[sectionId] !== value) return prev;
+				const next = { ...prev };
+				delete next[sectionId];
+				return next;
+			});
 		if (activeHarness === "pi" && sectionId === "thinking") {
-			void setThinkingLevel(value as ThinkingLevel).catch((error) => pushNotice("error", errorMessage(error)));
+			void setThinkingLevel(value as ThinkingLevel)
+				.catch((error) => pushNotice("error", errorMessage(error)))
+				.finally(clearPending);
 			return;
 		}
 		if (sectionId === "sessionPermissions") setSaving(true);
 		void setConfigOption(sectionId, value)
 			.catch((error) => pushNotice("error", errorMessage(error)))
-			.finally(() => setSaving(false));
+			.finally(() => {
+				if (sectionId === "sessionPermissions") setSaving(false);
+				clearPending();
+			});
 	};
 
 	return (
@@ -164,7 +211,7 @@ export const SessionOptionsTray = memo(function SessionOptionsTray({
 				>
 					{permissionsOnly ? <ShieldIcon warning={warning} /> : <SlidersIcon />}
 				</button>
-				{open ? <SessionOptionsTrayPanel sections={sections} label={label} onSelect={handleSelect} /> : null}
+				{open ? <SessionOptionsTrayPanel sections={displaySections} label={label} onSelect={handleSelect} /> : null}
 			</div>
 		</>
 	);

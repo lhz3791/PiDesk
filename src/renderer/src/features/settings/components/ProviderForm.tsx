@@ -5,7 +5,7 @@ import { presentErrorText } from "../../../shared/lib/error-display";
 import type { ModelApi, ModelProviderInput, ModelProviderSummary } from "@shared/protocol/types";
 
 import { useT, type MessageKey } from "../../../i18n";
-import { CrossIcon } from "../../../shared/ui";
+import { CrossIcon, TabTrack } from "../../../shared/ui";
 import { submitOnEnter } from "../../../shared/lib/submit-on-enter";
 import {
 	API_OPTIONS,
@@ -212,7 +212,7 @@ export function ProviderForm({
 				</label>
 				<div className="mcp-field">
 					<span>{t("provider.api")}</span>
-					<div className="provider-apis">
+					<TabTrack className="provider-apis" activeKey={api}>
 						{API_OPTIONS.map((option) => (
 							<button
 								key={option}
@@ -224,7 +224,7 @@ export function ProviderForm({
 								{t(API_LABELS[option])}
 							</button>
 						))}
-					</div>
+					</TabTrack>
 				</div>
 				<label className="mcp-field">
 					<span>{t("provider.apiKey")}</span>
@@ -243,7 +243,7 @@ export function ProviderForm({
 				</label>
 				<div className="mcp-field">
 					<span>{t("provider.authHeader")}</span>
-					<div className="settings-choices" title={t("provider.authHeaderHint")}>
+					<TabTrack className="settings-choices" activeKey={authHeader} title={t("provider.authHeaderHint")}>
 						<button
 							type="button"
 							aria-pressed={!authHeader}
@@ -260,7 +260,7 @@ export function ProviderForm({
 						>
 							{t("provider.authHeaderBearer")}
 						</button>
-					</div>
+					</TabTrack>
 				</div>
 
 				<div className="mcp-field">

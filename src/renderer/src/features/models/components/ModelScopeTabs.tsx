@@ -1,4 +1,5 @@
 import { useT } from "../../../i18n";
+import { TabTrack } from "../../../shared/ui";
 import type { ModelTab } from "../lib/models";
 
 export function ModelScopeTabs({
@@ -12,7 +13,7 @@ export function ModelScopeTabs({
 }) {
 	const t = useT();
 	return (
-		<div className="panel-tabs picker-scope" role="tablist" aria-label={t("composer.model")}>
+		<TabTrack className="panel-tabs picker-scope" activeKey={tab} role="tablist" aria-label={t("composer.model")}>
 			{(["scoped", "all"] as const).map((value) => (
 				<button
 					key={value}
@@ -36,6 +37,6 @@ export function ModelScopeTabs({
 					{value === "scoped" ? t("picker.preferred") : t("picker.all")}
 				</button>
 			))}
-		</div>
+		</TabTrack>
 	);
 }

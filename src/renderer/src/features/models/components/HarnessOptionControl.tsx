@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { useDismissPopover } from "../../../shared/lib/use-dismiss";
-import { ChevronDownIcon } from "../../../shared/ui";
+import { ChevronDownIcon, TAB_SETTLE_MS, TabTrack, prefersReducedMotion } from "../../../shared/ui";
 
 export interface SessionOptionChoice {
 	value: string;
@@ -21,13 +21,24 @@ type SelectOption = (sectionId: string, value: string) => void;
 /** Desktop shows one trigger per section. The narrow tray groups the same sections together. */
 export function HarnessOptionControl({ section, onSelect }: { section: SessionOptionSection; onSelect: SelectOption }) {
 	const [open, setOpen] = useState(false);
+	const [pendingValue, setPendingValue] = useState<string>();
 	const ref = useRef<HTMLDivElement | null>(null);
 	const trigger = useRef<HTMLButtonElement | null>(null);
+	const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const clearCloseTimer = useCallback(() => {
+		if (closeTimer.current !== null) {
+			clearTimeout(closeTimer.current);
+			closeTimer.current = null;
+		}
+	}, []);
 	const close = useCallback(() => {
+		clearCloseTimer();
+		setPendingValue(undefined);
 		setOpen(false);
 		trigger.current?.focus({ preventScroll: true });
-	}, []);
+	}, [clearCloseTimer]);
 	useDismissPopover(open, ref, close);
+	useEffect(() => clearCloseTimer, [clearCloseTimer]);
 	useEffect(() => {
 		if (!open) return;
 		const current =
@@ -37,7 +48,8 @@ export function HarnessOptionControl({ section, onSelect }: { section: SessionOp
 		current?.scrollIntoView({ block: "nearest" });
 	}, [open]);
 
-	const current = section.choices.find((choice) => choice.value === section.currentValue);
+	const activeValue = pendingValue ?? section.currentValue;
+	const current = section.choices.find((choice) => choice.value === activeValue);
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		const { key, target } = event;
 		if (!open) {
@@ -84,11 +96,18 @@ export function HarnessOptionControl({ section, onSelect }: { section: SessionOp
 			</button>
 			{open ? (
 				<SessionOptionsTrayPanel
-					sections={[section]}
+					sections={[{ ...section, currentValue: activeValue }]}
 					label={section.name}
 					onSelect={(id, value) => {
-						close();
 						onSelect(id, value);
+						if (value === activeValue || prefersReducedMotion()) {
+							close();
+							return;
+						}
+						// Hold the single-section popover briefly so the active pill finishes gliding.
+						setPendingValue(value);
+						clearCloseTimer();
+						closeTimer.current = setTimeout(close, TAB_SETTLE_MS);
 					}}
 				/>
 			) : null}
@@ -121,14 +140,20 @@ export function SessionOptionsTrayPanel({
 								{!selected ? <span className="session-options-value">{section.currentValue}</span> : null}
 							</div>
 							{section.choices.length > 0 ? (
-								<div
+								<TabTrack
 									className="session-options-choices"
+									activeKey={section.currentValue}
 									role="radiogroup"
 									aria-labelledby={group}
 									data-compact={section.choices.every((choice) => choice.name.length <= 2) || undefined}
 								>
 									{section.choices.map((choice) => (
-										<label key={choice.value} className="session-options-choice" title={choice.description}>
+										<label
+											key={choice.value}
+											className="session-options-choice"
+											data-active={choice.value === section.currentValue || undefined}
+											title={choice.description}
+										>
 											<input
 												type="radio"
 												name={group}
@@ -139,7 +164,7 @@ export function SessionOptionsTrayPanel({
 											<span>{choice.name}</span>
 										</label>
 									))}
-								</div>
+								</TabTrack>
 							) : null}
 						</div>
 					);

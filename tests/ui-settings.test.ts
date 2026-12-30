@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { usePiStore } from "../src/renderer/src/app/store";
+import { AppUpdateDialog, parseReleaseNotes } from "../src/renderer/src/features/settings/components/AppUpdateDialog";
 import { AppVersionButton, RestartAppButton } from "../src/renderer/src/features/settings/components/AppVersionButton";
 import { SettingsMenu } from "../src/renderer/src/features/settings/components/SettingsMenu";
 import { sessionsIdle } from "../src/renderer/src/features/settings/lib/kernel-idle";
@@ -115,5 +116,58 @@ describe("PiDesk updates", () => {
 		const failed = render({ available: "发现新版本 0.4.0", feedback: { message: "update.failed", detail: "Offline" } });
 		expect(failed).toContain('title="Offline">更新失败</button>');
 		expect(failed).not.toContain("立即更新");
+	});
+
+	it("parses release notes and shows version details, notes, progress and errors in the update dialog", () => {
+		expect(parseReleaseNotes("## 新增\n- 滑动切换动画\n- 中继分片上传\n\n修复已知问题")).toEqual([
+			{ kind: "heading", text: "新增" },
+			{ kind: "list", items: ["滑动切换动画", "中继分片上传"] },
+			{ kind: "paragraph", text: "修复已知问题" },
+		]);
+		expect(parseReleaseNotes("   ")).toEqual([]);
+
+		const renderDialog = (overrides: Partial<ComponentProps<typeof AppUpdateDialog>["update"]> = {}) =>
+			renderToStaticMarkup(
+				createElement(AppUpdateDialog, {
+					update: {
+						release: {
+							status: "available",
+							current: "0.5.6",
+							latest: "0.5.7",
+							notes: "- 修复按钮对齐\n- 增加更新弹窗",
+							publishedAt: "2026-12-30T00:00:00Z",
+							size: 18 * 1024 * 1024,
+						},
+						busy: null,
+						feedback: null,
+						install: async () => {},
+						closeDialog: () => {},
+						...overrides,
+					},
+				}),
+			);
+
+		const html = renderDialog();
+		expect(html).toContain("发现新版本");
+		expect(html).toContain("v0.5.6 → v0.5.7");
+		expect(html).toContain("发布于 2026-12-30");
+		expect(html).toContain("18.0 MB");
+		expect(html).toContain("<li>修复按钮对齐</li>");
+		expect(html).toContain("<li>增加更新弹窗</li>");
+		expect(html).toContain(">稍后</button>");
+		expect(html).toContain(">立即更新</button>");
+
+		const emptyNotes = renderDialog({
+			release: { status: "available", current: "0.5.6", latest: "0.5.7" },
+		});
+		expect(emptyNotes).toContain("本次更新未附带详细说明。");
+
+		const installing = renderDialog({ busy: "update.installing" });
+		expect(installing).toContain(">正在安装…</button>");
+		expect(installing).toMatch(/disabled=""[^>]*>稍后</);
+
+		const failed = renderDialog({ feedback: { message: "update.failed", detail: "Network error" } });
+		expect(failed).toContain('role="alert"');
+		expect(failed).toContain("更新失败: Network error");
 	});
 });

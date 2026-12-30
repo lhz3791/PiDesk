@@ -1182,6 +1182,61 @@ aside:has(> .panel-resizer[data-dragging]) {
 	}
 }
 
+/* Shared sliding indicator for segmented controls and pill tab bars. */
+.tab-track {
+	position: relative;
+	isolation: isolate;
+}
+
+.tab-track > :not(.tab-indicator) {
+	position: relative;
+	z-index: 1;
+}
+
+.tab-indicator {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 0;
+	border-radius: var(--button-radius);
+	background: var(--bg-elevated);
+	box-shadow: 0 1px 2px var(--shadow);
+	opacity: 0;
+	pointer-events: none;
+}
+
+.tab-track[data-sliding="true"] > .tab-indicator {
+	opacity: 1;
+}
+
+.tab-track[data-sliding="true"] > :is(.panel-tab, button)[data-active="true"] {
+	background: transparent;
+	box-shadow: none;
+}
+
+.session-options-choices > .tab-indicator {
+	background: var(--segment-selected);
+	box-shadow: none;
+}
+
+.session-options-choices[data-sliding="true"] > .session-options-choice:has(input:checked) {
+	background: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.tab-indicator[data-animate="true"] {
+		transition:
+			transform 320ms cubic-bezier(0.25, 0.85, 0.3, 1),
+			width 320ms cubic-bezier(0.25, 0.85, 0.3, 1),
+			height 320ms cubic-bezier(0.25, 0.85, 0.3, 1);
+	}
+
+	.tab-track > :not(.tab-indicator),
+	.session-options-choice {
+		transition: color 260ms ease;
+	}
+}
+
 /* Segmented controls used in settings. */
 .panel-tabs {
 	display: flex;
@@ -2024,6 +2079,18 @@ aside:has(> .panel-resizer[data-dragging]) {
 	box-shadow: 0 1px 4px var(--sheen);
 }
 
+/* Split mode drops the outer frame so each pane reads as an independent card. */
+.main:has(.split-grid) {
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+}
+
+.main:has(.split-grid) .composer {
+	padding: 8px 0 0;
+}
+
 .sidebar[data-collapsed="true"] + .main {
 	margin-left: 8px;
 }
@@ -2468,15 +2535,16 @@ span.pill {
 	display: none;
 }
 
-/* Split view: the active column plus up to three panes. The grid owns the height
-   the single transcript had; each cell scrolls on its own, so a long answer in
-   one session cannot push another pane out of the window. */
+/* Split view: independent rounded pane cards separated by shell gaps so each
+   session reads as its own surface and the active pane highlights cleanly
+   without clipping against the outer window radius. */
 .split-grid {
 	display: grid;
 	flex: 1 1 0;
 	min-height: 0;
-	gap: 1px;
-	background: var(--border);
+	gap: 6px;
+	padding: 1px;
+	background: transparent;
 }
 
 .split-grid[data-panes="2"] {
@@ -2499,7 +2567,18 @@ span.pill {
 	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
+	border-radius: 13px;
+	border: 1px solid var(--border);
+	overflow: hidden;
 	background: var(--bg);
+}
+
+.split-pane:not([data-active="true"]) {
+	opacity: 0.82;
+}
+
+.split-pane:not([data-active="true"]):hover {
+	opacity: 1;
 }
 
 .split-pane-head {
@@ -2533,32 +2612,31 @@ span.pill {
 	box-shadow: inset -2px 0 0 var(--accent);
 }
 
-/* The main column's band speaks the session rail's language for its open row:
-   the same quiet tint under the same 2px accent bar on the left edge, so "this is
-   the one" is one cue in both places. The bar is drawn on the band rather than
-   around the cell: a ring drew the eye to the transcript instead of the session.
-   The tint is also a claim about where typing goes, so it steps down as soon as
-   the user turns away from the column to one of the rails, which belong to the
-   same window but are not where typing goes. Either way the column is only
-   another pane until the user comes back, and the grid reads as four equal
-   cells. */
-.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-head {
-	position: relative;
-	background: var(--accent-soft-weak);
+/* Match the composer card's focus ring on the active pane card while the main
+   column owns keyboard focus; stepping into a side rail drops the highlight so
+   every pane reads as equal until the user returns. */
+.split-grid[data-focused="true"] .split-pane[data-active="true"] {
+	border-color: var(--accent-border-strong);
+	box-shadow:
+		0 0 0 1px var(--accent-soft),
+		0 4px 14px var(--sheen);
 }
 
-.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-head::before {
-	content: "";
-	position: absolute;
-	left: 0;
-	top: 8px;
-	bottom: 8px;
-	width: 2px;
-	border-radius: 2px;
-	background: var(--accent);
-	/* The bar lies over the band's left edge, so it must not swallow the drag or
-	   the clicks the header handles. */
-	pointer-events: none;
+.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-head {
+	background: var(--bg-elevated);
+}
+
+.split-grid[data-focused="true"] .split-pane[data-active="true"] .split-pane-name {
+	font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.split-pane {
+		transition:
+			border-color 160ms ease,
+			box-shadow 160ms ease,
+			opacity 160ms ease;
+	}
 }
 
 .split-pane-title {
@@ -5610,13 +5688,12 @@ button.usage-row:hover {
 	min-width: 0;
 	padding: 0 7px;
 	font-size: var(--font-ui);
+	line-height: 1.4;
 	color: var(--text-muted);
 }
 
-/* Centre the painted glyphs of the Latin and CJK labels against the adjacent icons. */
+/* Share .strip-button's line-height with no top offset so labels align with chevrons and the fast-mode bolt. */
 .session-config-control > button span {
-	line-height: 16px;
-	padding-block-start: 2px;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -6165,6 +6242,92 @@ button.usage-row:hover {
 .switch:disabled {
 	opacity: 0.5;
 	cursor: not-allowed;
+}
+
+/* ---------- app updates ---------- */
+
+.update-dialog {
+	width: min(460px, 92vw);
+}
+
+.update-dialog-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding-bottom: 10px;
+}
+
+.update-dialog-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	color: var(--text);
+}
+
+.update-dialog-title .ui-icon {
+	color: var(--accent);
+}
+
+.update-dialog-version {
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-family: var(--mono);
+	font-size: 11px;
+	font-weight: 500;
+}
+
+.update-dialog-meta {
+	font-size: var(--font-caption);
+	color: var(--text-faint);
+}
+
+.update-notes-label {
+	font-size: var(--font-caption);
+	font-weight: 600;
+	color: var(--text-muted);
+}
+
+.update-notes {
+	max-height: min(46vh, 320px);
+	overflow-y: auto;
+	padding: 10px 12px;
+	border-radius: 10px;
+	border: 1px solid var(--border);
+	background: var(--bg-sunken);
+	color: var(--text);
+	font-size: var(--font-ui);
+	line-height: 1.55;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	user-select: text;
+}
+
+.update-notes-heading {
+	font-weight: 600;
+	color: var(--text);
+}
+
+.update-notes-list {
+	margin: 0;
+	padding-left: 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.update-notes-paragraph,
+.update-notes-empty {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.update-notes-empty {
+	color: var(--text-faint);
 }
 
 /* ---------- kernel updates ---------- */

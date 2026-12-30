@@ -5,6 +5,7 @@ import type { HarnessId } from "@shared/domain/harness";
 import type { McpConfig, McpExposure, McpServerInput, McpServerSummary, McpTransport } from "@shared/protocol/types";
 
 import { useT, type MessageKey } from "../../../i18n";
+import { TabTrack } from "../../../shared/ui";
 import { submitOnEnter } from "../../../shared/lib/submit-on-enter";
 import { formatArgs, formatPairs, parseArgs, parsePairs, parseToolExposure } from "../lib/mcp-form";
 
@@ -129,7 +130,7 @@ export function McpServerForm({
 				</label>
 				<div className="mcp-field">
 					<span>{t("mcp.transport")}</span>
-					<div className="settings-choices">
+					<TabTrack className="settings-choices" activeKey={transport}>
 						<button
 							aria-pressed={transport === "stdio"}
 							data-active={transport === "stdio"}
@@ -144,13 +145,13 @@ export function McpServerForm({
 						>
 							{t("mcp.http")}
 						</button>
-					</div>
+					</TabTrack>
 				</div>
 				{isPi ? (
 					<>
 						<div className="mcp-field">
 							<span>{t("mcp.exposure")}</span>
-							<div className="mcp-exposure">
+							<TabTrack className="mcp-exposure" activeKey={exposure}>
 								{EXPOSURE_OPTIONS.map((option) => (
 									<button
 										key={option.mode}
@@ -162,7 +163,7 @@ export function McpServerForm({
 										{t(option.label)}
 									</button>
 								))}
-							</div>
+							</TabTrack>
 						</div>
 						<label className="mcp-field">
 							<span>{t("mcp.toolExposure")}</span>

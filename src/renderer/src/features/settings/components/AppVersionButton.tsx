@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { errorMessage } from "@shared/domain/errors";
 import { presentError } from "../../../shared/lib/error-display";
 import type { AppUpdateCheckResult } from "@shared/protocol/types";
 
+import { isMobileRemote } from "../../../app/bridge-mobile";
 import { usePiStore } from "../../../app/store";
 import { useT, type MessageKey } from "../../../i18n";
 import { RefreshIcon } from "../../../shared/ui";
@@ -16,22 +17,52 @@ interface Feedback {
 	detail?: string;
 }
 
+const DISMISSED_UPDATE_KEY = "pidesk.dismissedUpdateVersion";
+
+function readDismissedVersion(): string | null {
+	try {
+		return typeof localStorage !== "undefined" ? localStorage.getItem(DISMISSED_UPDATE_KEY) : null;
+	} catch {
+		return null;
+	}
+}
+
+function writeDismissedVersion(version: string) {
+	try {
+		if (typeof localStorage !== "undefined") localStorage.setItem(DISMISSED_UPDATE_KEY, version);
+	} catch {
+		// Private webviews may reject storage; dismissing still works for this session.
+	}
+}
+
 /** The gear stays mounted when the popover closes, so it owns the startup
- * check, the update indicator and any installation in progress. */
-export function useAppUpdate() {
+ * check, the update indicator, the release-notes dialog and any installation in progress. */
+export function useAppUpdate(onDialogOpen?: () => void) {
 	const t = useT();
 	const [available, setAvailable] = useState<AppUpdateCheckResult | null>(null);
+	const [dialogOpen, setDialogOpen] = useState(false);
 	const [busy, setBusy] = useState<Busy | null>(null);
 	const [feedback, setFeedback] = useState<Feedback | null>(null);
 	const manualCheck = useRef(false);
+	const onDialogOpenRef = useRef(onDialogOpen);
+	useEffect(() => {
+		onDialogOpenRef.current = onDialogOpen;
+	}, [onDialogOpen]);
 
 	useEffect(() => {
+		if (isMobileRemote()) return;
 		let cancelled = false;
 		void window.pi
 			.checkAppUpdate()
 			.then((result) => {
 				// A slow startup response must not overwrite a newer manual check.
-				if (!cancelled && !manualCheck.current && result.status === "available") setAvailable(result);
+				if (!cancelled && !manualCheck.current && result.status === "available") {
+					setAvailable(result);
+					if (result.latest && readDismissedVersion() !== result.latest) {
+						onDialogOpenRef.current?.();
+						setDialogOpen(true);
+					}
+				}
 			})
 			.catch(() => {
 				// Startup is best effort. A manual check reports the error inline.
@@ -47,12 +78,25 @@ export function useAppUpdate() {
 		return () => clearTimeout(timer);
 	}, [feedback]);
 
+	const openDialog = useCallback(() => {
+		setFeedback(null);
+		onDialogOpenRef.current?.();
+		setDialogOpen(true);
+	}, []);
+
+	const closeDialog = useCallback(() => {
+		if (available?.latest) writeDismissedVersion(available.latest);
+		setDialogOpen(false);
+	}, [available]);
+
 	const check = async () => {
 		manualCheck.current = true;
 		setBusy("update.checking");
 		const result = await window.pi.checkAppUpdate();
 		if (result.status === "available") {
 			setAvailable(result);
+			onDialogOpenRef.current?.();
+			setDialogOpen(true);
 		} else {
 			const messages = {
 				"up-to-date": "update.upToDate",
@@ -65,19 +109,25 @@ export function useAppUpdate() {
 	};
 
 	const install = async () => {
+		if (busy) return;
+		setFeedback(null);
 		setBusy("update.installing");
-		const outcome = await window.pi.installAppUpdate();
-		if (!outcome.ok) {
-			if (outcome.code === "busy") setFeedback({ message: "update.busy" });
-			else if (outcome.code === "unsupported") setFeedback({ message: "update.unsupported" });
-			else setFeedback({ message: "update.failed", detail: outcome.error });
+		try {
+			const outcome = await window.pi.installAppUpdate();
+			if (!outcome.ok) {
+				if (outcome.code === "busy") setFeedback({ message: "update.busy" });
+				else if (outcome.code === "unsupported") setFeedback({ message: "update.unsupported" });
+				else setFeedback({ message: "update.failed", detail: outcome.error });
+				setBusy(null);
+				return;
+			}
+			setBusy("update.restarting");
+			await new Promise((resolve) => setTimeout(resolve, 600));
+			await window.pi.restartForUpdate();
+		} catch (cause) {
 			setBusy(null);
-			return;
+			setFeedback({ message: "update.failed", detail: presentError(errorMessage(cause))?.message });
 		}
-		setAvailable(null);
-		setBusy("update.restarting");
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		await window.pi.restartForUpdate();
 	};
 
 	const activate = async (action: "update" | "restart") => {
@@ -87,8 +137,11 @@ export function useAppUpdate() {
 			if (action === "restart") {
 				setBusy("restart");
 				await window.pi.restartForUpdate();
-			} else if (available) await install();
-			else await check();
+			} else if (available) {
+				openDialog();
+			} else {
+				await check();
+			}
 		} catch (cause) {
 			setBusy(null);
 			if (action === "restart") usePiStore.getState().pushNotice("error", t("app.restartFailed"), errorMessage(cause));
@@ -98,19 +151,20 @@ export function useAppUpdate() {
 
 	return {
 		available: available ? t("update.available", { version: available.latest ?? "?" }) : null,
+		release: available,
+		dialogOpen,
+		openDialog,
+		closeDialog,
 		busy,
 		feedback,
 		activate,
+		install,
 	};
 }
 
-export function RestartAppButton({
-	update,
-	installing,
-}: {
-	update: ReturnType<typeof useAppUpdate>;
-	installing: boolean;
-}) {
+type AppUpdateButtonState = Pick<ReturnType<typeof useAppUpdate>, "available" | "busy" | "feedback" | "activate">;
+
+export function RestartAppButton({ update, installing }: { update: AppUpdateButtonState; installing: boolean }) {
 	const t = useT();
 	const idle = usePiStore(sessionsIdle);
 	const restarting = update.busy === "restart";
@@ -131,7 +185,7 @@ export function RestartAppButton({
 	);
 }
 
-export function AppVersionButton({ version, update }: { version?: string; update: ReturnType<typeof useAppUpdate> }) {
+export function AppVersionButton({ version, update }: { version?: string; update: AppUpdateButtonState }) {
 	const t = useT();
 	const { available, busy, feedback, activate } = update;
 	const progress = busy === "restart" ? null : busy;

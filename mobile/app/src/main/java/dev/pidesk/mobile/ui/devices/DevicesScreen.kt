@@ -13,11 +13,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -52,10 +55,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.pidesk.mobile.BuildConfig
 import dev.pidesk.mobile.data.HostSnapshot
 import dev.pidesk.mobile.protocol.ConnectionState
 import dev.pidesk.mobile.protocol.TransportKind
 import dev.pidesk.mobile.ui.theme.PiDeskColors
+import dev.pidesk.mobile.update.AvailableUpdate
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,9 +80,12 @@ fun DevicesScreen(
     onClearError: () -> Unit,
     refreshingHosts: Boolean = false,
     onRefreshHosts: () -> Unit = {},
-    hasUpdate: Boolean = false,
+    availableUpdate: AvailableUpdate? = null,
+    showUpdateDialog: Boolean = false,
     downloadingUpdate: Boolean = false,
     updateProgress: Float = 0f,
+    onOpenUpdateDialog: () -> Unit = {},
+    onDismissUpdateDialog: () -> Unit = {},
     onStartUpdate: () -> Unit = {},
 ) {
     var showManualDialog by remember { mutableStateOf(false) }
@@ -86,10 +95,10 @@ fun DevicesScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             DevicesTopBar(
-                hasUpdate = hasUpdate,
+                hasUpdate = availableUpdate != null,
                 downloadingUpdate = downloadingUpdate,
                 updateProgress = updateProgress,
-                onStartUpdate = onStartUpdate,
+                onStartUpdate = onOpenUpdateDialog,
                 onScanQr = onScanQr,
                 onManualPair = { showManualDialog = true },
             )
@@ -254,6 +263,68 @@ fun DevicesScreen(
                 TextButton(onClick = { renameTarget = null }) { Text("取消") }
             },
         )
+    }
+
+    if (showUpdateDialog) {
+        availableUpdate?.let { update ->
+            val sizeText = if (update.asset.size > 0L) {
+                String.format(Locale.US, "%.1f MB", update.asset.size / (1024.0 * 1024.0))
+            } else {
+                null
+            }
+            val dateText = update.publishedAt?.takeIf { it.length >= 10 }?.substring(0, 10)
+            val meta = listOfNotNull(
+                "v${BuildConfig.VERSION_NAME} → v${update.version}",
+                dateText?.let { "发布于 $it" },
+                sizeText,
+            ).joinToString(" · ")
+            val notes = update.notes?.trim().takeUnless { it.isNullOrEmpty() } ?: "本次更新未附带详细说明。"
+
+            AlertDialog(
+                shape = RoundedCornerShape(20.dp),
+                containerColor = MaterialTheme.colorScheme.surface,
+                onDismissRequest = onDismissUpdateDialog,
+                title = { Text("发现新版本", fontWeight = FontWeight.SemiBold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            meta,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 260.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(12.dp),
+                            ) {
+                                Text(
+                                    notes,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !downloadingUpdate,
+                        shape = RoundedCornerShape(10.dp),
+                        onClick = onStartUpdate,
+                    ) { Text(if (downloadingUpdate) "下载中…" else "立即更新") }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissUpdateDialog) { Text("稍后") }
+                },
+            )
+        }
     }
 }
 

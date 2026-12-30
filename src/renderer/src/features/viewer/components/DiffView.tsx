@@ -19,7 +19,7 @@ import {
 import { orderedGitChanges } from "../../workspace";
 import { usePiStore } from "../../../app/store";
 import { useUiStore } from "../../../app/settings-store";
-import { ChevronLeftIcon, ChevronRightIcon, CrossIcon } from "../../../shared/ui";
+import { ChevronLeftIcon, ChevronRightIcon, CrossIcon, TabTrack } from "../../../shared/ui";
 
 /** Leading sign column of a diff line; meta lines carry none. */
 const DIFF_SIGNS: Record<DiffLineKind, string> = {
@@ -276,7 +276,7 @@ export function DiffPane({
 				<div className="head-actions">
 					<ChangeSteps order={order} currentPath={change.path} onOpen={commit ? openCommitFile : openDiff} />
 					{canSplit ? (
-						<div className="panel-tabs" role="group" aria-label={t("diff.mode")}>
+						<TabTrack className="panel-tabs" activeKey={storedMode} role="group" aria-label={t("diff.mode")}>
 							<button
 								className="panel-tab"
 								data-active={storedMode === "unified"}
@@ -295,7 +295,7 @@ export function DiffPane({
 							>
 								{t("diff.mode.splitShort")}
 							</button>
-						</div>
+						</TabTrack>
 					) : null}
 					<button className="link-button icon-button" aria-label={t("viewer.close")} onClick={onClose}>
 						<CrossIcon />
