@@ -116,7 +116,7 @@ jobs:
   build-macos:
     needs: prepare
     if: ${{ inputs.skip_macos != true && github.event.inputs.skip_macos != 'true' }}
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
