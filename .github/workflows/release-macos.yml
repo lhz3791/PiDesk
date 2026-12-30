@@ -112,17 +112,17 @@ jobs:
             secondary=""
             tertiary=""
           else
-            # Alternate between macos-26 and macos-15 on scheduled ticks, then fall
-            # back to the Intel x64 hardware pool if both Apple Silicon pools are full.
+            # Prefer macos-26-intel first because GitHub's hosted macOS arm64 pools
+            # are frequently saturated, then fall back across Apple Silicon pools.
+            primary="macos-26-intel"
             utc_hour=$((10#$(date -u +%H)))
             if [[ "${EVENT_NAME}" == "schedule" && $((utc_hour % 2)) -eq 1 ]]; then
-              primary="macos-15"
-              secondary="macos-26"
-            else
-              primary="macos-26"
               secondary="macos-15"
+              tertiary="macos-26"
+            else
+              secondary="macos-26"
+              tertiary="macos-15"
             fi
-            tertiary="macos-26-intel"
           fi
 
           echo "Release ${tag} needs macOS packages. Runner plan: ${primary}${secondary:+ -> ${secondary}}${tertiary:+ -> ${tertiary}}"

@@ -99,7 +99,7 @@ npm run release:linux -- "${version:?Set version}" --notes "${notes:-}"
   (or via `workflow_dispatch`), signing `latest.json` with `PIDESK_UPDATE_PRIVATE_KEY`.
 - `.github/workflows/release-macos.yml` runs asynchronously after `Release` and on a
   2-hour schedule to backfill macOS Apple Silicon + Intel (`.app.tar.gz`, `.dmg`)
-  across `macos-26` / `macos-15` / `macos-26-intel` runner pools, merging them into the
+  across `macos-26-intel` / `macos-26` / `macos-15` runner pools, merging them into the
   target release and re-signing `latest.json` via `scripts/merge-release-assets.mjs`.
 - `--skip-build` reuses an existing deb for the selected version and architecture.
   `--skip-deploy` still updates version files and signs artifacts in `release/update/`.
