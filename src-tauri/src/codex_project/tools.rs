@@ -169,11 +169,17 @@ pub(super) fn tool_descriptor(item: &Value) -> Option<(String, String, Value)> {
                 "cwd": item["cwd"].as_str().unwrap_or(""),
             }),
         )),
-        "fileChange" => Some((
-            id,
-            "edit".to_owned(),
-            json!({"changes": item.get("changes").cloned().unwrap_or(json!([]))}),
-        )),
+        "fileChange" => {
+            // The result already carries the full patch and can be fetched on demand.
+            // A second copy in the assistant's arguments travels on every session open.
+            let changes: Vec<_> = item["changes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|change| json!({"path": change["path"], "kind": change["kind"]}))
+                .collect();
+            Some((id, "edit".to_owned(), json!({"changes": changes})))
+        }
         "mcpToolCall" => {
             let server = item["server"].as_str().unwrap_or("mcp");
             let tool = item["tool"].as_str().unwrap_or("call");

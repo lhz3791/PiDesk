@@ -173,7 +173,10 @@ impl Relay {
             }
             drop(old.tx);
         }
-        send_json(&out_tx, json!({"op": "registered"}));
+        send_json(
+            &out_tx,
+            json!({"op": "registered", "maxFrameBytes": self.config.max_frame_bytes}),
+        );
 
         let heartbeat = self.config.heartbeat;
         let idle_limit = heartbeat.saturating_mul(3);
@@ -292,7 +295,14 @@ impl Relay {
             send_json(&out_tx, json!({"op": "error", "code": "host_offline"}));
             return;
         }
-        send_json(&out_tx, json!({"op": "connected", "connId": conn_id}));
+        send_json(
+            &out_tx,
+            json!({
+                "op": "connected",
+                "connId": conn_id,
+                "maxFrameBytes": self.config.max_frame_bytes,
+            }),
+        );
 
         let heartbeat = self.config.heartbeat;
         let idle_limit = heartbeat.saturating_mul(3);
@@ -427,7 +437,9 @@ mod tests {
         ))
         .await
         .unwrap();
-        assert_eq!(recv_json(&mut host).await["op"], "registered");
+        let reg = recv_json(&mut host).await;
+        assert_eq!(reg["op"], "registered");
+        assert_eq!(reg["maxFrameBytes"], 1024 * 1024);
 
         let (mut client, _) = connect_async(&url).await.unwrap();
         client
@@ -441,7 +453,9 @@ mod tests {
         let opened = recv_json(&mut host).await;
         assert_eq!(opened["op"], "client_open");
         let conn_id = opened["connId"].as_str().unwrap().to_owned();
-        assert_eq!(recv_json(&mut client).await["op"], "connected");
+        let connected = recv_json(&mut client).await;
+        assert_eq!(connected["op"], "connected");
+        assert_eq!(connected["maxFrameBytes"], 1024 * 1024);
 
         client
             .send(Message::Text(

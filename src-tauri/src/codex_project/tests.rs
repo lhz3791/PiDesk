@@ -274,6 +274,33 @@ fn approval_previews_handle_argv_arrays_and_omit_null_fields() {
 }
 
 #[test]
+fn large_file_changes_keep_the_patch_only_in_the_deferred_result() {
+    let diff = "+added line\n".repeat(100_000);
+    let item = json!({"type":"fileChange","id":"edit-1","status":"completed",
+        "changes":[{"path":"test.txt","kind":{"type":"add"},"diff":diff}]});
+    for live in [false, true] {
+        let mut p = CodexProjector::new();
+        if live {
+            let (start, _) = p.handle_notification("item/started", &json!({"item":item}));
+            assert!(serde_json::to_vec(&start).unwrap().len() < 2048);
+            p.handle_notification("item/completed", &json!({"item":item}));
+            p.finish_turn(false, None);
+        } else {
+            p.replay_turns(&[json!({"items":[item]})]);
+        }
+        let cache = crate::history::History::default();
+        let rows = cache.rows(p.messages());
+        assert!(serde_json::to_vec(&rows).unwrap().len() < 2048);
+        let change = &rows[1]["content"][0]["arguments"]["changes"][0];
+        assert_eq!(change["path"], "test.txt");
+        assert_eq!(change["kind"]["type"], "add");
+        let key = rows[0]["displayKey"].as_str().unwrap();
+        let content: Value = serde_json::from_slice(&cache.get(key).unwrap()).unwrap();
+        assert_eq!(content[0]["text"], format!("test.txt\n{diff}"));
+    }
+}
+
+#[test]
 fn tool_output_delta_buffer_is_bounded() {
     let mut p = CodexProjector::new();
     let chunk = "x".repeat(40 * 1024);

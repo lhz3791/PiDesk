@@ -1,6 +1,7 @@
 //! Large display-only content should not travel through JS or live in every
 //! session snapshot. An anonymous file lasts only for this process. No paths
-//! or offsets from the WebView are accepted; failing to cache leaves data inline.
+//! or offsets from the WebView are accepted. Failed writes use the same bounded
+//! generations in memory so a missing temp directory cannot inflate every reply.
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -8,7 +9,7 @@ use std::{
     collections::HashMap,
     fs::File,
     io,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 /// Cross-platform positional file store: lock-free `pread`/`pwrite` on Unix,
@@ -99,12 +100,18 @@ const GEN_CAP: u64 = 64 * 1024 * 1024;
 const GEN_MAX_ENTRIES: usize = 8192;
 const MAX_ENTRY: usize = 24 * 1024 * 1024;
 
+#[derive(Clone)]
+enum Entry {
+    File(Arc<StoreFile>, u64, usize),
+    Memory(Arc<Vec<u8>>),
+}
+
 #[derive(Default)]
 struct Generation {
     id: u64,
-    file: Option<Arc<StoreFile>>,
+    file: OnceLock<Option<Arc<StoreFile>>>,
     end: u64,
-    entries: HashMap<String, (u64, usize)>,
+    entries: HashMap<String, Entry>,
 }
 
 #[derive(Default)]
@@ -149,32 +156,32 @@ impl History {
                 index.next_gen += 1;
                 let fresh = Generation {
                     id: index.next_gen,
-                    file: Some(Arc::new(StoreFile::new(tempfile::tempfile().ok()?))),
-                    end: 0,
-                    entries: HashMap::new(),
+                    ..Generation::default()
                 };
                 let old = std::mem::replace(&mut index.active, fresh);
                 index.previous = Some(old);
             }
-            if index.active.file.is_none() {
-                index.active.file = Some(Arc::new(StoreFile::new(tempfile::tempfile().ok()?)));
-            }
             let offset = index.active.end;
             index.active.end += bytes.len() as u64;
-            (
-                index.active.id,
-                Arc::clone(index.active.file.as_ref()?),
-                offset,
-            )
+            let file = index
+                .active
+                .file
+                .get_or_init(|| tempfile::tempfile().ok().map(StoreFile::new).map(Arc::new));
+            (index.active.id, file.clone(), offset)
         };
         // Perform the blocking disk write outside the global index mutex.
-        file.write_all_at(&bytes, offset).ok()?;
+        let entry = match file {
+            Some(file) if file.write_all_at(&bytes, offset).is_ok() => {
+                Entry::File(file, offset, bytes.len())
+            }
+            _ => Entry::Memory(Arc::new(bytes)),
+        };
         let mut index = self.0.lock().ok()?;
         if index.active.id == gen_id {
-            index.active.entries.insert(key.clone(), (offset, bytes.len()));
+            index.active.entries.insert(key.clone(), entry);
             Some(key)
         } else if let Some(prev) = index.previous.as_mut().filter(|p| p.id == gen_id) {
-            prev.entries.insert(key.clone(), (offset, bytes.len()));
+            prev.entries.insert(key.clone(), entry);
             Some(key)
         } else {
             None
@@ -182,20 +189,23 @@ impl History {
     }
 
     pub fn get(&self, key: &str) -> Option<Vec<u8>> {
-        let (file, offset, len) = {
+        let entry = {
             let index = self.0.lock().ok()?;
-            if let Some(&(offset, len)) = index.active.entries.get(key) {
-                (Arc::clone(index.active.file.as_ref()?), offset, len)
-            } else if let Some(prev) = &index.previous {
-                let &(offset, len) = prev.entries.get(key)?;
-                (Arc::clone(prev.file.as_ref()?), offset, len)
-            } else {
-                return None;
-            }
+            index
+                .active
+                .entries
+                .get(key)
+                .or_else(|| index.previous.as_ref()?.entries.get(key))?
+                .clone()
         };
-        let mut bytes = vec![0; len];
-        file.read_exact_at(&mut bytes, offset).ok()?;
-        Some(bytes)
+        match entry {
+            Entry::Memory(bytes) => Some((*bytes).clone()),
+            Entry::File(file, offset, len) => {
+                let mut bytes = vec![0; len];
+                file.read_exact_at(&mut bytes, offset).ok()?;
+                Some(bytes)
+            }
+        }
     }
 
     fn defer(&self, message: &mut Value, user: bool) {
@@ -326,6 +336,33 @@ impl History {
 mod tests {
     use super::*;
     #[test]
+    fn failed_temp_storage_keeps_large_tool_results_fetchable() {
+        let content = json!([{"type":"text","text":"字".repeat(5000)}]);
+        let message = json!({"role":"toolResult","content":content});
+        let read_only = tempfile::NamedTempFile::new().unwrap();
+        for file in [None, Some(File::open(read_only.path()).unwrap())] {
+            let cache = History::default();
+            {
+                let index = cache.0.lock().unwrap();
+                assert!(index
+                    .active
+                    .file
+                    .set(file.map(StoreFile::new).map(Arc::new))
+                    .is_ok());
+            }
+            let rows = cache.rows(json!([message, message]));
+            assert_eq!(rows[0]["content"], json!([]));
+            let key = rows[0]["displayKey"].as_str().unwrap();
+            assert_eq!(rows[1]["displayKey"], key);
+            assert_eq!(cache.0.lock().unwrap().active.entries.len(), 1);
+            assert_eq!(
+                cache.get(key).unwrap(),
+                serde_json::to_vec(&content).unwrap()
+            );
+        }
+    }
+
+    #[test]
     fn keeps_a_pending_steer_start_payload_for_live_views() {
         let mut steer = json!({"type":"message_start","steer":true,
             "message":{"role":"user","content":"redirect","timestamp":1}});
@@ -379,15 +416,17 @@ mod tests {
         // Filling the active generation rotates it to `previous` instead of
         // permanently degrading future large tool outputs back inline.
         cache.0.lock().unwrap().active.end = GEN_CAP;
-        let next =
-            cache.rows(json!([{"role":"toolResult","content":[{"type":"text","text":"a".repeat(6000)}]}]));
+        let next = cache.rows(
+            json!([{"role":"toolResult","content":[{"type":"text","text":"a".repeat(6000)}]}]),
+        );
         let second_key = next[0]["displayKey"].as_str().unwrap().to_owned();
         assert!(cache.get(&first_key).is_some());
         assert!(cache.get(&second_key).is_some());
         // A second rotation evicts the oldest generation, bounding tmpfs usage.
         cache.0.lock().unwrap().active.end = GEN_CAP;
-        let third =
-            cache.rows(json!([{"role":"toolResult","content":[{"type":"text","text":"b".repeat(6000)}]}]));
+        let third = cache.rows(
+            json!([{"role":"toolResult","content":[{"type":"text","text":"b".repeat(6000)}]}]),
+        );
         let third_key = third[0]["displayKey"].as_str().unwrap().to_owned();
         assert!(cache.get(&first_key).is_none());
         assert!(cache.get(&second_key).is_some());

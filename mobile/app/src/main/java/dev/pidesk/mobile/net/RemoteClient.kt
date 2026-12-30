@@ -55,11 +55,23 @@ private val lanProbeClient = sharedOkHttp.newBuilder()
     .connectTimeout(600, TimeUnit.MILLISECONDS)
     .build()
 
+internal const val DEFAULT_RELAY_MAX_FRAME_BYTES = 16L * 1024 * 1024
+private const val OKHTTP_MAX_OUTBOUND_QUEUE_BYTES = 16L * 1024 * 1024
+private const val RELAY_ENVELOPE_OVERHEAD = 1024L
+
+internal fun relayPlainLimit(maxFrameBytes: Long): Long {
+    // OkHttp closes the WebSocket if outbound queued frames exceed 16 MiB, so cap
+    // client frames at both the relay's advertised limit and OkHttp's queue ceiling.
+    val bounded = maxFrameBytes.coerceAtMost(OKHTTP_MAX_OUTBOUND_QUEUE_BYTES)
+    return ((bounded - RELAY_ENVELOPE_OVERHEAD).coerceAtLeast(0L) / 4L) * 3L
+}
+
 internal class RawSocket(
     private val ws: WebSocket,
     val isRelay: Boolean,
     val incoming: kotlinx.coroutines.channels.Channel<String>,
     val closed: CompletableDeferred<Unit>,
+    val maxFrameBytes: AtomicLong = AtomicLong(DEFAULT_RELAY_MAX_FRAME_BYTES),
 ) {
     fun sendPayload(payload: String): Boolean {
         val text = if (isRelay) {
@@ -87,6 +99,7 @@ private suspend fun openRawSocket(
 ): RawSocket {
     val opened = CompletableDeferred<WebSocket>()
     val closed = CompletableDeferred<Unit>()
+    val maxFrameBytes = AtomicLong(DEFAULT_RELAY_MAX_FRAME_BYTES)
     val incoming = kotlinx.coroutines.channels.Channel<String>(capacity = 256)
     val listener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -105,7 +118,12 @@ private suspend fun openRawSocket(
             if (isRelay) {
                 val env = runCatching { remoteJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
                 when (env["op"]?.jsonPrimitive?.contentOrNull) {
-                    "connected" -> incoming.trySend("__RELAY_CONNECTED__")
+                    "connected" -> {
+                        env["maxFrameBytes"]?.jsonPrimitive?.longOrNull
+                            ?.takeIf { it >= 64 * 1024 }
+                            ?.let { maxFrameBytes.set(it) }
+                        incoming.trySend("__RELAY_CONNECTED__")
+                    }
                     "data" -> env["payload"]?.jsonPrimitive?.contentOrNull?.let { incoming.trySend(it) }
                     "error" -> {
                         val code = env["code"]?.jsonPrimitive?.contentOrNull ?: "relay_error"
@@ -141,7 +159,7 @@ private suspend fun openRawSocket(
                 throw IllegalStateException(first.removePrefix("__RELAY_ERROR__:"))
             }
         }
-        return RawSocket(ws, isRelay, incoming, closed)
+        return RawSocket(ws, isRelay, incoming, closed, maxFrameBytes)
     } catch (err: Throwable) {
         runCatching { ws.cancel() }
         throw err
@@ -391,7 +409,12 @@ internal class RemoteClient(
             put("args", args)
             if (sessionKey != null) put("sessionKey", sessionKey)
         }
-        val (seq, ct) = cipher.encrypt(req.toString().toByteArray(Charsets.UTF_8))
+        val reqBytes = req.toString().toByteArray(Charsets.UTF_8)
+        if (socket.isRelay && reqBytes.size > relayPlainLimit(socket.maxFrameBytes.get())) {
+            pending.remove(id)
+            throw IllegalStateException("Request too large for relay")
+        }
+        val (seq, ct) = cipher.encrypt(reqBytes)
         val env = buildJsonObject {
             put("type", "enc")
             put("seq", seq)
@@ -418,7 +441,9 @@ internal class RemoteClient(
             put("args", args)
             if (sessionKey != null) put("sessionKey", sessionKey)
         }
-        val (seq, ct) = cipher.encrypt(msg.toString().toByteArray(Charsets.UTF_8))
+        val msgBytes = msg.toString().toByteArray(Charsets.UTF_8)
+        if (socket.isRelay && msgBytes.size > relayPlainLimit(socket.maxFrameBytes.get())) return
+        val (seq, ct) = cipher.encrypt(msgBytes)
         val env = buildJsonObject {
             put("type", "enc")
             put("seq", seq)

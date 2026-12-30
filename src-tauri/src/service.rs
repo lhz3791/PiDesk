@@ -68,6 +68,7 @@ pub struct Service {
     #[cfg(target_os = "linux")]
     notifications: notifications::Notifications,
     pub(crate) remote: Arc<RemoteHost>,
+    pub(crate) remote_uploads: remote_api::UploadStore,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     pending_update: Mutex<Option<PathBuf>>,
 }
@@ -105,6 +106,7 @@ impl Service {
             #[cfg(target_os = "linux")]
             notifications: notifications::Notifications::default(),
             remote,
+            remote_uploads: remote_api::UploadStore::default(),
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             pending_update: Mutex::new(None),
         });

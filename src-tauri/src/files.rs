@@ -9,13 +9,16 @@ use serde_json::{json, Value};
 use std::os::fd::AsRawFd;
 use std::{
     fs::{self, File},
-    io::{Read, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 
 const TEXT: u64 = 512 * 1024;
 const IMAGE: u64 = 10 * 1024 * 1024;
 const AUDIO: u64 = 25 * 1024 * 1024;
+// Keep media preview chunks small enough to clear relay frame limits after double base64.
+const PREVIEW_CHUNK: u64 = 512 * 1024;
 
 pub fn inside(root: &Path, name: &str) -> Result<PathBuf> {
     let path = root.join(name);
@@ -175,23 +178,12 @@ fn language(ext: &str) -> Option<&str> {
     })
 }
 
-fn preview(root: &Path, path: &Path) -> Result<Value> {
-    let file = open_readonly(root, path)?;
-    let meta = file.metadata()?;
-    ensure!(meta.is_file(), "not a file");
-    let size = meta.len();
+fn media_spec(path: &Path) -> Option<(&'static str, String, u64)> {
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase();
-    let mime = match ext.as_str() {
-        "jpg" | "jpeg" => "jpeg",
-        "ico" => "x-icon",
-        "svg" => "svg+xml",
-        "avif" | "bmp" | "gif" | "png" | "webp" => ext.as_str(),
-        _ => "",
-    };
     let audio_mime = match ext.as_str() {
         "wav" => "audio/wav",
         "mp3" => "audio/mpeg",
@@ -202,34 +194,75 @@ fn preview(root: &Path, path: &Path) -> Result<Value> {
         "weba" => "audio/webm",
         _ => "",
     };
-    let mut buf = Vec::new();
     if !audio_mime.is_empty() {
-        if size <= AUDIO {
-            file.take(AUDIO + 1).read_to_end(&mut buf)?;
-        }
-        if size > AUDIO || buf.len() as u64 > AUDIO {
-            return Ok(json!({"kind":"too-large","size":size,"path":path}));
-        }
-        return Ok(
-            json!({"kind":"audio","size":size,"path":path,"dataUrl":format!("data:{};base64,{}",audio_mime,STANDARD.encode(buf))}),
-        );
+        return Some(("audio", audio_mime.to_owned(), AUDIO));
     }
-    if !mime.is_empty() {
-        if size <= IMAGE {
-            file.take(IMAGE + 1).read_to_end(&mut buf)?;
-        }
-        if size > IMAGE || buf.len() as u64 > IMAGE {
+    let image_sub = match ext.as_str() {
+        "jpg" | "jpeg" => "jpeg",
+        "ico" => "x-icon",
+        "svg" => "svg+xml",
+        "avif" | "bmp" | "gif" | "png" | "webp" => ext.as_str(),
+        _ => "",
+    };
+    if !image_sub.is_empty() {
+        return Some(("image", format!("image/{image_sub}"), IMAGE));
+    }
+    None
+}
+
+fn preview(root: &Path, path: &Path) -> Result<Value> {
+    preview_with_options(root, path, false)
+}
+
+fn preview_with_options(root: &Path, path: &Path, chunked: bool) -> Result<Value> {
+    let file = open_readonly(root, path)?;
+    let meta = file.metadata()?;
+    ensure!(meta.is_file(), "not a file");
+    let size = meta.len();
+    let mut buf = Vec::new();
+    if let Some((kind, mime, limit)) = media_spec(path) {
+        if size > limit {
             return Ok(json!({"kind":"too-large","size":size,"path":path}));
         }
-        return Ok(
-            json!({"kind":"image","size":size,"path":path,"dataUrl":format!("data:image/{mime};base64,{}",STANDARD.encode(buf))}),
-        );
+        if chunked && size > PREVIEW_CHUNK {
+            let modified = meta.modified()?;
+            let to_read = size.min(PREVIEW_CHUNK) as usize;
+            buf.resize(to_read, 0);
+            let mut file = file;
+            file.read_exact(&mut buf)?;
+            ensure!(file.metadata()?.modified()? == modified, "file changed");
+            return Ok(json!({
+                "kind": kind,
+                "mime": mime,
+                "size": size,
+                "modified": modified.duration_since(UNIX_EPOCH).ok(),
+                "path": path,
+                "chunked": true,
+                "offset": 0,
+                "data": STANDARD.encode(&buf),
+            }));
+        }
+        file.take(limit + 1).read_to_end(&mut buf)?;
+        if buf.len() as u64 > limit {
+            return Ok(json!({"kind":"too-large","size":size,"path":path}));
+        }
+        return Ok(json!({
+            "kind": kind,
+            "size": size,
+            "path": path,
+            "dataUrl": format!("data:{mime};base64,{}", STANDARD.encode(buf)),
+        }));
     }
     file.take(TEXT).read_to_end(&mut buf)?;
     if buf.contains(&0) {
         return Ok(json!({"kind":"binary","size":size,"path":path}));
     }
     let mut answer = json!({"kind":"text","path":path,"content":String::from_utf8_lossy(&buf),"size":size,"truncated":size>TEXT});
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
     if let Some(lang) = language(&ext) {
         answer["language"] = json!(lang)
     }
@@ -246,7 +279,7 @@ const SANDBOX_MEDIA_EXTENSIONS: &[&str] = &[
 ];
 
 #[cfg(unix)]
-fn preview_sandbox_media_in(sandbox_root: &Path, raw: &str) -> Option<Result<Value>> {
+fn sandbox_media_target_in(sandbox_root: &Path, raw: &str) -> Option<PathBuf> {
     let target = Path::new(raw);
     if !target.is_absolute()
         || !target.starts_with(sandbox_root)
@@ -263,26 +296,61 @@ fn preview_sandbox_media_in(sandbox_root: &Path, raw: &str) -> Option<Result<Val
     if !SANDBOX_MEDIA_EXTENSIONS.contains(&ext.as_str()) {
         return None;
     }
-    Some(preview(sandbox_root, target))
+    Some(target.to_path_buf())
+}
+
+#[cfg(all(test, unix))]
+fn preview_sandbox_media_in(sandbox_root: &Path, raw: &str) -> Option<Result<Value>> {
+    sandbox_media_target_in(sandbox_root, raw).map(|target| preview(sandbox_root, &target))
 }
 
 #[cfg(unix)]
-fn preview_sandbox_media(raw: &str) -> Option<Result<Value>> {
-    preview_sandbox_media_in(Path::new(SANDBOX_DATA_ROOT), raw)
+fn resolve_preview_target(root: &Path, raw: &str) -> Result<(PathBuf, PathBuf)> {
+    match inside(root, raw) {
+        Ok(path) => Ok((root.to_path_buf(), path)),
+        Err(err) => {
+            let sandbox = Path::new(SANDBOX_DATA_ROOT);
+            match sandbox_media_target_in(sandbox, raw) {
+                Some(target) => Ok((sandbox.to_path_buf(), target)),
+                None => Err(err),
+            }
+        }
+    }
 }
 
 #[cfg(not(unix))]
-fn preview_sandbox_media(_raw: &str) -> Option<Result<Value>> {
-    None
+fn resolve_preview_target(root: &Path, raw: &str) -> Result<(PathBuf, PathBuf)> {
+    Ok((root.to_path_buf(), inside(root, raw)?))
+}
+
+pub fn preview_chunk(root: &Path, raw: &str, offset: u64) -> Result<Value> {
+    let (base, path) = resolve_preview_target(root, raw)?;
+    let (_, _, limit) = media_spec(&path).ok_or_else(|| anyhow::anyhow!("not a media file"))?;
+    let mut file = open_readonly(&base, &path)?;
+    let meta = file.metadata()?;
+    ensure!(meta.is_file(), "not a file");
+    let size = meta.len();
+    ensure!(size <= limit, "file is too large to preview");
+    ensure!(offset <= size, "invalid preview offset");
+    let modified = meta.modified()?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = vec![0u8; (size - offset).min(PREVIEW_CHUNK) as usize];
+    file.read_exact(&mut bytes)?;
+    ensure!(file.metadata()?.modified()? == modified, "file changed");
+    Ok(json!({
+        "size": size,
+        "modified": modified.duration_since(UNIX_EPOCH).ok(),
+        "offset": offset,
+        "data": STANDARD.encode(&bytes),
+    }))
 }
 
 pub fn call(channel: &str, root: &Path, args: &Value) -> Result<Value> {
     let raw = args[1].as_str().unwrap_or("");
     if channel == "pi:files-preview" {
-        return match inside(root, raw) {
-            Ok(path) => preview(root, &path),
-            Err(err) => preview_sandbox_media(raw).unwrap_or(Err(err)),
-        };
+        let chunked = args.get(2).and_then(|v| v["chunked"].as_bool()).unwrap_or(false);
+        let (base, path) = resolve_preview_target(root, raw)?;
+        return preview_with_options(&base, &path, chunked);
     }
     let path = inside(root, raw)?;
     match channel {
@@ -376,6 +444,32 @@ mod tests {
 
         let traversal = format!("{}/../outside.png", sandbox.display());
         assert!(preview_sandbox_media_in(&sandbox, &traversal).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn chunked_media_preview_streams_large_images_and_keeps_small_inline() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::write(root.join("small.png"), [1, 2, 3])?;
+        let small = call("pi:files-preview", root, &json!([root, "small.png", {"chunked": true}]))?;
+        assert_eq!(small["dataUrl"], "data:image/png;base64,AQID");
+        assert!(small.get("chunked").is_none());
+
+        let mut large_bytes = vec![0xabu8; PREVIEW_CHUNK as usize];
+        large_bytes.extend([7, 8, 9]);
+        fs::write(root.join("big.png"), &large_bytes)?;
+        let first = call("pi:files-preview", root, &json!([root, "big.png", {"chunked": true}]))?;
+        assert_eq!(first["kind"], "image");
+        assert_eq!(first["mime"], "image/png");
+        assert_eq!(first["chunked"], true);
+        assert_eq!(first["size"], large_bytes.len());
+        let mut combined = STANDARD.decode(first["data"].as_str().unwrap())?;
+        let second = preview_chunk(root, "big.png", combined.len() as u64)?;
+        assert_eq!(second["modified"], first["modified"]);
+        combined.extend(STANDARD.decode(second["data"].as_str().unwrap())?);
+        assert_eq!(combined, large_bytes);
+        assert!(preview_chunk(root, "big.png", large_bytes.len() as u64 + 1).is_err());
         Ok(())
     }
 }

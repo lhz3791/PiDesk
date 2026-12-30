@@ -22,6 +22,7 @@ enum ConnState {
 pub struct RemoteConnection {
     conn_id: String,
     transport: String,
+    max_frame_bytes: Option<usize>,
     host: Arc<RemoteHost>,
     out_tx: mpsc::SyncSender<String>,
     state: ConnState,
@@ -34,16 +35,22 @@ impl RemoteConnection {
         host: Arc<RemoteHost>,
         transport: &str,
         out_tx: mpsc::SyncSender<String>,
+        max_frame_bytes: Option<usize>,
     ) -> Self {
         Self {
             conn_id: Uuid::new_v4().to_string(),
             transport: transport.to_owned(),
+            max_frame_bytes,
             host,
             out_tx,
             state: ConnState::Initial,
             closed: Arc::new(AtomicBool::new(false)),
             event_stop: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    fn max_plain_bytes(&self) -> Option<usize> {
+        self.max_frame_bytes.map(protocol::relay_plain_limit)
     }
 
     pub fn is_closed(&self) -> bool {
@@ -257,14 +264,16 @@ impl RemoteConnection {
             let (ev_tx, ev_rx) = mpsc::sync_channel::<Value>(256);
             service.events.add_remote_sink(self.conn_id.clone(), ev_tx);
             let out_tx = self.out_tx.clone();
+            let max_plain = self.max_plain_bytes();
             let stop = self.event_stop.clone();
             let closed = self.closed.clone();
             thread::spawn(move || {
                 while !stop.load(SeqCst) && !closed.load(SeqCst) {
                     match ev_rx.recv_timeout(Duration::from_millis(200)) {
                         Ok(frame) => {
-                            let enc = shared.lock().unwrap().encrypt_json(&frame);
-                            let Ok(text) = enc else { break };
+                            let enc = shared.lock().unwrap().encrypt_event(&frame, max_plain);
+                            let Ok(maybe_text) = enc else { break };
+                            let Some(text) = maybe_text else { continue };
                             if out_tx.try_send(text).is_err() {
                                 break;
                             }
@@ -320,6 +329,7 @@ impl RemoteConnection {
                 };
                 let conn_id = self.conn_id.clone();
                 let out_tx = self.out_tx.clone();
+                let max_plain = self.max_plain_bytes();
                 thread::spawn(move || {
                     let reply = match service.call_remote(
                         &conn_id,
@@ -336,7 +346,7 @@ impl RemoteConnection {
                             json!({"kind": "reply", "id": id, "error": format!("{err:#}")})
                         }
                     };
-                    if let Ok(raw) = session.lock().unwrap().encrypt_json(&reply) {
+                    if let Ok(raw) = session.lock().unwrap().encrypt_reply(&reply, max_plain) {
                         let _ = out_tx.try_send(raw);
                     }
                 });

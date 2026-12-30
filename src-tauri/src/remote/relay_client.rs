@@ -1,6 +1,6 @@
 //! Persistent outbound WebSocket tunnel to a self-hosted `pidesk-relay`.
 //! Multiplexes virtual `connId` client sessions onto the same E2EE handler as LAN.
-use super::{RemoteConnection, RemoteHost};
+use super::{protocol, RemoteConnection, RemoteHost};
 use anyhow::{bail, Context};
 use serde_json::{json, Value};
 use std::{
@@ -195,6 +195,7 @@ fn run_once(
     let (relay_tx, relay_rx) = mpsc::sync_channel::<String>(512);
     let mut conns: HashMap<String, RemoteConnection> = HashMap::new();
     let mut registered = false;
+    let mut max_frame_bytes = protocol::DEFAULT_RELAY_MAX_FRAME_BYTES;
     let mut last_ping = Instant::now();
     let mut last_received = last_ping;
 
@@ -247,6 +248,13 @@ fn run_once(
                 match frame["op"].as_str().unwrap_or_default() {
                     "registered" => {
                         registered = true;
+                        if let Some(limit) = frame["maxFrameBytes"]
+                            .as_u64()
+                            .and_then(|n| usize::try_from(n).ok())
+                            .filter(|&n| n >= 64 * 1024)
+                        {
+                            max_frame_bytes = limit;
+                        }
                         last_received = Instant::now();
                         if !stop.load(SeqCst) {
                             host.set_relay_state("connected", None);
@@ -274,7 +282,11 @@ fn run_once(
                                     }
                                 }
                             });
-                            let conn = host.new_connection("relay", out_tx);
+                            let conn = host.new_connection_with_limit(
+                                "relay",
+                                out_tx,
+                                Some(max_frame_bytes),
+                            );
                             conns.insert(conn_id.to_owned(), conn);
                         }
                     }

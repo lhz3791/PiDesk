@@ -9,6 +9,11 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 mod download;
+mod upload;
+
+pub(crate) use upload::UploadStore;
+
+const HISTORY_CHUNK_SIZE: usize = 512 * 1024;
 
 const REMOTE_ALLOWED_CHANNELS: &[&str] = &[
     "pi:get-bootstrap",
@@ -77,6 +82,8 @@ const REMOTE_ALLOWED_CHANNELS: &[&str] = &[
     "remote:new-session",
     "remote:history-content",
     "remote:download-chunk",
+    "remote:preview-chunk",
+    "remote:upload-chunk",
     "remote:release-session",
 ];
 
@@ -115,6 +122,11 @@ impl Service {
                 let roots = self.roots.lock().unwrap().clone();
                 download::chunk(&roots, args)
             }
+            "remote:preview-chunk" => {
+                let offset = args[2].as_u64().context("Invalid preview offset")?;
+                files::preview_chunk(Path::new(&self.root(&args[0])?), string(&args[1])?, offset)
+            }
+            "remote:upload-chunk" => self.remote_uploads.push_chunk(conn_id, args),
             "remote:history-content" => self.remote_history_content(args),
             "remote:release-session" => {
                 if let Some(key) = args[0].as_str() {
@@ -176,6 +188,12 @@ impl Service {
                 }
                 self.agents.action_for(channel, args, session_key)
             }
+            "pi:prompt" | "pi:steer" | "pi:follow-up" => {
+                let resolved = self
+                    .remote_uploads
+                    .resolve_prompt_args(conn_id, channel, args)?;
+                self.agents.action_for(channel, &resolved, session_key)
+            }
             name if name.starts_with("pi:files-") => {
                 files::call(channel, Path::new(&self.root(&args[0])?), args)
             }
@@ -197,6 +215,7 @@ impl Service {
 
     pub fn on_remote_disconnect(&self, conn_id: &str) {
         self.events.remove_remote_sink(conn_id);
+        self.remote_uploads.clear_connection(conn_id);
         self.agents.release_remote(conn_id);
     }
 
@@ -258,17 +277,52 @@ impl Service {
             .history
             .get(key)
             .context("History content unavailable")?;
-        Ok(json!({
+        history_content_reply(key, &bytes, args.get(1).and_then(Value::as_u64))
+    }
+}
+
+fn history_content_reply(key: &str, bytes: &[u8], raw_offset: Option<u64>) -> Result<Value> {
+    if let Some(raw_offset) = raw_offset {
+        let offset = usize::try_from(raw_offset).context("Invalid history offset")?;
+        ensure!(offset <= bytes.len(), "Invalid history offset");
+        let end = offset.saturating_add(HISTORY_CHUNK_SIZE).min(bytes.len());
+        return Ok(json!({
             "key": key,
             "encoding": "base64",
-            "data": STANDARD.encode(&bytes),
-        }))
+            "size": bytes.len(),
+            "offset": offset,
+            "data": STANDARD.encode(&bytes[offset..end]),
+        }));
     }
+    Ok(json!({
+        "key": key,
+        "encoding": "base64",
+        "size": bytes.len(),
+        "data": STANDARD.encode(bytes),
+    }))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::is_allowed;
+    use super::{history_content_reply, is_allowed, HISTORY_CHUNK_SIZE};
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    #[test]
+    fn history_content_supports_legacy_full_and_chunked_reads() {
+        let mut payload = vec![b'a'; HISTORY_CHUNK_SIZE];
+        payload.extend_from_slice(b"tail");
+        let full = history_content_reply("k", &payload, None).unwrap();
+        assert_eq!(full["size"], payload.len());
+        assert_eq!(STANDARD.decode(full["data"].as_str().unwrap()).unwrap(), payload);
+
+        let p1 = history_content_reply("k", &payload, Some(0)).unwrap();
+        let mut assembled = STANDARD.decode(p1["data"].as_str().unwrap()).unwrap();
+        assert_eq!(assembled.len(), HISTORY_CHUNK_SIZE);
+        let p2 = history_content_reply("k", &payload, Some(assembled.len() as u64)).unwrap();
+        assembled.extend(STANDARD.decode(p2["data"].as_str().unwrap()).unwrap());
+        assert_eq!(assembled, payload);
+        assert!(history_content_reply("k", &payload, Some(payload.len() as u64 + 1)).is_err());
+    }
 
     #[test]
     fn allowlist_permits_renderer_ops_and_blocks_desktop_or_admin_ops() {
@@ -292,6 +346,8 @@ mod tests {
             "remote:new-session",
             "remote:history-content",
             "remote:download-chunk",
+            "remote:preview-chunk",
+            "remote:upload-chunk",
         ] {
             assert!(is_allowed(allowed), "{allowed} should be allowed");
         }

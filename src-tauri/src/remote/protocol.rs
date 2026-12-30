@@ -10,6 +10,15 @@ use serde_json::{json, Value};
 
 pub const PROTOCOL_VERSION: u64 = 1;
 
+pub const DEFAULT_RELAY_MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const RELAY_ENVELOPE_OVERHEAD: usize = 1024;
+
+// Allow for base64 expansion, the AEAD tag, and both JSON envelopes before
+// allocating a sequence number on the shared relay tunnel.
+pub fn relay_plain_limit(max_frame_bytes: usize) -> usize {
+    max_frame_bytes.saturating_sub(RELAY_ENVELOPE_OVERHEAD) / 4 * 3
+}
+
 pub struct EstablishedSession {
     pub device_id: String,
     pub device_name: String,
@@ -19,8 +28,41 @@ pub struct EstablishedSession {
 
 impl EstablishedSession {
     pub fn encrypt_json(&mut self, value: &Value) -> Result<String> {
-        let bytes = serde_json::to_vec(value)?;
-        let (seq, ct) = self.send.encrypt(&bytes)?;
+        self.encrypt_bytes(&serde_json::to_vec(value)?)
+    }
+
+    pub fn encrypt_reply(
+        &mut self,
+        reply: &Value,
+        max_plain_bytes: Option<usize>,
+    ) -> Result<String> {
+        let bytes = serde_json::to_vec(reply)?;
+        if max_plain_bytes.is_some_and(|limit| bytes.len() > limit) {
+            // Reject just this RPC. Sending the large frame would disconnect every
+            // phone sharing the host's tunnel, including on subsequent retries.
+            return self.encrypt_json(&json!({
+                "kind": "reply", "id": reply["id"], "error": "Response too large for relay"
+            }));
+        }
+        self.encrypt_bytes(&bytes)
+    }
+
+    pub fn encrypt_event(
+        &mut self,
+        event: &Value,
+        max_plain_bytes: Option<usize>,
+    ) -> Result<Option<String>> {
+        let bytes = serde_json::to_vec(event)?;
+        if max_plain_bytes.is_some_and(|limit| bytes.len() > limit) {
+            // Drop an oversized push before encrypting so the sequence counter
+            // stays in sync and the shared relay tunnel remains alive.
+            return Ok(None);
+        }
+        self.encrypt_bytes(&bytes).map(Some)
+    }
+
+    fn encrypt_bytes(&mut self, bytes: &[u8]) -> Result<String> {
+        let (seq, ct) = self.send.encrypt(bytes)?;
         Ok(json!({"type": "enc", "seq": seq, "ct": ct}).to_string())
     }
 
@@ -32,6 +74,32 @@ impl EstablishedSession {
         let pt = self.recv.decrypt(seq, ct)?;
         serde_json::from_slice(&pt).context("Invalid decrypted JSON")
     }
+}
+
+#[test]
+fn oversized_relay_frames_preserve_sequence_numbers_on_same_connection() -> Result<()> {
+    let key = random_bytes::<32>();
+    let mut session = EstablishedSession {
+        device_id: "phone".into(),
+        device_name: "test".into(),
+        recv: DirectionalCipher::new(&key),
+        send: DirectionalCipher::new(&key),
+    };
+    let limit = Some(relay_plain_limit(4 * 1024));
+    let huge_reply = json!({"kind":"reply","id":"open","data":"x".repeat(4 * 1024)});
+    let raw = session.encrypt_reply(&huge_reply, limit)?;
+    assert!(raw.len() < 512);
+    let error = session.decrypt_json(&raw)?;
+    assert_eq!(error["id"], "open");
+    assert!(error["error"].is_string());
+
+    let huge_event = json!({"kind":"event","channel":"pi:event","payload":"x".repeat(4 * 1024)});
+    assert!(session.encrypt_event(&huge_event, limit)?.is_none());
+
+    let next = json!({"kind":"reply","id":"next","data":{"status":"ready"}});
+    let raw = session.encrypt_reply(&next, limit)?;
+    assert_eq!(session.decrypt_json(&raw)?, next);
+    Ok(())
 }
 
 pub enum HandshakeStep {

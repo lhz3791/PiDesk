@@ -54,13 +54,10 @@ internal class MobileJsBridge(
     fun historyContent(reqId: String, key: String) {
         scope.launch {
             try {
-                val res = manager.callRaw(
-                    hostId,
-                    "remote:history-content",
-                    JsonArray(listOf(JsonPrimitive(key))),
-                ).jsonObject
-                val data = res["data"]?.jsonPrimitive?.contentOrNull
-                evalHistoryReply(reqId, data, if (data == null) "Unavailable" else null)
+                val data = readHistoryContent(key) { channel, args ->
+                    manager.callRaw(hostId, channel, args)
+                }
+                evalHistoryReply(reqId, data, null)
             } catch (err: Throwable) {
                 evalHistoryReply(reqId, null, err.message ?: "Unavailable")
             }
@@ -147,9 +144,22 @@ internal class MobileJsBridge(
                 )
                 return updated
             }
+            "pi:files-preview" -> if (args.size >= 2) {
+                val sessionKey = activeSessionKey.get()
+                return previewFileChunked(args) { ch, chArgs ->
+                    manager.callRaw(hostId, ch, chArgs, sessionKey = sessionKey)
+                }
+            }
         }
 
-        val reply = manager.callRaw(hostId, channel, args, sessionKey = activeSessionKey.get())
+        val sessionKey = activeSessionKey.get()
+        val effectiveArgs = when (channel) {
+            "pi:prompt", "pi:steer", "pi:follow-up" -> stagePromptUploads(channel, args) { ch, chArgs ->
+                manager.callRaw(hostId, ch, chArgs, sessionKey = sessionKey)
+            }
+            else -> args
+        }
+        val reply = manager.callRaw(hostId, channel, effectiveArgs, sessionKey = sessionKey)
         if (channel == "pi:get-bootstrap" && reply is JsonObject) return onBootstrap(reply)
         if (channel in FOREGROUND_OPEN_CHANNELS && reply is JsonObject) {
             reply["sessionKey"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {

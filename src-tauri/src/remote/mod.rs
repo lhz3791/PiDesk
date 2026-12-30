@@ -466,7 +466,17 @@ impl RemoteHost {
         transport: &str,
         out_tx: mpsc::SyncSender<String>,
     ) -> RemoteConnection {
-        RemoteConnection::new(self.clone(), transport, out_tx)
+        let max_frame_bytes = (transport == "relay").then_some(protocol::DEFAULT_RELAY_MAX_FRAME_BYTES);
+        RemoteConnection::new(self.clone(), transport, out_tx, max_frame_bytes)
+    }
+
+    pub(crate) fn new_connection_with_limit(
+        self: &Arc<Self>,
+        transport: &str,
+        out_tx: mpsc::SyncSender<String>,
+        max_frame_bytes: Option<usize>,
+    ) -> RemoteConnection {
+        RemoteConnection::new(self.clone(), transport, out_tx, max_frame_bytes)
     }
 
     fn record_auth_failure(&self) {
