@@ -7,7 +7,7 @@ import { usePiStore } from "../../../app/store";
 import { t, useT } from "../../../i18n";
 import { Icon } from "../../../shared/ui";
 
-/** Reload on each open so changes made in Pi or OpenCode are visible.
+/** Reload on each open so changes made in another session stay visible.
  * A late read or write belongs only to the picker that requested it. */
 export function useModelFavorites(sessionKey: string | undefined) {
 	const source = useMemo(() => ({ sessionKey }), [sessionKey]);

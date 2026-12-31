@@ -89,7 +89,7 @@ export function SetupModel({ id, onBack }: { id: KernelId; onBack: () => void })
 							{id !== "codex" ? (
 								<>
 									<option value="anthropic-messages">{t("provider.apiAnthropic")}</option>
-									<option value="google-generative-ai">{t("provider.apiGoogle")}</option>
+									{id !== "grok" ? <option value="google-generative-ai">{t("provider.apiGoogle")}</option> : null}
 								</>
 							) : null}
 						</select>
@@ -161,12 +161,13 @@ export function PiSetupGuide() {
 				<p className="setup-lead">{t("setup.lead")}</p>
 			</div>
 			<div aria-live="polite">
-				{(["pi", "opencode", "codex"] as const).map((id) => {
+				{(["pi", "opencode", "codex", "grok"] as const).map((id) => {
 					const info = harnesses.find((h) => h.id === id);
 					const name = harnessDisplayName(id, harnesses);
 					const available = !!info?.available;
 					const outdated = info?.missingReason === "node-too-old";
 					const problem = outdated ? "node" : error?.id === id ? error.reason : undefined;
+					const canAdd = available || id !== "grok";
 					return (
 						<div key={id} className="kernel-row">
 							<div className="setup-line">
@@ -179,7 +180,7 @@ export function PiSetupGuide() {
 											? t("kernel.downloading")
 											: t("kernel.missing")}
 								</span>
-								{!outdated && (
+								{!outdated && canAdd && (
 									<button
 										type="button"
 										className="primary setup-retry"

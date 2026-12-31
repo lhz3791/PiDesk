@@ -55,6 +55,19 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     assert_eq!(codex.state()?["thinkingLevel"], "low");
     assert_eq!(agents.action("pi:cycle-model", &json!([]))?["id"], "second");
     assert_eq!(agents.action("pi:cycle-model", &json!([]))?["id"], "first");
+    assert_eq!(
+        agents.action("pi:get-model-favorites", &json!([codex.key()]))?,
+        json!([])
+    );
+    assert_eq!(
+        agents.action(
+            "pi:set-model-favorite",
+            &json!([codex.key(), {"provider": "openai", "id": "second"}, true])
+        )?,
+        json!(["openai/second"])
+    );
+    assert_eq!(agents.action("pi:cycle-model", &json!([]))?["id"], "second");
+    assert_eq!(agents.action("pi:cycle-model", &json!([]))?["id"], "second");
     for target in [&opencode, &codex, &opencode] {
         *target.touched.lock().unwrap() = Instant::now() - Duration::from_secs(45);
         agents.reap();
@@ -68,6 +81,10 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
         let rows = agents.action("pi:get-messages", &json!([target.key()]))?;
         if target.harness == HarnessId::OpenCode {
             assert_eq!(rows, json!([]));
+            assert_eq!(
+                agents.action("pi:get-model-favorites", &json!([target.key()]))?,
+                json!([])
+            );
             let stale = agents.action("pi:get-messages", &json!([codex.key()]));
             assert_eq!(stale.unwrap_err().to_string(), "Session changed");
         } else {

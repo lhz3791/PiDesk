@@ -171,8 +171,8 @@ export default function App() {
 				event.preventDefault();
 				usePiStore.getState().openSearch();
 			}
-			// Pi cycles its scope over RPC. OpenCode cycles its native favorites.
-			// Both use the same forward shortcut.
+			// Cycle PiDesk preferred models (or all available models when empty)
+			// across every kernel with the same forward shortcut.
 			if (meta && !event.shiftKey && event.key.toLowerCase() === "p") {
 				event.preventDefault();
 				const store = usePiStore.getState();

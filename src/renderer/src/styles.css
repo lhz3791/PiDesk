@@ -2801,6 +2801,7 @@ button.split-pane-title:hover .split-pane-name {
 	/* The viewport ends at the composer, so the scroll range maps onto the visible
 	   chat area one to one: the end of the track is the last message on screen,
 	   never a block hidden under the input box. */
+	--transcript-pad-top: 22px;
 	padding: 22px 0 12px;
 }
 
@@ -3891,6 +3892,31 @@ button.split-pane-title:hover .split-pane-name {
 .tool-chip-header:focus-visible {
 	outline: 2px solid var(--accent);
 	outline-offset: 2px;
+}
+
+/* Keep the original tool summary row pinned flush at the top edge of the
+   transcript while its expanded list scrolls underneath, spanning the full
+   column on `--bg` so scrolled lines cannot leak beside or above it. */
+.tool-chip-header[data-sticky="true"] {
+	position: sticky;
+	top: calc(-1 * var(--transcript-pad-top, 22px));
+	z-index: 3;
+	width: 100%;
+	padding: 5px 0 4px;
+	border-radius: 0;
+	border-bottom: 1px solid transparent;
+	background: var(--bg);
+}
+
+.tool-chip > .tool-chip-header[data-stuck="true"] {
+	border-bottom-color: var(--border);
+	animation: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.tool-chip-header[data-sticky="true"] {
+		transition: border-bottom-color 0.14s ease;
+	}
 }
 
 .tool-group-items {
@@ -8518,6 +8544,7 @@ button.usage-row:hover {
 	}
 
 	.transcript {
+		--transcript-pad-top: 14px;
 		padding: 14px 0 8px;
 	}
 
@@ -8793,6 +8820,7 @@ button.usage-row:hover {
 	font-size: 14px;
 	font-weight: 600;
 	margin: 0;
+	min-width: 0;
 	overflow-wrap: anywhere;
 }
 
@@ -8852,11 +8880,19 @@ button.usage-row:hover {
 .permission-actions {
 	display: flex;
 	flex-wrap: wrap;
+	align-items: center;
 	gap: 8px;
 	padding: 14px 16px;
 	max-height: 40vh;
 	flex: none;
 	overflow-y: auto;
+}
+
+.permission-actions[data-layout="stacked"] {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: stretch;
+	gap: 10px;
 }
 
 .permission-group {
@@ -8871,6 +8907,16 @@ button.usage-row:hover {
 	justify-content: flex-end;
 }
 
+.permission-actions[data-layout="stacked"] .permission-group {
+	flex: none;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: stretch;
+	width: 100%;
+	margin-left: 0;
+	justify-content: flex-start;
+}
+
 .permission-choice {
 	min-height: 30px;
 	padding: 4px 10px;
@@ -8881,6 +8927,15 @@ button.usage-row:hover {
 	overflow-wrap: anywhere;
 }
 
+.permission-actions[data-layout="stacked"] .permission-choice {
+	flex: none;
+	width: 100%;
+	min-height: 34px;
+	padding: 7px 12px;
+	line-height: 1.4;
+	text-align: left;
+}
+
 .permission-choice:hover {
 	background: var(--hover);
 	border-color: var(--border-strong);
@@ -8888,7 +8943,6 @@ button.usage-row:hover {
 
 .permission-choice[data-kind="reject_always"] {
 	color: var(--text-muted);
-	border-color: transparent;
 }
 
 .permission-choice[data-kind^="reject"]:hover {
@@ -8914,6 +8968,23 @@ button.usage-row:hover {
 
 .permission-dialog button:focus-visible {
 	outline-offset: 2px;
+}
+
+@media (max-width: 440px) {
+	.permission-actions:not([data-layout="stacked"]) {
+		flex-direction: column;
+		flex-wrap: nowrap;
+		align-items: stretch;
+	}
+	.permission-actions:not([data-layout="stacked"]) .permission-group {
+		flex: none;
+		width: 100%;
+		margin-left: 0;
+		justify-content: stretch;
+	}
+	.permission-actions:not([data-layout="stacked"]) .permission-choice {
+		flex: 1 1 0;
+	}
 }
 
 /* ==========================================================================

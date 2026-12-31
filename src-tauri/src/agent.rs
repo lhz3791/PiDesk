@@ -188,9 +188,11 @@ pub(crate) struct Book {
     pub(crate) remote_pinned: HashMap<String, HashSet<String>>,
     pub(crate) list: HashMap<String, Arc<Agent>>,
 }
+type StopWaiter = (Arc<Agent>, Arc<(Mutex<bool>, Condvar)>);
+
 pub struct Agents {
     pub(crate) book: Mutex<Book>,
-    pub(crate) stopping: Mutex<Vec<(Arc<Agent>, Arc<(Mutex<bool>, Condvar)>)>>,
+    pub(crate) stopping: Mutex<Vec<StopWaiter>>,
     pub switch: Mutex<()>,
     pub events: Events,
     pub tools: Arc<Tools>,

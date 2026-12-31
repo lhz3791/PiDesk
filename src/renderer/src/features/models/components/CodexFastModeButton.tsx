@@ -8,21 +8,24 @@ import { Icon } from "../../../shared/ui";
 
 export const CodexFastModeButton = memo(function CodexFastModeButton({ disabled }: { disabled: boolean }) {
 	const t = useT();
+	const activeHarness = usePiStore((state) => state.activeHarness);
+	const optionId = activeHarness === "codex" ? "fastMode" : activeHarness === "grok" ? "fast" : undefined;
 	const mode = usePiStore((state) =>
-		state.activeHarness === "codex"
-			? state.configOptions.find((option) => option.id === "fastMode")?.currentValue
-			: undefined,
+		optionId ? state.configOptions.find((option) => option.id === optionId)?.currentValue : undefined,
 	);
 	const setConfigOption = usePiStore((state) => state.setConfigOption);
 	const pushNotice = usePiStore((state) => state.pushNotice);
 	const [pending, setPending] = useState(false);
-	if (mode !== "on" && mode !== "off") return null;
 
-	const enabled = mode === "on";
+	const onVal = optionId === "fast" ? "true" : "on";
+	const offVal = optionId === "fast" ? "false" : "off";
+	if (!optionId || (mode !== onVal && mode !== offVal)) return null;
+
+	const enabled = mode === onVal;
 	const toggle = async () => {
 		setPending(true);
 		try {
-			await setConfigOption("fastMode", enabled ? "off" : "on");
+			await setConfigOption(optionId, enabled ? offVal : onVal);
 		} catch (error) {
 			pushNotice("error", errorMessage(error));
 		} finally {

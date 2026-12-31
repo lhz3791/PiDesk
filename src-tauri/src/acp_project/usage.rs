@@ -84,6 +84,7 @@ fn acp_usage_object(usage: &Value, harness: HarnessId) -> Value {
         .unwrap_or(0);
     let cache_write = usage["cachedWriteTokens"]
         .as_u64()
+        .or_else(|| usage["cacheCreationTokens"].as_u64())
         .or_else(|| usage["cacheWrite"].as_u64())
         .or_else(|| usage["cache_creation_input_tokens"].as_u64())
         .or_else(|| usage["cache"]["write"].as_u64())
@@ -93,6 +94,19 @@ fn acp_usage_object(usage: &Value, harness: HarnessId) -> Value {
         .as_u64()
         .or_else(|| usage["total_tokens"].as_u64())
         .or_else(|| usage["total"].as_u64());
+    // Grok ACP reports `inputTokens` inclusive of cached read/write tokens
+    // (`inputTokens + outputTokens == totalTokens`). Normalize to uncached input
+    // so `input + cacheRead + cacheWrite + output == totalTokens` across kernels.
+    let cached = cache_read.saturating_add(cache_write);
+    let input = if harness == HarnessId::Grok
+        && cached > 0
+        && input >= cached
+        && reported == Some(input.saturating_add(output))
+    {
+        input.saturating_sub(cached)
+    } else {
+        input
+    };
     // OpenCode reports reasoning separately. PiDesk counts it as a subset
     // of output. Honour providers whose total already includes it in output.
     let base = input
@@ -121,6 +135,9 @@ impl AcpProjector {
     pub(super) fn note_response(&mut self, update: &Value, delta: &str, out: &mut Vec<Value>) {
         if self.replaying {
             return;
+        }
+        if !self.assistant_open && !self.steer_echoes.is_empty() {
+            self.flush_steers(out);
         }
         if update["sessionUpdate"] == "tool_call" {
             if self.tool_indices.is_empty() && !self.response.closed.is_empty() {
@@ -289,6 +306,13 @@ impl AcpProjector {
 
     pub fn needs_context(&self) -> bool {
         self.context_used.is_none()
+    }
+
+    pub fn note_context_used(&mut self, used: u64) {
+        if used > 0 {
+            self.context_used = Some(used);
+            self.response.reported_context = true;
+        }
     }
 
     fn add_usage(&mut self, u: &Value) {

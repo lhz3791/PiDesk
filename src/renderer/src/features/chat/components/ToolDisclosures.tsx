@@ -4,8 +4,14 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 // clicks in this transcript only, without writing to session or UI settings.
 const OpenTools = createContext<Map<string, boolean> | null>(null);
 
-export function ToolDisclosures({ children }: { children: ReactNode }) {
-	const [opened] = useState(() => new Map<string, boolean>());
+export function ToolDisclosures({
+	children,
+	initial,
+}: {
+	children: ReactNode;
+	initial?: Iterable<readonly [string, boolean]>;
+}) {
+	const [opened] = useState(() => new Map<string, boolean>(initial));
 	return <OpenTools.Provider value={opened}>{children}</OpenTools.Provider>;
 }
 

@@ -13,12 +13,13 @@ describe("CLI configuration folders", () => {
 		vi.stubEnv("OPENCODE_CONFIG", undefined);
 		vi.stubEnv("XDG_CONFIG_HOME", root);
 		vi.stubEnv("CODEX_HOME", join(root, "codex"));
+		vi.stubEnv("GROK_HOME", join(root, "grok"));
 	});
 	afterEach(() => {
 		vi.unstubAllEnvs();
 		rmSync(root, { recursive: true, force: true });
 	});
-	it.each(["pi", "opencode", "codex"] as const)(
+	it.each(["pi", "opencode", "codex", "grok"] as const)(
 		"resolves the %s folder without creating files or directories",
 		(id) => {
 			const dir = join(root, id);

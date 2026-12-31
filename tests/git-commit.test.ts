@@ -5,7 +5,7 @@
  * an API key or a network round trip.
  */
 import { execFile } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -208,6 +208,62 @@ for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event)
 		expect((await exec("git", ["status", "--porcelain"], { cwd: root })).stdout).toBe(" M a.txt\n");
 		expect((await exec("git", ["log", "-1", "--format=%s"], { cwd: root })).stdout.trim()).toBe("init");
 	});
+
+	it.skipIf(process.platform === "win32")(
+		"uses Grok Build headless json output and cleans up the ephemeral session",
+		async () => {
+			const root = await initRepo();
+			writeFileSync(join(root, "a.txt"), "one\nnew line\n");
+			const dir = mkdtempSync(join(tmpdir(), "pidesk-commit-grok-"));
+			const log = join(dir, "calls.log");
+			const executable = join(dir, "grok");
+			writeFileSync(
+				executable,
+				`#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + '\\n');
+if (args[0] === 'sessions' && args[1] === 'delete') {
+	process.exit(0);
+}
+const prompt = fs.readFileSync(0, 'utf8');
+if (!prompt.includes('+new line')) process.exit(2);
+console.log(JSON.stringify({
+	type: 'result',
+	is_error: false,
+	stopReason: 'end_turn',
+	result: 'fix: update a.txt via grok',
+	sessionId: 'ses-grok-ephemeral-1'
+}));
+`,
+				{ mode: 0o700 },
+			);
+			const result = await runQuickCommitLocal(root, {
+				harness: "grok",
+				model: { provider: "grok", id: "grok-4.7" },
+				runtime: { executable, protocol: "acp" },
+			});
+			expect(result).toMatchObject({ ok: true, message: "fix: update a.txt via grok" });
+			expect((await exec("git", ["log", "-1", "--format=%s"], { cwd: root })).stdout.trim()).toBe(
+				"fix: update a.txt via grok",
+			);
+			const calls = readFileSync(log, "utf8")
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line) as string[]);
+			expect(calls[0]).toEqual([
+				"-p",
+				"--output-format",
+				"json",
+				"--no-memory",
+				"--no-plan",
+				"--no-subagents",
+				"--model",
+				"grok-4.7",
+			]);
+			expect(calls[1]).toEqual(["sessions", "delete", "ses-grok-ephemeral-1"]);
+		},
+	);
 
 	it("summarizes, commits every change and reports a missing remote", async () => {
 		const root = await initRepo();

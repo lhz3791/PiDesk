@@ -36,6 +36,7 @@ import { serializeAuth, storedApiKey, withApiKey } from "./auth";
 import { localProviderFiles, readAuth, readDocument, readSettings, type ProviderFiles } from "./files";
 import { knownCatalog } from "./known-models";
 import { deleteCodexProvider, listCodexProviders, saveCodexProvider, setCodexDefaultModel } from "./codex";
+import { deleteGrokProvider, listGrokProviders, saveGrokProvider, setGrokDefaultModel } from "./grok";
 import {
 	deleteOpenCodeProvider,
 	listOpenCodeProviders,
@@ -71,6 +72,7 @@ function summarize(
 export async function listModelProviders(harness: HarnessId = "pi"): Promise<ModelProviderConfig> {
 	if (harness === "opencode") return listOpenCodeProviders();
 	if (harness === "codex") return listCodexProviders();
+	if (harness === "grok") return listGrokProviders();
 	if (harness !== "pi") {
 		const path = unsupportedProviderPath(harness);
 		return { path, settingsPath: path, exists: existsSync(path), providers: [] };
@@ -113,6 +115,7 @@ export async function setDefaultModel(
 ): Promise<ModelProviderConfig> {
 	if (harness === "opencode") return setOpenCodeDefaultModel(model);
 	if (harness === "codex") return setCodexDefaultModel(model);
+	if (harness === "grok") return setGrokDefaultModel(model);
 	if (harness !== "pi") throw new Error(`Provider editing is not supported for ${harness} yet`);
 	const files = localProviderFiles();
 	const document = await readDocument(files);
@@ -150,6 +153,7 @@ export async function saveModelProvider(
 ): Promise<ModelProviderConfig> {
 	if (harness === "opencode") return saveOpenCodeProvider(input);
 	if (harness === "codex") return saveCodexProvider(input);
+	if (harness === "grok") return saveGrokProvider(input);
 	if (harness !== "pi") throw new Error(`Provider editing is not supported for ${harness} yet`);
 	const files = localProviderFiles();
 	const document = await readDocument(files);
@@ -180,6 +184,7 @@ export async function saveModelProvider(
 export async function deleteModelProvider(id: string, harness: HarnessId = "pi"): Promise<ModelProviderConfig> {
 	if (harness === "opencode") return deleteOpenCodeProvider(id);
 	if (harness === "codex") return deleteCodexProvider(id);
+	if (harness === "grok") return deleteGrokProvider(id);
 	if (harness !== "pi") throw new Error(`Provider editing is not supported for ${harness} yet`);
 	const files = localProviderFiles();
 	const document = removeModelProvider(await readDocument(files), id);

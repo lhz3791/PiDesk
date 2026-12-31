@@ -8,7 +8,6 @@
 
 export const PI_PACKAGE_NAME = "@earendil-works/pi-coding-agent";
 export const PI_INSTALL_COMMAND = `npm i -g ${PI_PACKAGE_NAME}`;
-export const PI_AUTH_COMMAND = "pi auth";
 
 export const PI_CLI_MISSING_MARKER = "Could not find the pi CLI";
 

@@ -45,7 +45,7 @@ describe("missing pi onboarding UI", () => {
 			harnesses.length = 0;
 		}
 	});
-	it.each(["pi", "opencode", "codex"] as const)("can set up a model or reuse settings for %s", (id) => {
+	it.each(["pi", "opencode", "codex", "grok"] as const)("can set up a model or reuse settings for %s", (id) => {
 		const form = renderToStaticMarkup(createElement(SetupModel, { id, onBack: () => undefined }));
 		expect(form).toContain('type="password"');
 		expect(form).toContain('type="url"');
@@ -53,6 +53,7 @@ describe("missing pi onboarding UI", () => {
 		expect(form).toContain("保存为默认模型并开始");
 		expect(form).toContain("openai-responses");
 		expect(form.includes("openai-completions")).toBe(id !== "codex");
+		expect(form.includes("google-generative-ai")).toBe(id !== "codex" && id !== "grok");
 	});
 
 	it("marks offline live-session previews as read-only without a restore action", () => {

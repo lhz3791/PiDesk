@@ -10,13 +10,15 @@ export function isPickerOption(harness: HarnessId, option: HarnessConfigOption):
 	return (
 		option.category !== "model" &&
 		!(harness === "pi" && option.id === "thinking") &&
-		!(harness === "codex" && option.id === "fastMode")
+		!(harness === "codex" && option.id === "fastMode") &&
+		!(harness === "grok" && option.id === "fast")
 	);
 }
 
 // ACP modes can change agents and tools. Only explicit permission options belong here.
 export function isPermissionOption(harness: HarnessId, id: string): boolean {
 	if (harness === "codex") return id === "approval" || id === "sandbox";
+	if (harness === "grok") return id === "permissionMode";
 	return (
 		harness === "opencode" && ["sessionPermissions", "permission", "permissions", "approval", "sandbox"].includes(id)
 	);
@@ -42,6 +44,12 @@ export function codexPermissionTone(approval?: string, sandbox?: string) {
 export function permissionTone(harness: HarnessId, options: HarnessConfigOption[]) {
 	const value = (id: string) => options.find((option) => option.id === id)?.currentValue;
 	if (harness === "codex") return codexPermissionTone(value("approval"), value("sandbox"));
+	if (harness === "grok") {
+		const mode = value("permissionMode");
+		if (mode === "always-approve") return "danger";
+		if (mode === "auto") return "accent";
+		return "muted";
+	}
 	if (harness === "opencode") {
 		const rule = value("sessionPermissions");
 		if (rule === "allow") return "danger";
@@ -117,6 +125,16 @@ const modes = new Map<string, ChoiceLabels>([
 	["build", { name: "picker.mode.build", hint: "picker.mode.buildHint" }],
 	["plan", { name: "picker.mode.plan", hint: "picker.mode.planHint" }],
 ]);
+const grokModes = new Map<string, ChoiceLabels>([
+	["default", { name: "picker.mode.agent" }],
+	["plan", { name: "picker.mode.plan" }],
+	["ask", { name: "picker.mode.ask" }],
+]);
+const grokPermissions = new Map<string, ChoiceLabels>([
+	["ask", { name: "permission.ask" }],
+	["auto", { name: "permission.auto" }],
+	["always-approve", { name: "permission.allowAlways" }],
+]);
 
 function optionLabels(
 	harness: HarnessId,
@@ -131,6 +149,11 @@ function optionLabels(
 		if (id === "effort") return { title: "picker.effort", choices: efforts };
 		if (id === "sessionPermissions") return { title: "picker.approval", choices: sessionPermissions };
 		if (id === "mode") return { title: "picker.mode", choices: modes };
+	}
+	if (harness === "grok") {
+		if (id === "reasoning_effort") return { title: "picker.reasoning", choices: efforts };
+		if (id === "mode") return { title: "picker.mode", choices: grokModes };
+		if (id === "permissionMode") return { title: "picker.approval", choices: grokPermissions };
 	}
 }
 

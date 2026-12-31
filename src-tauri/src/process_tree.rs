@@ -1,7 +1,10 @@
 //! OS-specific child process tree isolation and cleanup for spawned `pi` agents.
 //! Linux isolates each agent in its own process group and walks `/proc` to catch
 //! detached MCP servers; Windows binds the tree to a kill-on-close Job Object.
-use std::process::{Child, Command};
+use std::{
+    io,
+    process::{Child, Command},
+};
 
 #[cfg(unix)]
 use std::{
@@ -22,6 +25,22 @@ impl ProcessTree {
         cmd.process_group(0);
         #[cfg(not(unix))]
         let _ = cmd;
+    }
+
+    /// Spawns a long-lived child process. On Linux, dispatches `fork`/`exec`
+    /// through a single persistent OS thread so children that set
+    /// `PR_SET_PDEATHSIG` (such as Grok Build CLI) are not killed when a
+    /// short-lived worker thread (e.g. Tokio's `spawn_blocking` pool) exits.
+    pub fn spawn(mut cmd: Command) -> io::Result<Child> {
+        Self::prepare(&mut cmd);
+        #[cfg(target_os = "linux")]
+        {
+            spawn_on_persistent_thread(cmd)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            cmd.spawn()
+        }
     }
 
     pub fn attach(child: &Child) -> Self {
@@ -110,6 +129,31 @@ pub struct TreeSnapshot {
     root_pid: i32,
     #[cfg(unix)]
     descendants: Vec<i32>,
+}
+
+#[cfg(target_os = "linux")]
+fn spawn_on_persistent_thread(cmd: Command) -> io::Result<Child> {
+    use std::sync::{mpsc, LazyLock};
+    type Job = (Command, mpsc::SyncSender<io::Result<Child>>);
+    static SPAWNER: LazyLock<mpsc::Sender<Job>> = LazyLock::new(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("pidesk-spawner".into())
+            .spawn(move || {
+                while let Ok((mut cmd, reply)) = rx.recv() {
+                    let _ = reply.send(cmd.spawn());
+                }
+            })
+            .expect("spawn persistent process launcher thread");
+        tx
+    });
+    let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+    SPAWNER
+        .send((cmd, reply_tx))
+        .map_err(|_| io::Error::other("persistent spawner thread exited"))?;
+    reply_rx
+        .recv()
+        .map_err(|_| io::Error::other("persistent spawner dropped reply"))?
 }
 
 /// Walks `/proc` to find descendant PIDs of `root_pid` (bottom-up order).
@@ -271,5 +315,45 @@ impl Drop for WinJob {
         unsafe {
             CloseHandle(self.0);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::{process::Stdio, thread, time::Duration};
+
+    #[test]
+    fn spawned_child_with_pdeathsig_survives_caller_thread_exit() {
+        let mut child = thread::spawn(|| {
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args(["-c", "sleep 5"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            // SAFETY: `prctl(PR_SET_PDEATHSIG, SIGTERM)` is async-signal-safe.
+            unsafe {
+                cmd.pre_exec(|| {
+                    if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+            ProcessTree::spawn(cmd).unwrap()
+        })
+        .join()
+        .unwrap();
+
+        // Give the kernel time to deliver PR_SET_PDEATHSIG if the child were
+        // attached to the exited caller thread instead of the persistent spawner.
+        thread::sleep(Duration::from_millis(150));
+        let status = child.try_wait().unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(
+            status.is_none(),
+            "child exited after caller thread returned: {status:?}"
+        );
     }
 }

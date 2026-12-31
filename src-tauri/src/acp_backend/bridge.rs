@@ -1,5 +1,6 @@
 use super::*;
 use crate::{acp_project::project_permission, acp_rpc::AcpIncoming, stream_batch};
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 pub(super) enum BridgeItem {
@@ -10,27 +11,22 @@ pub(super) enum BridgeItem {
 }
 
 pub(super) fn start(
-    rpc: &Arc<AcpRpc>,
     acp_rx: mpsc::Receiver<AcpIncoming>,
-    projector: &Arc<Mutex<AcpProjector>>,
-    pending_permissions: &Arc<Mutex<HashMap<String, Value>>>,
-    streaming: &Arc<AtomicBool>,
-    active_turn: &Arc<Mutex<Option<ActiveTurn>>>,
-    session_slot: &Arc<Mutex<String>>,
-) -> (mpsc::SyncSender<BridgeItem>, mpsc::Receiver<Incoming>) {
-    let (bridge_tx, bridge_rx) = mpsc::sync_channel::<BridgeItem>(256);
+    bridge_rx: mpsc::Receiver<BridgeItem>,
+    ctx: background::TurnContext,
+) -> mpsc::Receiver<Incoming> {
     let (out_tx, out_rx) = mpsc::sync_channel::<Incoming>(128);
 
     // Reader adapter: converts ACP notifications and reverse permission calls
-    // into canonical PiDesk events and dialogs on `bridge_tx`.
-    let proj_reader = projector.clone();
-    let perms_reader = pending_permissions.clone();
+    // into canonical PiDesk events and dialogs on `ctx.event_tx`.
+    let proj_reader = ctx.projector.clone();
+    let perms_reader = ctx.pending_permissions.clone();
     // Keep only a weak handle so a failed startup/resume still drops AcpRpc and stops the child.
-    let rpc_reader = Arc::downgrade(rpc);
-    let streaming_reader = streaming.clone();
-    let reader_turn = active_turn.clone();
-    let session_reader = session_slot.clone();
-    let tx_reader = bridge_tx.clone();
+    let rpc_reader = Arc::downgrade(&ctx.rpc);
+    let streaming_reader = ctx.streaming.clone();
+    let reader_turn = ctx.active_turn.clone();
+    let session_reader = ctx.session_slot.clone();
+    let tx_reader = ctx.event_tx.clone();
     thread::spawn(move || {
         let mut next_perm: u64 = 1;
         let finish_on_close = || {
@@ -53,7 +49,8 @@ pub(super) fn start(
         for item in acp_rx {
             match item {
                 AcpIncoming::Notification { method, params } => {
-                    if method != "session/update" {
+                    let is_grok_note = method == "_x.ai/session_notification";
+                    if method != "session/update" && !is_grok_note {
                         continue;
                     }
                     if let Some(sid) = params["sessionId"].as_str() {
@@ -62,9 +59,32 @@ pub(super) fn start(
                             continue;
                         }
                     }
+                    if !is_grok_note && !ctx.streaming.load(SeqCst) {
+                        let replaying = proj_reader.lock().unwrap().replaying;
+                        if !replaying {
+                            background::maybe_start(&ctx, &params);
+                        }
+                    }
                     let mut p = proj_reader.lock().unwrap();
-                    let mut events = p.handle_update(&params);
-                    if !p.replaying && params["update"]["sessionUpdate"] == "usage_update" {
+                    if !is_grok_note && !p.replaying && p.is_live_activity(&params) {
+                        ctx.last_activity
+                            .store(background::now_ms_u64(), Ordering::Release);
+                    }
+                    let mut events = if is_grok_note {
+                        if p.harness() == HarnessId::Grok {
+                            p.handle_grok_notification(&params)
+                        } else {
+                            Vec::new()
+                        }
+                    } else {
+                        p.handle_update(&params)
+                    };
+                    let emit_stats = !p.replaying
+                        && ((method == "session/update"
+                            && params["update"]["sessionUpdate"] == "usage_update")
+                            || (is_grok_note
+                                && params["update"]["sessionUpdate"] == "auto_compact_completed"));
+                    if emit_stats {
                         let sid = session_reader.lock().unwrap();
                         let path = SessionRef {
                             harness: p.harness(),
@@ -219,10 +239,11 @@ pub(super) fn start(
         }
     });
 
-    (bridge_tx, out_rx)
+    out_rx
 }
 
 pub(super) struct PromptJob {
+    pub started: Instant,
     pub rpc: Arc<AcpRpc>,
     pub sid: String,
     pub blocks: Vec<Value>,
@@ -249,17 +270,27 @@ pub(super) fn spawn_prompt(job: PromptJob) {
         // Guarantee every `session/update` emitted before the RPC response
         // has been projected into `bridge_tx` before sending `agent_settled`.
         job.rpc.flush_updates();
-        if job.active_turn.lock().unwrap().take().is_none() {
-            return;
+        {
+            let mut active = job.active_turn.lock().unwrap();
+            if !active.as_ref().is_some_and(|turn| {
+                turn.started == job.started && turn.kind == background::TurnKind::Foreground
+            }) {
+                return;
+            }
+            *active = None;
         }
         job.pending_permissions.lock().unwrap().clear();
-        let (aborted, err_msg, usage) = match outcome {
+        let (aborted, err_msg, usage, meta_context) = match outcome {
             Ok(result) => (
                 result["stopReason"] == "cancelled",
                 None,
-                result.get("usage").cloned(),
+                result
+                    .get("usage")
+                    .or_else(|| result.get("_meta").and_then(|m| m.get("usage")))
+                    .cloned(),
+                result["_meta"]["totalTokens"].as_u64(),
             ),
-            Err(err) => (false, Some(err.to_string()), None),
+            Err(err) => (false, Some(err.to_string()), None, None),
         };
         if !aborted && err_msg.is_none() {
             if let Some(rows) = job
@@ -271,7 +302,15 @@ pub(super) fn spawn_prompt(job: PromptJob) {
         }
         let (end_events, name, count, first) = {
             let mut p = job.projector.lock().unwrap();
-            let evs = p.finish_turn(aborted, err_msg.as_deref(), usage.as_ref());
+            if let Some(used) = meta_context {
+                p.note_context_used(used);
+            }
+            let mut evs = p.finish_turn(aborted, err_msg.as_deref(), usage.as_ref());
+            if job.harness == HarnessId::Grok {
+                let stats = p.build_stats(&job.sid, &job.session_ref);
+                let pos = evs.len().saturating_sub(1);
+                evs.insert(pos, json!({"type": "session_stats", "stats": stats}));
+            }
             (
                 evs,
                 p.session_name.clone(),

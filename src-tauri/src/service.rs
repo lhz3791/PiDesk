@@ -424,7 +424,6 @@ impl Service {
             "pi:remote-status" => Ok(self.remote.status()),
             "pi:remote-configure" => self.remote.configure(first),
             "pi:remote-pair-create" => self.remote.create_pairing(),
-            "pi:remote-pair-cancel" => Ok(self.remote.cancel_pairing()),
             "pi:remote-device-revoke" => self.remote.revoke_device(string(first)?),
             name if name.starts_with("pi:") => self.agents.action(channel, args),
             _ => bail!("Invalid desktop call"),

@@ -34,6 +34,18 @@ interface TranscriptScroller<T extends HTMLElement> {
 	beginScrollbarDrag: () => void;
 }
 
+/** Collapsed disclosures that the reader opens to read downward from the header. */
+export const EXPANDING_DISCLOSURE_SELECTOR =
+	'.tool-chip-header[aria-expanded="false"], .tool-chip-preview, .thinking:not([open]) > summary';
+
+export function isExpandingDisclosure(target: EventTarget | null): boolean {
+	return (
+		typeof Element !== "undefined" &&
+		target instanceof Element &&
+		target.closest(EXPANDING_DISCLOSURE_SELECTOR) !== null
+	);
+}
+
 /** Keeps a scroll container pinned to the bottom unless the user scrolled away. */
 export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): TranscriptScroller<T> {
 	const ref = useRef<T | null>(null);
@@ -118,6 +130,15 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 			if (pinned.current) schedule();
 		};
 
+		const unpinForDisclosure = () => {
+			pinned.current = false;
+			if (frame.current) {
+				cancelAnimationFrame(frame.current);
+				frame.current = 0;
+			}
+			publishAtBottom(false);
+		};
+
 		const onPointerDown = (event: PointerEvent) => {
 			// Native panning cancels pointer events before the finger lifts.
 			if (event.pointerType === "touch") return;
@@ -132,9 +153,21 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 				publishAtBottom(followsAfterScroll(metrics()));
 				return;
 			}
+			// Opening a collapsed tool group at the bottom should grow downward from
+			// the header the user clicked, not yank the header off the top of the view.
+			if (isExpandingDisclosure(event.target)) {
+				unpinForDisclosure();
+				return;
+			}
 			const current = metrics();
 			pinned.current = followsAfterGestureStart(pinned.current, current);
 			publishAtBottom(isAtBottom(pinned.current, current));
+		};
+
+		// Capture phase runs before React toggles `aria-expanded`, covering mouse,
+		// touch taps after `touchend`, and keyboard Enter/Space activation.
+		const onClickCapture = (event: MouseEvent) => {
+			if (isExpandingDisclosure(event.target)) unpinForDisclosure();
 		};
 
 		const onPointerUp = () => {
@@ -171,6 +204,10 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 			touchY = event.touches[0]?.clientY;
 			if (touchY !== undefined) return;
 			pullingAway = false;
+			if (isExpandingDisclosure(event.target)) {
+				unpinForDisclosure();
+				return;
+			}
 			const current = metrics();
 			// A tap may have held back several streamed lines without a drag.
 			pinned.current = isAtBottom(pinned.current, current);
@@ -193,6 +230,7 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 		element.addEventListener("scroll", onScroll, { passive: true });
 		element.addEventListener("wheel", onWheel, { passive: true });
 		element.addEventListener("pointerdown", onPointerDown, { passive: true });
+		element.addEventListener("click", onClickCapture, true);
 		element.addEventListener("touchstart", onTouchStart, { passive: true });
 		element.addEventListener("touchmove", onTouchMove, { passive: true });
 		element.addEventListener("touchend", onTouchEnd, { passive: true });
@@ -205,6 +243,7 @@ export function useStickToBottom<T extends HTMLElement>(deps: unknown[]): Transc
 			element.removeEventListener("scroll", onScroll);
 			element.removeEventListener("wheel", onWheel);
 			element.removeEventListener("pointerdown", onPointerDown);
+			element.removeEventListener("click", onClickCapture, true);
 			element.removeEventListener("touchstart", onTouchStart);
 			element.removeEventListener("touchmove", onTouchMove);
 			element.removeEventListener("touchend", onTouchEnd);

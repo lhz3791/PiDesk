@@ -26,6 +26,7 @@ import { storedApiKey } from "./auth";
 import { knownModels } from "./known-models";
 import { localProviderFiles, readAuth, readDocument } from "./files";
 import { readCodexProviderApiKey } from "./codex";
+import { readGrokProviderApiKey } from "./grok";
 import { readOpenCodeProviderApiKey } from "./opencode";
 
 const execAsync = promisify(exec);
@@ -75,6 +76,7 @@ async function apiKeyFor(input: ProviderCatalogInput, harness: HarnessId): Promi
 	if (input.providerId) {
 		if (harness === "opencode") return readOpenCodeProviderApiKey(input.providerId);
 		if (harness === "codex") return readCodexProviderApiKey(input.providerId);
+		if (harness === "grok") return readGrokProviderApiKey(input.providerId);
 		if (harness !== "pi") return undefined;
 		const files = localProviderFiles();
 		const stored = storedApiKey(await readAuth(files), input.providerId);

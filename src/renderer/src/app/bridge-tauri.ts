@@ -173,7 +173,6 @@ export function createTauriBridge(
 		getRemoteStatus: invoke("pi:remote-status"),
 		configureRemote: invoke("pi:remote-configure"),
 		createRemotePairing: invoke("pi:remote-pair-create"),
-		cancelRemotePairing: invoke("pi:remote-pair-cancel"),
 		revokeRemoteDevice: invoke("pi:remote-device-revoke"),
 
 		getBootstrap: invoke("pi:get-bootstrap"),

@@ -4,7 +4,7 @@ import { applyDocumentTitle } from "../../app/document-title";
 import type { StoreApi } from "../../app/store-api";
 import type { PiStore } from "../../app/store-types";
 import { t } from "../../i18n";
-import { interruptedItem, timingFields, transcriptPatch } from "./model";
+import { flushStreamingDraft, timingFields, transcriptPatch } from "./model";
 import {
 	bufferSessionEvent,
 	restoredPane,
@@ -315,19 +315,24 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 		if (event.type === "agent_start") {
 			const path = event.sessionPath;
 			if (event.sessionKey) forgetBackgroundSampler(event.sessionKey);
-			set((prev) => ({
-				...(path ? sidebarRunPatch(prev, path, event.sessionKey, true, false) : {}),
-				session: prev.session ? { ...prev.session, isStreaming: true } : prev.session,
-				// The wait was for the turn that is now starting.
-				autoContinue: prev.autoContinue?.sessionKey === event.sessionKey ? null : prev.autoContinue,
-				liveRate: undefined,
-				...timingFields(),
-				charsPerToken: prev.charsPerToken,
-				// A new run restarts the task timer; the previous run's length is gone
-				// because the bar describes the work on screen.
-				runStartedAt: now,
-				runSettledAt: undefined,
-			}));
+			set((prev) => {
+				const flushed = prev.streaming ? flushStreamingDraft(prev.items, prev.streaming, prev.tools) : undefined;
+				return {
+					...(path ? sidebarRunPatch(prev, path, event.sessionKey, true, false) : {}),
+					...(flushed ? { items: flushed } : {}),
+					...(prev.streaming ? { streaming: null } : {}),
+					session: prev.session ? { ...prev.session, isStreaming: true } : prev.session,
+					// The wait was for the turn that is now starting.
+					autoContinue: prev.autoContinue?.sessionKey === event.sessionKey ? null : prev.autoContinue,
+					liveRate: undefined,
+					...timingFields(),
+					charsPerToken: prev.charsPerToken,
+					// A new run restarts the task timer; the previous run's length is gone
+					// because the bar describes the work on screen.
+					runStartedAt: now,
+					runSettledAt: undefined,
+				};
+			});
 			return;
 		}
 		if (event.type === "agent_settled") {
@@ -337,18 +342,16 @@ export function createEventHandler(api: StoreApi): PiStore["handleEvent"] {
 			// Collapse sidebar status, gitEpoch bump, partial streaming flush, and
 			// run-clock settle into a single store write.
 			set((prev) => {
-				const patch: Partial<PiStore> = {
+				const flushed = flushStreamingDraft(prev.items, prev.streaming, prev.tools);
+				return {
 					...(path ? sidebarRunPatch(prev, path, event.sessionKey, false, false) : {}),
 					...(bumpGit ? { gitEpoch: prev.gitEpoch + 1 } : {}),
+					...(flushed ? { items: flushed } : {}),
+					...(prev.streaming ? { streaming: null } : {}),
 					session: prev.session ? { ...prev.session, isStreaming: false } : prev.session,
 					...(prev.runStartedAt === undefined ? {} : { runSettledAt: now }),
 					...(prev.ttft === undefined ? { rateStartedAt: undefined } : {}),
 				};
-				if (prev.streaming && (prev.streaming.text || prev.streaming.thinking)) {
-					patch.items = [...prev.items, interruptedItem(prev.streaming, prev.tools)];
-				}
-				if (prev.streaming) patch.streaming = null;
-				return patch;
 			});
 			if (!event.aborted && !shownInPane) notifyRunComplete(state, event);
 			if (event.aborted) get().pushNotice("warning", t("store.runAborted"));

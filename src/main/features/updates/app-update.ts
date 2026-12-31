@@ -8,24 +8,19 @@
  * Installation is separate because Tauri does the privileged dpkg call in Rust.
  */
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
 
 import updateConfig from "@shared/update-config.json";
 import type { AppUpdateCheckResult } from "@shared/protocol/types";
 
-const execFileAsync = promisify(execFile);
-
 const MANIFEST_TIMEOUT_MS = 20_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
-const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const MAX_MANIFEST_BYTES = 1024 * 1024;
 const MAX_SIGNATURE_BYTES = 16 * 1024;
 const MAX_UPDATE_BYTES = 512 * 1024 * 1024;
-const MAX_INSTALL_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 /** DER prefixes that wrap a raw 32-byte Ed25519 key for Node's crypto module. */
 const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
@@ -355,22 +350,4 @@ export async function downloadAppUpdate(
 	}
 	await rename(temporary, finalPath);
 	return { path: resolve(finalPath), version: manifest.version };
-}
-
-/** Installs a downloaded deb with pkexec and dpkg; the Tauri host does the same in Rust. */
-export async function installDebPackage(path: string): Promise<void> {
-	if (process.platform !== "linux") throw new Error("In-app updates are only supported on Linux");
-	const pkexec = "/usr/bin/pkexec";
-	const dpkg = "/usr/bin/dpkg";
-	try {
-		await execFileAsync(pkexec, [dpkg, "-i", path], {
-			timeout: INSTALL_TIMEOUT_MS,
-			maxBuffer: MAX_INSTALL_OUTPUT_BYTES,
-			env: { ...process.env, DEBIAN_FRONTEND: "noninteractive" },
-		});
-	} catch (error) {
-		const failure = error as { stdout?: string; stderr?: string; message?: string };
-		const output = [failure.stderr, failure.stdout].filter(Boolean).join("\n").trim();
-		throw new Error(output || failure.message || "Could not install the update package", { cause: error });
-	}
 }

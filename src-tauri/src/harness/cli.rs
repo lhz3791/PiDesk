@@ -63,6 +63,7 @@ fn common_bin_dirs() -> Vec<PathBuf> {
     let home = crate::settings::home_dir();
     for extra in [
         home.join(".opencode").join("bin"),
+        home.join(".grok").join("bin"),
         home.join(".local").join("bin"),
         home.join(".cargo").join("bin"),
         home.join(".bun").join("bin"),

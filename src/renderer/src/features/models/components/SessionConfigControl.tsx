@@ -22,8 +22,6 @@ export const SessionConfigControl = memo(function SessionConfigControl() {
 	const t = useT();
 	const session = usePiStore((state) => state.session);
 	const models = usePiStore((state) => state.models);
-	const harness = usePiStore((state) => state.activeHarness);
-	const supportsFavorites = harness === "pi" || harness === "opencode";
 	const sessionKey = usePiStore((state) => state.activeSessionKey);
 	const setModel = usePiStore((state) => state.setModel);
 	const pushNotice = usePiStore((state) => state.pushNotice);
@@ -38,7 +36,7 @@ export const SessionConfigControl = memo(function SessionConfigControl() {
 	const ref = useRef<HTMLDivElement | null>(null);
 	const listRef = useRef<HTMLDivElement | null>(null);
 
-	const favorites = useModelFavorites(open && supportsFavorites ? sessionKey : undefined);
+	const favorites = useModelFavorites(open ? sessionKey : undefined);
 	const close = useCallback(() => setOpen(false), []);
 	useDismissPopover(open, ref, close);
 

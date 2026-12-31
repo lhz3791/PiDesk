@@ -134,6 +134,24 @@ describe("CLI update plans", () => {
 			automatic: true,
 		});
 		expect(planInstallation({ ...codex, daemon: true }).automatic).toBe(false);
+		const grok = {
+			...base,
+			id: "grok" as const,
+			grokHome: "/home/test/.grok",
+			path: "/home/test/.local/bin/grok",
+			real: "/home/test/.grok/downloads/agent-host-2.0.31-linux-x86_64",
+		};
+		expect(planInstallation(grok)).toMatchObject({
+			method: "grok",
+			installDir: "/home/test/.grok",
+			file: grok.path,
+			args: ["update"],
+			automatic: true,
+		});
+		expect(planInstallation({ ...grok, real: "/usr/local/bin/grok" })).toEqual({
+			method: "external",
+			automatic: false,
+		});
 	});
 });
 
@@ -168,6 +186,7 @@ describe("kernel update helper", () => {
 			{ status: "missing" },
 			{ current: "2.6.7", status: "failed" },
 			{ current: "0.99.1", latest: "0.100.0", status: "available" },
+			{ id: "grok", status: "missing" },
 		]);
 		expect(fetch).toHaveBeenCalledTimes(2);
 	});

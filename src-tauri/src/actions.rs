@@ -221,17 +221,11 @@ impl Agents {
             "pi:get-model-favorites" | "pi:set-model-favorite" => {
                 favorites::favorites(self, &a, args, channel == "pi:set-model-favorite")?
             }
-            "pi:cycle-model" if a.harness != crate::harness::HarnessId::Pi => {
-                favorites::cycle(a.harness, a.backend()?.as_ref())?
-            }
+            "pi:cycle-model" => favorites::cycle(self, &a)?,
             "pi:set-model" => a.backend()?.set_model(first, second)?,
             "pi:set-config-option" => a
                 .backend()?
                 .set_config_option(string(first)?, string(second)?)?,
-            "pi:cycle-model" => call("cycle_model")?
-                .get("model")
-                .cloned()
-                .unwrap_or_default(),
             "pi:get-thinking-levels" | "pi:set-thinking-level" | "pi:cycle-thinking-level" => {
                 model_controls::thinking(&a, channel, first)?
             }
@@ -343,6 +337,20 @@ impl Agents {
                             }
                         });
                     }
+                } else if parsed.harness == crate::harness::HarnessId::Grok {
+                    if let Some(cwd) = owner_cwd {
+                        let native_id = parsed.native_id;
+                        let new_name = name.trim().to_owned();
+                        std::thread::spawn(move || {
+                            let probed =
+                                crate::harness::probe_one(crate::harness::HarnessId::Grok, None);
+                            if let Some(exe) = probed.executable.filter(|_| probed.available) {
+                                let _ = crate::acp_backend::rename_grok_remote_session(
+                                    &exe, &cwd, &native_id, &new_name,
+                                );
+                            }
+                        });
+                    }
                 }
                 self.changed();
                 return Ok(Value::Null);
@@ -420,6 +428,10 @@ impl Agents {
                                     );
                                 } else if harness == crate::harness::HarnessId::OpenCode {
                                     let _ = crate::acp_backend::delete_remote_session(
+                                        &exe, &cwd, &native_id,
+                                    );
+                                } else if harness == crate::harness::HarnessId::Grok {
+                                    let _ = crate::acp_backend::delete_grok_remote_session(
                                         &exe, &cwd, &native_id,
                                     );
                                 }

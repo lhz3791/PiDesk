@@ -62,7 +62,7 @@ pub fn strip_ansi(input: &str) -> String {
         match chars.next() {
             Some('[') => {
                 // CSI sequence: terminate at final byte in 0x40..=0x7e.
-                while let Some(c) = chars.next() {
+                for c in chars.by_ref() {
                     if matches!(c, '@'..'~' | '~') {
                         break;
                     }

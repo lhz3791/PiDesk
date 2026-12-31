@@ -1,9 +1,11 @@
 import { createContext, memo, useContext, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { DisclosureIcon } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
 import { progressSelector, toolArgs, toolProgress, toolTitle, type Runs, type ToolCall } from "../lib/tool-groups";
 import type { Activity } from "../lib/activity";
+import { useStickyDisclosure } from "../lib/use-sticky-disclosure";
 import type { ToolRun } from "../lib/transcript";
 import { headlineArgument, Thinking, ToolChip } from "./Markdown";
 import { ThinkingSummary, ToolSummary } from "./ToolSummary";
@@ -61,6 +63,7 @@ function ToolGroup({ activity, calls, latestId, tools = null, progress }: GroupP
 	const entries = activity?.entries ?? calls;
 	const first = entries[0];
 	const [open, setOpen] = useToolDisclosure(first && "thought" in first ? first.key : calls[0]?.id, true);
+	const { chipRef, sticky, stuck, prepareToggle } = useStickyDisclosure(open);
 	const active = activity?.activeThought;
 	const thinking = active !== undefined || calls.length === 0;
 	const { running, failed, current, args } = progress;
@@ -70,8 +73,18 @@ function ToolGroup({ activity, calls, latestId, tools = null, progress }: GroupP
 	const summary = input || current?.name;
 	const status = active !== undefined ? "thinking" : failed ? "error" : running ? "running" : "success";
 	return (
-		<div className="tool-chip tool-group" data-status={status}>
-			<button type="button" className="tool-chip-header" aria-expanded={open} onClick={() => setOpen(!open)}>
+		<div ref={chipRef} className="tool-chip tool-group" data-status={status}>
+			<button
+				type="button"
+				className="tool-chip-header"
+				aria-expanded={open}
+				data-sticky={sticky ? "true" : undefined}
+				data-stuck={stuck ? "true" : undefined}
+				onClick={() => {
+					prepareToggle(!open);
+					setOpen(!open);
+				}}
+			>
 				{thinking ? (
 					<ThinkingSummary
 						key={active?.key ?? "past"}
@@ -90,6 +103,7 @@ function ToolGroup({ activity, calls, latestId, tools = null, progress }: GroupP
 						pending={progress.pending}
 					/>
 				)}
+				{open ? <DisclosureIcon expanded size={12} /> : null}
 			</button>
 			{open ? (
 				<div className="tool-group-items">

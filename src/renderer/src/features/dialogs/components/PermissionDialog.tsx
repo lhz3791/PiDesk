@@ -1,38 +1,12 @@
-import { useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import type { ExtensionUiRequest, PermissionOption } from "@shared/protocol/types";
 
 import { usePiStore } from "../../../app/store";
-import { useT, type MessageKey } from "../../../i18n";
+import { useT } from "../../../i18n";
 import { useEscapeToClose } from "../../../shared/lib/use-dismiss";
 import { CrossIcon, DialogBackdrop, Icon } from "../../../shared/ui";
-
-// Only translate standard labels. A provider can use the same kind for
-// different scopes, such as a single directory or an entire session.
-const labels = new Map<string, MessageKey>([
-	["allow once", "permission.allowOnce"],
-	["allow", "permission.allow"],
-	["allow for session", "permission.allowSession"],
-	["allow for this session", "permission.allowSession"],
-	["allow always", "permission.allowAlways"],
-	["always allow", "permission.allowAlways"],
-	["deny", "permission.deny"],
-	["deny once", "permission.denyOnce"],
-	["deny & stop", "permission.denyStop"],
-	["reject", "permission.reject"],
-	["reject once", "permission.denyOnce"],
-	["reject always", "permission.denyAlways"],
-	["always reject", "permission.denyAlways"],
-	["always deny", "permission.denyAlways"],
-]);
-
-const titles = new Map<string, MessageKey>([
-	["Permission required", "dialog.permissionTitle"],
-	["Allow command execution", "permission.command"],
-	["Allow file changes", "permission.files"],
-	["Allow additional permissions", "permission.additional"],
-	["Allow patch", "permission.patch"],
-]);
+import { localizePermissionLabel, permissionTitleKey, shouldStackPermissionChoices } from "../lib/permission-labels";
 
 function keepFocus(event: KeyboardEvent<HTMLDivElement>) {
 	if (event.key !== "Tab") return;
@@ -48,6 +22,11 @@ function keepFocus(event: KeyboardEvent<HTMLDivElement>) {
 	}
 }
 
+interface ResolvedChoice {
+	option: PermissionOption;
+	label: string;
+}
+
 export function PermissionDialog({ request }: { request: ExtensionUiRequest }) {
 	const t = useT();
 	const respond = usePiStore((state) => state.respondUi);
@@ -55,6 +34,9 @@ export function PermissionDialog({ request }: { request: ExtensionUiRequest }) {
 	useEscapeToClose(cancel);
 	const heading = useId();
 	const dialog = useRef<HTMLDivElement>(null);
+	const actionsRef = useRef<HTMLDivElement>(null);
+	const requiredInlineWidthRef = useRef<{ key: string; width: number } | null>(null);
+	const [overflowState, setOverflowState] = useState<{ key: string; stacked: boolean } | null>(null);
 	useLayoutEffect(() => {
 		// An Enter intended for the composer must never approve a new request.
 		const previous = document.activeElement;
@@ -64,25 +46,88 @@ export function PermissionDialog({ request }: { request: ExtensionUiRequest }) {
 		};
 	}, []);
 
-	const titleKey = titles.get(request.title ?? "");
+	const titleKey = permissionTitleKey(request.title);
 	const reason = titleKey ? undefined : request.title;
 	const tool = request.toolName !== request.title ? request.toolName : undefined;
 	const options = request.permissionOptions ?? [];
-	const deny = options.filter((option) => option.kind.startsWith("reject"));
-	const allow = options.filter((option) => !option.kind.startsWith("reject"));
-	const renderChoice = (option: PermissionOption) => {
-		const key = labels.get(option.name.trim().toLowerCase());
-		return (
-			<button
-				key={option.optionId}
-				className="permission-choice"
-				data-kind={option.kind}
-				onClick={() => respond({ id: request.id, value: option.optionId })}
-			>
-				{key ? t(key) : option.name}
-			</button>
-		);
-	};
+	const resolved: ResolvedChoice[] = options.map((option) => ({
+		option,
+		label: localizePermissionLabel(option.name, t),
+	}));
+	const labelsKey = resolved.map(({ option, label }) => `${option.optionId}:${label}`).join("\n");
+	const staticStacked = shouldStackPermissionChoices(resolved.map(({ label }) => label));
+	const overflowStacked = !staticStacked && overflowState?.key === labelsKey && overflowState.stacked;
+	const stacked = staticStacked || overflowStacked;
+
+	// Catch font-metric or narrow-viewport overflows that the heuristic cannot predict.
+	useLayoutEffect(() => {
+		if (staticStacked) return;
+		const container = actionsRef.current;
+		if (!container) return;
+
+		const measure = () => {
+			const style = getComputedStyle(container);
+			const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+			const available = container.clientWidth - padding;
+			if (available <= 0) return;
+
+			if (
+				requiredInlineWidthRef.current?.key !== labelsKey &&
+				container.dataset.layout === "inline" &&
+				style.flexDirection === "row"
+			) {
+				const groups = Array.from(container.querySelectorAll<HTMLElement>(".permission-group"));
+				const groupGap = parseFloat(style.columnGap) || 8;
+				let needed = Math.max(0, groups.length - 1) * groupGap;
+				for (const group of groups) {
+					const buttons = Array.from(group.querySelectorAll<HTMLElement>(".permission-choice"));
+					const buttonGap = parseFloat(getComputedStyle(group).columnGap) || 6;
+					needed += Math.max(0, buttons.length - 1) * buttonGap;
+					for (const button of buttons) {
+						needed += Math.max(button.getBoundingClientRect().width, button.scrollWidth);
+					}
+				}
+				requiredInlineWidthRef.current = { key: labelsKey, width: Math.ceil(needed) + 2 };
+			}
+
+			const cached = requiredInlineWidthRef.current;
+			if (cached?.key === labelsKey) {
+				const next = cached.width > available;
+				setOverflowState((prev) =>
+					prev?.key === labelsKey && prev.stacked === next ? prev : { key: labelsKey, stacked: next },
+				);
+			}
+		};
+
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(container);
+		return () => observer.disconnect();
+	}, [staticStacked, labelsKey]);
+	const deny = resolved.filter(({ option }) => option.kind.startsWith("reject"));
+	const allow = resolved.filter(({ option }) => !option.kind.startsWith("reject"));
+	const orderedDeny = [
+		...deny.filter(({ option }) => option.kind !== "reject_always"),
+		...deny.filter(({ option }) => option.kind === "reject_always"),
+	];
+	const primaryAllow = allow.filter(({ option }) => option.kind === "allow_once");
+	const secondaryAllow = allow.filter(({ option }) => option.kind !== "allow_once");
+	const orderedAllow = stacked ? [...primaryAllow, ...secondaryAllow] : [...secondaryAllow, ...primaryAllow];
+	const renderChoice = ({ option, label }: ResolvedChoice) => (
+		<button
+			key={option.optionId}
+			className="permission-choice"
+			data-kind={option.kind}
+			onClick={() => respond({ id: request.id, value: option.optionId })}
+		>
+			{label}
+		</button>
+	);
+	const denyGroup = orderedDeny.length ? <div className="permission-group">{orderedDeny.map(renderChoice)}</div> : null;
+	const allowGroup = orderedAllow.length ? (
+		<div className="permission-group permission-allow">{orderedAllow.map(renderChoice)}</div>
+	) : null;
 
 	return (
 		<DialogBackdrop onDismiss={cancel}>
@@ -124,18 +169,24 @@ export function PermissionDialog({ request }: { request: ExtensionUiRequest }) {
 						</pre>
 					) : null}
 				</div>
-				<div className="permission-actions">
-					{deny.length ? <div className="permission-group">{deny.map(renderChoice)}</div> : null}
-					{allow.length ? (
-						<div className="permission-group permission-allow">
-							{allow.filter((option) => option.kind !== "allow_once").map(renderChoice)}
-							{allow.filter((option) => option.kind === "allow_once").map(renderChoice)}
-						</div>
-					) : null}
+				<div ref={actionsRef} className="permission-actions" data-layout={stacked ? "stacked" : "inline"}>
+					{stacked ? (
+						<>
+							{allowGroup}
+							{denyGroup}
+						</>
+					) : (
+						<>
+							{denyGroup}
+							{allowGroup}
+						</>
+					)}
 					{!options.length ? (
-						<button className="permission-choice" onClick={cancel}>
-							{t("dialog.cancel")}
-						</button>
+						<div className="permission-group permission-allow">
+							<button className="permission-choice" onClick={cancel}>
+								{t("dialog.cancel")}
+							</button>
+						</div>
 					) : null}
 				</div>
 			</div>

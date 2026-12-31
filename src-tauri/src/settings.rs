@@ -18,7 +18,7 @@ const SETTINGS_FILE: &str = "desktop-settings.json";
 const MAX_BOUNDED_PATHS: usize = 200;
 const RECENT_WORKSPACE_LIMIT: usize = 8;
 
-const ALLOWED_HARNESSES: &[&str] = &["pi", "opencode", "gemini", "claude", "codex"];
+const ALLOWED_HARNESSES: &[&str] = &["pi", "opencode", "gemini", "claude", "codex", "grok"];
 
 const TRUST_REQUIRING_ENTRIES: &[&str] = &[
     "settings.json",

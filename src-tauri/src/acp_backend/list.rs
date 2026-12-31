@@ -26,7 +26,9 @@ pub fn sync_remote_sessions(
     if handoff.is_some() {
         opencode::SchemaProbe::start(executable, cwd, None);
     }
-    let timeout = if cfg!(windows) && harness == HarnessId::OpenCode {
+    let timeout = if harness == HarnessId::Grok
+        || (cfg!(windows) && harness == HarnessId::OpenCode)
+    {
         INIT_TIMEOUT
     } else {
         LIST_TIMEOUT
@@ -35,7 +37,12 @@ pub fn sync_remote_sessions(
     if !init["agentCapabilities"]["sessionCapabilities"]["list"].is_object() {
         return Ok(false);
     }
-    let listed = rpc.request("session/list", json!({"cwd": cwd}), Some(LIST_TIMEOUT))?;
+    let list_timeout = if harness == HarnessId::Grok {
+        INIT_TIMEOUT
+    } else {
+        LIST_TIMEOUT
+    };
+    let listed = rpc.request("session/list", json!({"cwd": cwd}), Some(list_timeout))?;
     let rows = listed["sessions"]
         .as_array()
         .map(Vec::as_slice)

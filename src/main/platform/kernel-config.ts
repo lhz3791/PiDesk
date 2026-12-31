@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import type { KernelId } from "@shared/protocol/types";
 import { codexConfigPath } from "./codex-toml";
+import { grokConfigPath } from "./grok-config";
 import { opencodeConfigPath } from "./opencode-config";
 import { piAgentDir } from "./pi-dir";
 
@@ -22,5 +23,7 @@ function profilePath(id: KernelId): string {
 			return opencodeConfigPath();
 		case "codex":
 			return codexConfigPath();
+		case "grok":
+			return grokConfigPath();
 	}
 }

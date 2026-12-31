@@ -97,7 +97,6 @@ export interface PiInvokeMap {
 	"pi:remote-status": { args: []; result: RemoteStatus };
 	"pi:remote-configure": { args: [patch: RemoteConfigPatch]; result: RemoteStatus };
 	"pi:remote-pair-create": { args: []; result: RemotePairingInfo };
-	"pi:remote-pair-cancel": { args: []; result: RemoteStatus };
 	"pi:remote-device-revoke": { args: [deviceId: string]; result: RemoteStatus };
 
 	"pi:skills-list": { args: [kernel: KernelId, cwd: string]; result: SkillSummary[] };

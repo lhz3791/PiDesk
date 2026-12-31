@@ -213,7 +213,7 @@ export function ProviderForm({
 				<div className="mcp-field">
 					<span>{t("provider.api")}</span>
 					<TabTrack className="provider-apis" activeKey={api}>
-						{API_OPTIONS.map((option) => (
+						{API_OPTIONS.filter((option) => harness !== "grok" || option !== "google-generative-ai").map((option) => (
 							<button
 								key={option}
 								type="button"

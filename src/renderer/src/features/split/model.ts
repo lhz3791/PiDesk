@@ -14,7 +14,7 @@ import type { MessageKey } from "../../i18n/messages";
 import {
 	progressPatch,
 	foldMessageTiming,
-	interruptedItem,
+	flushStreamingDraft,
 	itemsFromMessages,
 	transcriptPatch,
 	timingFields,
@@ -300,6 +300,9 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 	if (event.type === "session_stats") {
 		next.stats = event.stats;
 	} else if (event.type === "agent_start") {
+		const flushed = flushStreamingDraft(next.items, view.streaming, view.tools);
+		if (flushed) next.items = flushed;
+		if (view.streaming) next.streaming = null;
 		next.runStartedAt = now;
 		next.runSettledAt = undefined;
 		Object.assign(next, timingFields(), { rate: undefined, charsPerToken: view.charsPerToken });
@@ -307,10 +310,8 @@ export function foldPaneEvent(view: PaneView, event: AgentEvent, now = Date.now(
 	} else if (event.type === "agent_settled") {
 		if (view.runStartedAt !== undefined) next.runSettledAt = now;
 		if (view.ttft === undefined) next.rateStartedAt = undefined;
-		const streaming = view.streaming;
-		if (streaming && (streaming.text || streaming.thinking)) {
-			next.items = [...next.items, interruptedItem(streaming, view.tools)];
-		}
+		const flushed = flushStreamingDraft(next.items, view.streaming, view.tools);
+		if (flushed) next.items = flushed;
 		next.streaming = null;
 		if (next.session) next.session = { ...next.session, isStreaming: false };
 	} else if (event.type === "session_info_changed" && event.name) {

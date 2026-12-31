@@ -83,6 +83,7 @@ describe("multi-harness domain contracts", () => {
 	it("round-trips Pi paths and ACP URIs and rejects invalid harness refs", () => {
 		expect(isHarnessId("pi")).toBe(true);
 		expect(isHarnessId("opencode")).toBe(true);
+		expect(isHarnessId("grok")).toBe(true);
 		expect(isHarnessId("custom-exec")).toBe(false);
 
 		expect(formatSessionRef("pi", "/tmp/a.jsonl")).toBe("/tmp/a.jsonl");
@@ -90,6 +91,8 @@ describe("multi-harness domain contracts", () => {
 
 		expect(formatSessionRef("opencode", "ses_123")).toBe("acp://opencode/ses_123");
 		expect(parseSessionRef("acp://opencode/ses_123")).toEqual({ harnessId: "opencode", nativeId: "ses_123" });
+		expect(formatSessionRef("grok", "g_123")).toBe("acp://grok/g_123");
+		expect(parseSessionRef("acp://grok/g_123")).toEqual({ harnessId: "grok", nativeId: "g_123" });
 
 		expect(() => parseSessionRef("acp://unknown/ses_1")).toThrow();
 		expect(() => parseSessionRef("acp://pi/a.jsonl")).toThrow();
@@ -208,10 +211,16 @@ describe("multi-harness UI affordances", () => {
 		expect(html).toContain('role="dialog"');
 		expect(html).toContain('aria-label="取消"');
 		expect(html).toContain("权限确认");
+		expect(html).toContain('data-layout="inline"');
 		expect(html).toContain("可以运行验证吗？");
 		expect(html).toContain("/bin/bash -lc &#x27;npm run verify&#x27;");
 		expect(html).toMatch(/>拒绝<.*>拒绝并停止<.*>本次会话允许<.*>仅允许一次</s);
 		expect(html).not.toMatch(/Allow once|Allow for session|Deny|720px/);
+
+		mockUiState.locale = "en";
+		const englishHtml = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(englishHtml).toContain('data-layout="inline"');
+		expect(englishHtml).toMatch(/>Deny<.*>Deny &amp; stop<.*>Allow for session<.*>Allow once</s);
 	});
 
 	it("distinguishes permanent ACP choices from session grants and preserves custom scopes", () => {
@@ -230,11 +239,149 @@ describe("multi-harness UI affordances", () => {
 			},
 		];
 		const html = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(html).toContain('data-layout="stacked"');
 		expect(html).toContain("允许修改文件？");
 		expect(html).toContain("始终允许");
 		expect(html).toContain("始终拒绝");
 		expect(html).toContain("Allow under /tmp/example");
 		expect(html).not.toMatch(/本次会话允许|拒绝并停止|Allow file changes/);
+	});
+
+	it("stacks long Grok ACP permission choices with allow_once first", () => {
+		mockUiState.locale = "zh";
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "grok-perm-1",
+				method: "permission",
+				toolName: "execute",
+				toolPreview: '{"command":"git log --oneline -20"}',
+				permissionOptions: [
+					{ optionId: "reject_once", name: "No, and tell Grok what to do differently", kind: "reject_once" },
+					{ optionId: "reject_always", name: "No, and don't ask again for this command", kind: "reject_always" },
+					{ optionId: "allow_always", name: "Yes, and don't ask again for bash commands", kind: "allow_always" },
+					{ optionId: "allow_once", name: "Yes, proceed", kind: "allow_once" },
+				],
+			},
+		];
+		const zhHtml = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(zhHtml).toContain('data-layout="stacked"');
+		expect(zhHtml).toMatch(
+			/>允许，继续执行<.*>允许，且不再询问 Bash 命令<.*>拒绝，并告诉 Grok 换一种做法<.*>拒绝，且不再询问此命令</s,
+		);
+
+		mockUiState.locale = "en";
+		const enHtml = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(enHtml).toContain('data-layout="stacked"');
+		expect(enHtml).toMatch(
+			/>Yes, proceed<.*>Yes, and don&#x27;t ask again for bash commands<.*>No, and tell Grok what to do differently<.*>No, and don&#x27;t ask again for this command</s,
+		);
+	});
+
+	it("localizes Grok fixed and parameterized permission templates while preserving unknown scopes", () => {
+		mockUiState.locale = "zh";
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "grok-templates-1",
+				method: "permission",
+				permissionOptions: [
+					{ optionId: "p1", name: "Always allow: git status", kind: "allow_always" },
+					{ optionId: "p2", name: "Never allow: rm -rf", kind: "reject_always" },
+					{ optionId: "p3", name: "Yes, allow edits in src/", kind: "allow_always" },
+					{
+						optionId: "p4",
+						name: "Yes, and don't ask again for anything (always-approve mode)",
+						kind: "allow_always",
+					},
+					{
+						optionId: "p5",
+						name: "Yes, allow edits in this folder and memory for this session",
+						kind: "allow_always",
+					},
+					{ optionId: "p6", name: "Yes, and don't ask again for MCP tools", kind: "allow_always" },
+					{ optionId: "p7", name: "No, and don't ask again for this domain", kind: "reject_always" },
+					{ optionId: "p8", name: "Yes, run this subagent", kind: "allow_once" },
+					{ optionId: "p9", name: "No, reject (type to add feedback)", kind: "reject_once" },
+					{ optionId: "p10", name: "Allow under /tmp/example", kind: "allow_always" },
+				],
+			},
+		];
+		const html = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(html).toContain('data-layout="stacked"');
+		expect(html).toContain("始终允许：git status");
+		expect(html).toContain("始终拒绝：rm -rf");
+		expect(html).toContain("允许编辑 src/");
+		expect(html).toContain("允许，且不再询问任何操作（全部自动批准）");
+		expect(html).toContain("允许，本次会话内免确认编辑此目录与记忆");
+		expect(html).toContain("允许，且不再询问 MCP tools");
+		expect(html).toContain("拒绝，且不再询问 this domain");
+		expect(html).toContain("允许运行此子代理");
+		expect(html).toContain("拒绝（可补充反馈说明）");
+		expect(html).toContain("Allow under /tmp/example");
+	});
+
+	it("handles permission option edge cases cleanly", () => {
+		mockUiState.locale = "zh";
+
+		// Single long option still switches to full-width stacked layout.
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "edge-single-long",
+				method: "permission",
+				permissionOptions: [
+					{ optionId: "allow", name: "Allow this operation for this repository only", kind: "allow_once" },
+				],
+			},
+		];
+		expect(renderToStaticMarkup(createElement(ExtensionDialog))).toContain('data-layout="stacked"');
+
+		// Missing options render a right-aligned cancel fallback inside permission-allow.
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "edge-empty",
+				method: "permission",
+				permissionOptions: [],
+			},
+		];
+		const emptyHtml = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(emptyHtml).toContain('data-layout="inline"');
+		expect(emptyHtml).toMatch(/permission-group permission-allow.*>取消<\/button>/s);
+
+		// Five short options stack even though each individual label is short.
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "edge-five",
+				method: "permission",
+				permissionOptions: [
+					{ optionId: "a1", name: "Allow once", kind: "allow_once" },
+					{ optionId: "a2", name: "Scope A", kind: "allow_always" },
+					{ optionId: "a3", name: "Scope B", kind: "allow_always" },
+					{ optionId: "d1", name: "Deny", kind: "reject_once" },
+					{ optionId: "d2", name: "Always deny", kind: "reject_always" },
+				],
+			},
+		];
+		expect(renderToStaticMarkup(createElement(ExtensionDialog))).toContain('data-layout="stacked"');
+
+		// Reversed deny order still places reject_once before reject_always.
+		mockPiState.pendingUi = [
+			{
+				type: "extension_ui_request",
+				id: "edge-deny-order",
+				method: "permission",
+				permissionOptions: [
+					{ optionId: "d2", name: "Always deny", kind: "reject_always" },
+					{ optionId: "d1", name: "Deny", kind: "reject_once" },
+					{ optionId: "a1", name: "Allow once", kind: "allow_once" },
+				],
+			},
+		];
+		const reversedHtml = renderToStaticMarkup(createElement(ExtensionDialog));
+		expect(reversedHtml).toMatch(/>拒绝<.*>始终拒绝<.*>仅允许一次</s);
 	});
 
 	it("keeps both header controls visible for non-pi capabilities", () => {
@@ -276,6 +423,7 @@ describe("multi-harness UI affordances", () => {
 		expect(harnessDisplayName("pi")).toBe("Pi");
 		expect(harnessDisplayName("opencode")).toBe("OpenCode");
 		expect(harnessDisplayName("codex")).toBe("Codex CLI");
+		expect(harnessDisplayName("grok")).toBe("Grok Build");
 
 		mockPiState.activeHarness = "codex";
 		mockPiState.harnesses = [
@@ -306,37 +454,40 @@ describe("multi-harness UI affordances", () => {
 		},
 	);
 
-	it.each(["pi", "opencode", "codex"] as const)("shows a read-only %s kernel once a conversation starts", (id) => {
-		mockPiState.activeHarness = id;
-		mockPiState.harnesses = [{ id: "pi" }, { id: "opencode" }, { id: "codex" }];
-		const name = harnessDisplayName(id);
-		for (const state of [
-			{ session: { isStreaming: true } },
-			{ session: { isCompacting: true } },
-			{ session: { messageCount: 1 } },
-			{ items: [{ role: "user" }] },
-			{ transcriptTotal: 1 },
-		]) {
-			Object.assign(mockPiState, { session: null, items: [], transcriptTotal: 0 }, state);
-			const html = renderToStaticMarkup(createElement(ProjectStrip));
-			const chip = html.slice(0, html.indexOf("</div>"));
-			expect(chip).toContain('class="strip-label"');
-			expect(chip).toContain("harness-logo");
-			expect(chip).toContain('class="strip-name">' + name);
-			expect(chip).not.toMatch(/<button|aria-haspopup|<\/span><svg/);
-			expect(html).toContain('aria-label="New session with ' + name + '"');
-		}
-	});
+	it.each(["pi", "opencode", "codex", "grok"] as const)(
+		"shows a read-only %s kernel once a conversation starts",
+		(id) => {
+			mockPiState.activeHarness = id as typeof mockPiState.activeHarness;
+			mockPiState.harnesses = [{ id: "pi" }, { id: "opencode" }, { id: "codex" }, { id: "grok" }];
+			const name = harnessDisplayName(id);
+			for (const state of [
+				{ session: { isStreaming: true } },
+				{ session: { isCompacting: true } },
+				{ session: { messageCount: 1 } },
+				{ items: [{ role: "user" }] },
+				{ transcriptTotal: 1 },
+			]) {
+				Object.assign(mockPiState, { session: null, items: [], transcriptTotal: 0 }, state);
+				const html = renderToStaticMarkup(createElement(ProjectStrip));
+				const chip = html.slice(0, html.indexOf("</div>"));
+				expect(chip).toContain('class="strip-label"');
+				expect(chip).toContain("harness-logo");
+				expect(chip).toContain('class="strip-name">' + name);
+				expect(chip).not.toMatch(/<button|aria-haspopup|<\/span><svg/);
+				expect(html).toContain('aria-label="New session with ' + name + '"');
+			}
+		},
+	);
 
-	it("renders distinct geometric SVG logos for pi, opencode, and codex", () => {
+	it("renders distinct geometric SVG logos for pi, opencode, codex, and grok", () => {
 		const pi = renderToStaticMarkup(createElement(HarnessLogo, { harness: "pi", size: 13 }));
 		const oc = renderToStaticMarkup(createElement(HarnessLogo, { harness: "opencode", size: 13 }));
 		const cx = renderToStaticMarkup(createElement(HarnessLogo, { harness: "codex", size: 13 }));
+		const gk = renderToStaticMarkup(createElement(HarnessLogo, { harness: "grok", size: 13 }));
 		expect(pi).toContain("harness-logo");
 		expect(oc).toContain("harness-logo");
 		expect(cx).toContain("harness-logo");
-		expect(pi).not.toBe(oc);
-		expect(oc).not.toBe(cx);
-		expect(pi).not.toBe(cx);
+		expect(gk).toContain("harness-logo");
+		expect(new Set([pi, oc, cx, gk]).size).toBe(4);
 	});
 });

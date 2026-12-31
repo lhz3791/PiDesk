@@ -1,8 +1,13 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import type { KernelId, KernelUpdate, PiRuntimeInfo } from "@shared/protocol/types";
 import { kernelConfigDir } from "../../platform/kernel-config";
 import { resolvePiRuntime } from "../runtime";
 import { compareVersions, fetchBytes } from "./app-update";
 import { addUserCli, detectPlan, runInstaller } from "./kernel-install";
+
+const exec = promisify(execFile);
 
 const feeds = {
 	pi: "https://pi.dev/api/latest-version",
@@ -17,8 +22,23 @@ export interface KernelInputs {
 	cwd: string;
 	codex: Probe;
 	opencode: Probe;
+	grok?: Probe;
 }
-async function release(id: KernelId) {
+async function release(id: KernelId, cliPath?: string) {
+	if (id === "grok") {
+		if (!cliPath) throw new Error("Grok CLI missing");
+		const { stdout } = await exec(cliPath, ["update", "--check", "--json"], {
+			timeout: 15_000,
+			windowsHide: true,
+			maxBuffer: 1024 * 1024,
+		});
+		const data = JSON.parse(stdout) as { latestVersion?: unknown };
+		const version = data.latestVersion;
+		if (typeof version !== "string" || !/^v?\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) {
+			throw new Error("Invalid kernel version");
+		}
+		return version.replace(/^v/, "");
+	}
 	if (id === "pi" && process.env.PI_OFFLINE) throw new Error("Offline");
 	const bytes = await fetchBytes(feeds[id], 15_000, 2 * 1024 * 1024);
 	const data = JSON.parse(Buffer.from(bytes).toString("utf8"));
@@ -33,7 +53,7 @@ async function local(inputs: KernelInputs, id: KernelId) {
 	if (id === "pi") {
 		runtime = await resolvePiRuntime(inputs.cwd, undefined, "manifest").catch(() => undefined);
 		probe = { path: runtime?.cliPath, version: runtime?.version };
-	} else probe = inputs[id];
+	} else probe = inputs[id] ?? {};
 	const { path, version } = probe;
 	const current = version?.match(/(?:^|\s)v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\s|$)/)?.[1];
 	const plan = path && !runtime?.nodeTooOld ? await detectPlan(id, path, runtime) : undefined;
@@ -51,11 +71,11 @@ async function local(inputs: KernelInputs, id: KernelId) {
 
 export async function checkKernels(inputs: KernelInputs) {
 	return Promise.all(
-		(["pi", "opencode", "codex"] as const).map(async (id) => {
+		(["pi", "opencode", "codex", "grok"] as const).map(async (id) => {
 			const { row } = await local(inputs, id);
 			if (!row.path) return row;
 			try {
-				const latest = await release(id);
+				const latest = await release(id, row.path);
 				row.latest = latest;
 				if (row.current) row.status = compareVersions(latest, row.current) > 0 ? "available" : "current";
 			} catch {

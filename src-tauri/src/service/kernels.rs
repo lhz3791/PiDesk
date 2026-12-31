@@ -125,7 +125,12 @@ impl Service {
 
     fn kernel_inputs(&self) -> Result<Value> {
         let cwd = self.root(&Value::Null)?;
-        Ok(json!({"cwd":cwd,"codex":probe(HarnessId::Codex),"opencode":probe(HarnessId::OpenCode)}))
+        Ok(json!({
+            "cwd": cwd,
+            "codex": probe(HarnessId::Codex),
+            "opencode": probe(HarnessId::OpenCode),
+            "grok": probe(HarnessId::Grok),
+        }))
     }
 
     pub(super) fn check_kernels(&self) -> Result<Value> {

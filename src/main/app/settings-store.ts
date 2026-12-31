@@ -11,15 +11,7 @@ import { dirname, join } from "node:path";
 
 import { appState } from "./state";
 
-import {
-	DEFAULT_UI_SETTINGS,
-	isDiffMode,
-	isHarnessId,
-	isLocale,
-	isStringList,
-	isTheme,
-	type UiSettings,
-} from "@shared/domain/settings";
+import { isStringList } from "@shared/domain/settings";
 
 export const SETTINGS_FILE = "desktop-settings.json";
 
@@ -54,7 +46,7 @@ export function importDesktopSettings(profile: string): void {
 }
 
 function settingsFile(): string {
-	return join(appState.host.profile, SETTINGS_FILE);
+	return join(appState.profile, SETTINGS_FILE);
 }
 
 /** Read once per run: settings are queried from several helpers. */
@@ -108,7 +100,7 @@ function normalizeSettings(value: unknown): StoredSettings {
  * Paths stored in settings come from a hand-editable file: blanks are dropped
  * and the list is capped, so a stray write cannot grow it without end.
  */
-export function boundedPaths(paths: readonly string[]): string[] {
+function boundedPaths(paths: readonly string[]): string[] {
 	return paths.filter((entry) => entry.length > 0).slice(0, 200);
 }
 
@@ -122,44 +114,4 @@ export function writeSettings(patch: Partial<StoredSettings>): StoredSettings {
 		// Settings are best-effort.
 	}
 	return next;
-}
-
-/** Validated UI preferences, with defaults for a first run or a corrupt file. */
-export function uiSettings(): UiSettings {
-	const settings = readSettings();
-	return {
-		locale: pickSetting(settings.locale, isLocale, DEFAULT_UI_SETTINGS.locale),
-		theme: pickSetting(settings.theme, isTheme, DEFAULT_UI_SETTINGS.theme),
-		diffMode: pickSetting(settings.diffMode, isDiffMode, DEFAULT_UI_SETTINGS.diffMode),
-		pinnedSessions: settings.pinnedSessions ?? DEFAULT_UI_SETTINGS.pinnedSessions,
-		foldedProjects: settings.foldedProjects ?? DEFAULT_UI_SETTINGS.foldedProjects,
-		autoUpdateKernels: settings.autoUpdateKernels === true,
-		defaultHarness: pickSetting(settings.defaultHarness, isHarnessId, DEFAULT_UI_SETTINGS.defaultHarness),
-	};
-}
-
-export function patchUiSettings(patch: Partial<UiSettings>): UiSettings {
-	const current = uiSettings();
-	const next = {
-		...current,
-		locale: pickSetting(patch.locale, isLocale, current.locale),
-		theme: pickSetting(patch.theme, isTheme, current.theme),
-		diffMode: pickSetting(patch.diffMode, isDiffMode, current.diffMode),
-		pinnedSessions: isStringList(patch.pinnedSessions) ? boundedPaths(patch.pinnedSessions) : current.pinnedSessions,
-		foldedProjects: isStringList(patch.foldedProjects) ? boundedPaths(patch.foldedProjects) : current.foldedProjects,
-		autoUpdateKernels:
-			typeof patch.autoUpdateKernels === "boolean" ? patch.autoUpdateKernels : current.autoUpdateKernels,
-		defaultHarness: pickSetting(patch.defaultHarness, isHarnessId, current.defaultHarness),
-	};
-	writeSettings(next);
-	return next;
-}
-
-/** One UI preference: the stored value when it passes its guard, else the fallback. */
-export function pickSetting<T extends string>(
-	value: string | undefined,
-	guard: (candidate: unknown) => candidate is T,
-	fallback: T,
-): T {
-	return guard(value) ? value : fallback;
 }

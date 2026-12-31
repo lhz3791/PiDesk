@@ -41,6 +41,11 @@ fn is_opencode_default_title(title: &str) -> bool {
 }
 
 pub fn is_empty_placeholder(harness: HarnessId, title: Option<&str>, first_message: &str) -> bool {
+    // Grok Build omits blank sessions from `session/list`; untitled persisted
+    // sessions arrive without a title or preview until renamed or opened.
+    if harness == HarnessId::Grok {
+        return false;
+    }
     if !first_message.trim().is_empty() {
         return false;
     }
@@ -478,6 +483,19 @@ mod tests {
         let after = index.list("/work");
         assert!(after.iter().all(|r| r["id"] != "thr_empty"));
         assert!(after.iter().any(|r| r["id"] == "thr_real"));
+
+        // Grok Build omits blank sessions from session/list, so untitled rows stay visible.
+        let grok_changed = index.merge_remote(
+            HarnessId::Grok,
+            "/work",
+            &[json!({
+                "sessionId": "grok_untitled_1",
+                "cwd": "/work",
+                "updatedAt": "2026-12-22T04:12:00Z"
+            })],
+        );
+        assert!(grok_changed);
+        assert!(index.list("/work").iter().any(|r| r["id"] == "grok_untitled_1"));
 
         let persisted: Vec<AcpSessionRecord> =
             serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();

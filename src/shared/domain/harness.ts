@@ -5,9 +5,9 @@
  * executables, arguments, or arbitrary protocol paths.
  */
 
-export type HarnessId = "pi" | "opencode" | "gemini" | "claude" | "codex";
+export type HarnessId = "pi" | "opencode" | "gemini" | "claude" | "codex" | "grok";
 
-export const HARNESS_IDS: readonly HarnessId[] = ["pi", "opencode", "gemini", "claude", "codex"];
+export const HARNESS_IDS: readonly HarnessId[] = ["pi", "opencode", "gemini", "claude", "codex", "grok"];
 
 export function isHarnessId(value: unknown): value is HarnessId {
 	return typeof value === "string" && (HARNESS_IDS as readonly string[]).includes(value);
@@ -111,20 +111,13 @@ export const DEFAULT_ACP_CAPABILITIES: HarnessCapabilities = {
 	configOptions: true,
 };
 
-export const HARNESS_SHORT_LABELS: Record<HarnessId, string> = {
-	pi: "Pi",
-	opencode: "OC",
-	gemini: "GM",
-	claude: "CL",
-	codex: "CX",
-};
-
 export const HARNESS_DISPLAY_NAMES: Record<HarnessId, string> = {
 	pi: "Pi",
 	opencode: "OpenCode",
 	gemini: "Gemini CLI",
 	claude: "Claude Code",
 	codex: "Codex CLI",
+	grok: "Grok Build",
 };
 
 export function harnessDisplayName(id: HarnessId, harnesses?: readonly HarnessInfo[]): string {

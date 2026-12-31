@@ -43,8 +43,8 @@ const DOLLAR_ENV = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/;
 type ModelsCache = Record<string, ProviderModelSummary[]>;
 
 function defaultModelsCachePath(): string {
-	if (appState.host?.profile) {
-		return join(appState.host.profile, "codex-provider-models.json");
+	if (appState.profile) {
+		return join(appState.profile, "codex-provider-models.json");
 	}
 	const xdg = process.env.XDG_CONFIG_HOME?.trim();
 	const base = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".config");

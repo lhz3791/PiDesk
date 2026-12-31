@@ -41,12 +41,3 @@ export function persistWorkspaceList(patch: Partial<StoredSettings> = {}): void 
 		...(active ? { activeWorkspace: active.key } : {}),
 	});
 }
-
-/** Switcher targets: the remembered folders that still exist, newest first. */
-export function recentWorkspaces(): string[] {
-	const seen = new Set<string>();
-	for (const cwd of readSettings().recentCwds ?? []) {
-		if (cwd && existsSync(cwd)) seen.add(cwd);
-	}
-	return [...seen];
-}

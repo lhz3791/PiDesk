@@ -53,7 +53,11 @@ pub(crate) fn read_bounded_line<R: BufRead>(
     let mut overflow = false;
     let mut read_any = false;
     loop {
-        let available = reader.fill_buf()?;
+        let available = match reader.fill_buf() {
+            Ok(data) => data,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
         if available.is_empty() {
             return Ok(if read_any { Some(overflow) } else { None });
         }
@@ -92,14 +96,6 @@ fn use_small_nursery(options: &str) -> bool {
     ]
     .iter()
     .any(|flag| options.contains(flag))
-}
-
-#[test]
-fn preserve_explicit_node_heap_policy() {
-    assert!(use_small_nursery("--enable-source-maps"));
-    assert!(!use_small_nursery("--max-semi-space-size=16"));
-    assert!(!use_small_nursery("--max_semi_space_size 8"));
-    assert!(!use_small_nursery("--max-old-space-size=2048"));
 }
 
 /// Scans a JSON string token starting at `"` and returns `(content, rest)`.
@@ -170,44 +166,6 @@ fn overflow_response_id(prefix: &[u8]) -> Option<u64> {
     }
 }
 
-#[test]
-fn overflow_response_id_matches_top_level_responses_only() {
-    assert_eq!(
-        overflow_response_id(br#"{"id":"42","type":"response","command":"get_messages","success":true,"data":{"#),
-        Some(42)
-    );
-    assert_eq!(
-        overflow_response_id(br#"{"type": "response", "success": true, "id": "7", "data": {"#),
-        Some(7)
-    );
-    assert_eq!(
-        overflow_response_id(br#"{"type":"message_update","id":"9","delta":"x"}"#),
-        None
-    );
-    assert_eq!(
-        overflow_response_id(br#"{"type":"response","data":{"id":"9"}}"#),
-        None
-    );
-    assert_eq!(overflow_response_id(br#"{"type":"respo"#), None);
-    assert_eq!(overflow_response_id(b"not-json"), None);
-}
-
-#[test]
-fn bounded_line_handles_non_utf8_and_overflow() {
-    let input = b"ok\n\xff\xfeinvalid\n1234567890\nafter\n";
-    let mut reader = BufReader::new(&input[..]);
-    let mut buf = Vec::new();
-    assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), Some(false));
-    assert_eq!(buf, b"ok");
-    assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), Some(true));
-    assert!(!String::from_utf8_lossy(&buf).is_empty());
-    assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), Some(true));
-    assert_eq!(buf, b"12345678");
-    assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), Some(false));
-    assert_eq!(buf, b"after");
-    assert_eq!(read_bounded_line(&mut reader, &mut buf, 8).unwrap(), None);
-}
-
 impl Rpc {
     pub fn spawn(
         cwd: &Path,
@@ -238,14 +196,13 @@ impl Rpc {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        ProcessTree::prepare(&mut cmd);
         if approve {
             cmd.arg("--approve");
         }
         if let Some(file) = path {
             cmd.args(["--session", file]);
         }
-        let mut child = cmd.spawn().context("Could not start pi")?;
+        let mut child = ProcessTree::spawn(cmd).context("Could not start pi")?;
         let tree = ProcessTree::attach(&child);
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
@@ -491,3 +448,7 @@ impl Drop for Rpc {
         self.stop();
     }
 }
+
+#[cfg(test)]
+#[path = "rpc_tests.rs"]
+mod tests;

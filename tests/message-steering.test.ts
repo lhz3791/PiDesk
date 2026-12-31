@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ACP_CAPABILITIES } from "../src/shared/domain/harness";
 import { useTranscriptTail } from "../src/renderer/src/features/chat/components/TranscriptTail";
-import { emptyPaneView } from "../src/renderer/src/features/split/model";
+import { emptyPaneView, foldPaneEvent } from "../src/renderer/src/features/split/model";
 import { bridge, freshStore } from "./helpers/capabilities-store";
 
 describe("following the transcript after sending", () => {
@@ -261,4 +261,94 @@ describe("live steering feedback", () => {
 		expect(await result).toBe(false);
 		expect(store.getState().extraPanes[0]?.view.items).toEqual([]);
 	});
+
+	it.each(["pi", "opencode", "codex"] as const)(
+		"flushes a lingering %s streaming draft above the next user message on agent_start and agent_settled",
+		async (activeHarness) => {
+			const store = await freshStore(false);
+			store.setState({ activeHarness });
+			const { handleEvent, sendPrompt } = store.getState();
+
+			// Lingering draft from an un-settled turn while isStreaming was lost.
+			handleEvent({
+				type: "message_update",
+				assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "previous reply" },
+			});
+			expect(store.getState().streaming?.text).toBe("previous reply");
+
+			// Sending while agent_start arrives flushes the old draft above the new user message.
+			bridge.prompt.mockResolvedValue({ disposition: "started" });
+			await sendPrompt("follow up");
+			handleEvent({ type: "agent_start" });
+			expect(store.getState().streaming).toBeNull();
+			handleEvent({ type: "message_end", message: { role: "user", content: "follow up", timestamp: 20 } });
+			handleEvent({
+				type: "message_update",
+				assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "new reply" },
+			});
+			expect(store.getState().items.map((item) => [item.kind, item.text, item.streaming ?? false])).toEqual([
+				["assistant", "previous reply", false],
+				["user", "follow up", false],
+			]);
+			expect(store.getState().streaming?.text).toBe("new reply");
+
+			// agent_settled with a pending optimistic user row keeps the flushed draft above that row.
+			await sendPrompt("second");
+			handleEvent({ type: "agent_settled", aborted: false });
+			handleEvent({ type: "message_end", message: { role: "user", content: "second", timestamp: 30 } });
+			expect(store.getState().items.map((item) => [item.kind, item.text, item.streaming ?? false])).toEqual([
+				["assistant", "previous reply", false],
+				["user", "follow up", false],
+				["assistant", "new reply", false],
+				["user", "second", false],
+			]);
+
+			// Split pane reducer keeps the same order.
+			let pane = emptyPaneView({
+				sessionId: "s",
+				sessionFile: "/s",
+				thinkingLevel: "off",
+				isStreaming: false,
+				isCompacting: false,
+				autoCompactionEnabled: false,
+				messageCount: 0,
+				pendingMessageCount: 0,
+			});
+			pane = foldPaneEvent(pane, {
+				type: "message_update",
+				assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "pane old" },
+			});
+			pane = foldPaneEvent(pane, { type: "agent_start" });
+			pane = foldPaneEvent(pane, {
+				type: "message_end",
+				message: { role: "user", content: "pane user", timestamp: 40 },
+			});
+			expect(pane.streaming).toBeNull();
+			expect(pane.items.map((item) => [item.kind, item.text])).toEqual([
+				["assistant", "pane old"],
+				["user", "pane user"],
+			]);
+
+			pane = foldPaneEvent(pane, {
+				type: "message_update",
+				assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "pane new" },
+			});
+			pane = foldPaneEvent(pane, {
+				type: "message_start",
+				steer: true,
+				message: { role: "user", content: "pane pending", timestamp: 50 },
+			} as never);
+			pane = foldPaneEvent(pane, { type: "agent_settled", aborted: false });
+			pane = foldPaneEvent(pane, {
+				type: "message_end",
+				message: { role: "user", content: "pane pending", timestamp: 50 },
+			});
+			expect(pane.items.map((item) => [item.kind, item.text])).toEqual([
+				["assistant", "pane old"],
+				["user", "pane user"],
+				["assistant", "pane new"],
+				["user", "pane pending"],
+			]);
+		},
+	);
 });

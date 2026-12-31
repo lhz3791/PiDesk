@@ -30,6 +30,7 @@ describe("local skills", () => {
 		vi.stubEnv("PI_CODING_AGENT_DIR", "");
 		vi.stubEnv("PI_AGENT_DIR", join(home, "agent"));
 		vi.stubEnv("CODEX_HOME", join(home, "codex"));
+		vi.stubEnv("GROK_HOME", join(home, "grok"));
 		vi.stubEnv("OPENCODE_CONFIG", join(home, "oc", "opencode.json"));
 	});
 	afterEach(() => {
@@ -42,10 +43,12 @@ describe("local skills", () => {
 		expect(existsSync(user)).toBe(false);
 		const codex = install(join(home, "codex", "skills", "doc"));
 		const oc = install(join(home, "oc", "skills", "doc"));
+		const grok = install(join(home, "grok", "skills", "doc"));
 		install(join(home, "codex", "skills", ".system", "built-in"));
 		expect(listSkills("pi", cwd)).toEqual([]);
 		expect(listSkills("codex", cwd).map((row) => row.path)).toEqual([codex]);
 		expect(listSkills("opencode", cwd).map((row) => row.path)).toEqual([oc]);
+		expect(listSkills("grok", cwd).map((row) => row.path)).toEqual([grok]);
 	});
 
 	it("keeps same-name entries distinct and deletes only the selected installation and its assets", () => {
@@ -122,7 +125,7 @@ describe("local skills", () => {
 		expect(html).not.toMatch(/<img|<textarea|contenteditable/i);
 	});
 
-	it.each(["pi", "codex", "opencode"] as const)("uses the same skills title for %s", (kernel) => {
+	it.each(["pi", "codex", "opencode", "grok"] as const)("uses the same skills title for %s", (kernel) => {
 		const loading = renderToStaticMarkup(createElement(SkillsDialog, { kernel, cwd, onClose: vi.fn() }));
 		expect(loading).toContain('<div class="dialog-header">技能管理</div>');
 		expect(loading).not.toMatch(/新增|添加|编辑|保存/);

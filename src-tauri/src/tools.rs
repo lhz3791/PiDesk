@@ -45,12 +45,9 @@ impl Tools {
         let serial = matches!(
             call["channel"].as_str(),
             Some(
-                "pi:set-ui-settings"
-                    | "pi:workspace-add"
+                "pi:workspace-add"
                     | "pi:workspace-close"
                     | "pi:workspace-reorder"
-                    | "pi:forget-workspace"
-                    | "pi:set-project-trust"
                     | "pi:archive-sessions"
                     | "pi:restore-sessions"
                     | "pi:delete-sessions"
@@ -62,8 +59,6 @@ impl Tools {
                     | "pi:model-provider-save"
                     | "pi:model-provider-delete"
                     | "pi:model-provider-default"
-                    | "pi-favorites"
-                    | "remember"
                     | "repair"
                     | "cut"
             )

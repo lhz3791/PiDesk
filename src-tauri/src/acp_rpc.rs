@@ -76,10 +76,7 @@ impl AcpRpc {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        ProcessTree::prepare(&mut cmd);
-
-        let mut child = cmd
-            .spawn()
+        let mut child = ProcessTree::spawn(cmd)
             .with_context(|| format!("Could not start ACP harness {}", program.display()))?;
         let tree = ProcessTree::attach(&child);
         let stdin = child.stdin.take();
@@ -92,6 +89,7 @@ impl AcpRpc {
         let closed = ended.clone();
         let stderr_tail = Arc::new(Mutex::new(String::new()));
         let tail_sink = stderr_tail.clone();
+        let read_tail_sink = stderr_tail.clone();
         let input = Arc::new(Mutex::new(stdin));
         let (sink, rx) = mpsc::channel();
         let barrier_sink = sink.clone();
@@ -135,8 +133,23 @@ impl AcpRpc {
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             let mut buf = Vec::with_capacity(4096);
-            while let Ok(Some(overflow)) = read_bounded_line(&mut reader, &mut buf, MAX_STDOUT_LINE)
-            {
+            loop {
+                let overflow = match read_bounded_line(&mut reader, &mut buf, MAX_STDOUT_LINE) {
+                    Ok(Some(overflow)) => overflow,
+                    Ok(None) => break,
+                    Err(err) => {
+                        let line = format!("ACP stdout read failed: {err}");
+                        {
+                            let mut tail = read_tail_sink.lock().unwrap();
+                            if !tail.is_empty() {
+                                tail.push('\n');
+                            }
+                            tail.push_str(&line);
+                        }
+                        let _ = sink.send(AcpIncoming::Stderr(line));
+                        break;
+                    }
+                };
                 if overflow {
                     if let Some(id) = overflow_jsonrpc_id(&buf) {
                         if let Some(sender) = replies.lock().unwrap().remove(&id) {
@@ -321,12 +334,12 @@ impl AcpRpc {
         self.ended.store(true, Ordering::Release);
         self.pending.lock().unwrap().clear();
         self.input.lock().unwrap().take();
-        for i in 0..40 {
+        for i in 0..60 {
             if let Ok(Some(_)) = child.try_wait() {
                 tree.cleanup_after_exit();
                 return;
             }
-            if i == 20 {
+            if i == 40 {
                 tree.request_terminate(&snapshot);
             }
             thread::sleep(Duration::from_millis(25));

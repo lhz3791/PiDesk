@@ -349,6 +349,14 @@ impl Agents {
                                 "{} exited unexpectedly.",
                                 a.harness.display_name()
                             ));
+                            if let Some(stderr) = a
+                                .backend()
+                                .ok()
+                                .map(|b| b.stderr_tail())
+                                .filter(|s| !s.trim().is_empty())
+                            {
+                                err["stderr"] = json!(stderr);
+                            }
                             self.events.emit("pi:status", err);
                             self.remove(&a);
                         }

@@ -1,31 +1,29 @@
-//! Pi's enabledModels patterns are resolved by the shared settings helper.
-//! OpenCode's model.json stores literal pairs alongside recents and variants.
+//! Unified PiDesk-owned preferred models stored in `<profile>/model-favorites.json`,
+//! keyed by harness id with literal `{ provider, id }` pairs.
 use super::*;
-use crate::{backend::SessionBackend, harness::HarnessId, settings};
-use std::{collections::HashSet, env, io::ErrorKind, path::PathBuf};
+use crate::{harness::HarnessId, settings};
+use std::{collections::HashSet, io::ErrorKind, path::PathBuf};
 
-fn state_path() -> PathBuf {
-    env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| settings::home_dir().join(".local").join("state"))
-        .join("opencode")
-        .join("model.json")
+const FAVORITES_FILE: &str = "model-favorites.json";
+
+fn favorites_path(profile: &Path) -> PathBuf {
+    profile.join(FAVORITES_FILE)
 }
 
 fn read(path: &Path) -> Result<Value> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            return Ok(json!({"recent":[],"favorite":[],"variant":{}}));
-        }
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(json!({})),
         Err(e) => return Err(e.into()),
     };
     let doc: Value =
         serde_json::from_slice(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes))?;
+    let Some(map) = doc.as_object() else {
+        bail!("Invalid model favorites");
+    };
     ensure!(
-        doc.is_object() && doc.get("favorite").is_none_or(Value::is_array),
-        "Invalid OpenCode model state"
+        map.values().all(Value::is_array),
+        "Invalid model favorites"
     );
     Ok(doc)
 }
@@ -34,63 +32,68 @@ fn identity(model: &Value) -> Option<(&str, &str)> {
     Some((model["provider"].as_str()?, model["id"].as_str()?))
 }
 
-fn stored_identity(entry: &Value) -> Option<(&str, &str)> {
-    Some((entry["providerID"].as_str()?, entry["modelID"].as_str()?))
-}
-
-// Unlike Pi's enabledModels these are literal pairs, including slashes and
-// colons inside model IDs. Do not resolve globs or reinterpret effort suffixes.
-fn available<'a>(doc: &Value, models: &'a [Value]) -> Vec<&'a Value> {
+fn available<'a>(doc: &Value, harness: HarnessId, models: &'a [Value]) -> Vec<&'a Value> {
     let mut seen = HashSet::new();
-    doc["favorite"]
-        .as_array()
+    doc.get(harness.as_str())
+        .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(stored_identity)
+        .filter_map(identity)
         .filter(|pair| seen.insert(*pair))
         .filter_map(|pair| models.iter().find(|model| identity(model) == Some(pair)))
         .collect()
 }
 
-fn set(path: &Path, doc: &mut Value, model: &Value, enabled: bool, models: &[Value]) -> Result<()> {
+fn set(
+    path: &Path,
+    doc: &mut Value,
+    harness: HarnessId,
+    model: &Value,
+    enabled: bool,
+    models: &[Value],
+) -> Result<()> {
     let pair = identity(model).context("Invalid model")?;
     ensure!(
         models.iter().any(|entry| identity(entry) == Some(pair)),
         "Model is unavailable"
     );
-    if doc.get("favorite").is_none() {
-        doc["favorite"] = json!([]);
-    }
-    let entries = doc["favorite"]
-        .as_array_mut()
-        .context("Invalid OpenCode favorites")?;
-    let matches = |entry: &Value| stored_identity(entry) == Some(pair);
-    if enabled == entries.iter().any(matches) {
+    let root = doc.as_object_mut().context("Invalid model favorites")?;
+    let harness_key = harness.as_str();
+    let matches = |entry: &Value| identity(entry) == Some(pair);
+    let present = root
+        .get(harness_key)
+        .and_then(Value::as_array)
+        .is_some_and(|entries| entries.iter().any(matches));
+    if enabled == present {
         return Ok(());
     }
     if enabled {
-        entries.insert(0, json!({"providerID":pair.0, "modelID":pair.1}));
-    } else {
+        let entries = root
+            .entry(harness_key.to_owned())
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .context("Invalid model favorites")?;
+        entries.push(json!({"provider": pair.0, "id": pair.1}));
+    } else if let Some(entries) = root.get_mut(harness_key).and_then(Value::as_array_mut) {
         entries.retain(|entry| !matches(entry));
+        if entries.is_empty() {
+            root.remove(harness_key);
+        }
     }
-    // Preserve a linked state file. A dangling link must not be replaced.
+    // Preserve a linked favorites file. A dangling link must not be replaced.
     let target = match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_symlink() => fs::canonicalize(path)?,
         Ok(_) => path.to_owned(),
         Err(e) if e.kind() == ErrorKind::NotFound => path.to_owned(),
         Err(e) => return Err(e.into()),
     };
-    settings::write_atomic(&target, &serde_json::to_vec(doc)?, Some(0o600))
+    settings::write_atomic(&target, &serde_json::to_vec_pretty(doc)?, Some(0o600))
 }
 
 pub(super) fn favorites(host: &Agents, agent: &Agent, args: &Value, edit: bool) -> Result<Value> {
-    ensure!(
-        matches!(agent.harness, HarnessId::Pi | HarnessId::OpenCode),
-        "Favorites unavailable"
-    );
     let key = string(&args[0])?;
     ensure!(agent.key() == key, "Session changed");
-    // Never hold the switch lock while waiting for Pi's get_available_models RPC.
+    // Never hold the switch lock while waiting on a backend RPC.
     let models = agent.backend()?.get_models()?;
     let models = models.as_array().context("Missing models")?;
     let _guard = host.switch.lock().unwrap();
@@ -98,26 +101,14 @@ pub(super) fn favorites(host: &Agents, agent: &Agent, args: &Value, edit: bool) 
         host.is_active(agent) && agent.key() == key && !agent.switching.load(SeqCst),
         "Session changed"
     );
-    if agent.harness == HarnessId::Pi {
-        let catalog: Vec<_> = models.iter().filter_map(|model| {
-            let (provider, id) = identity(model)?;
-            Some(json!({"provider": provider, "id": id, "name": model["name"].as_str().unwrap_or(id)}))
-        }).collect();
-        let mut params = vec![Value::Array(catalog)];
-        if edit {
-            let (provider, id) = identity(&args[1]).context("Invalid model")?;
-            let enabled = args[2].as_bool().context("Missing favorite state")?;
-            params.push(json!({"provider":provider, "id":id, "enabled":enabled}));
-        }
-        return host.tools.run("pi-favorites", Value::Array(params));
-    }
-    let path = state_path();
+    let _write_guard = edit.then(|| host.tools.lock_writes());
+    let path = favorites_path(&host.tools.profile);
     let mut doc = read(&path)?;
     if edit {
         let enabled = args[2].as_bool().context("Missing favorite state")?;
-        set(&path, &mut doc, &args[1], enabled, models)?;
+        set(&path, &mut doc, agent.harness, &args[1], enabled, models)?;
     }
-    let keys = available(&doc, models)
+    let keys = available(&doc, agent.harness, models)
         .into_iter()
         .filter_map(identity)
         .map(|(provider, id)| format!("{provider}/{id}"))
@@ -125,8 +116,13 @@ pub(super) fn favorites(host: &Agents, agent: &Agent, args: &Value, edit: bool) 
     Ok(json!(keys))
 }
 
-fn next_model<'a>(doc: &Value, models: &'a [Value], current: &Value) -> Option<&'a Value> {
-    let mut choices = available(doc, models);
+fn next_model<'a>(
+    doc: &Value,
+    harness: HarnessId,
+    models: &'a [Value],
+    current: &Value,
+) -> Option<&'a Value> {
+    let mut choices = available(doc, harness, models);
     if choices.is_empty() {
         choices.extend(models);
     }
@@ -137,16 +133,14 @@ fn next_model<'a>(doc: &Value, models: &'a [Value], current: &Value) -> Option<&
     choices.get(next).copied()
 }
 
-pub(super) fn cycle(harness: HarnessId, backend: &dyn SessionBackend) -> Result<Value> {
+pub(super) fn cycle(host: &Agents, agent: &Agent) -> Result<Value> {
+    let backend = agent.backend()?;
     let models = backend.get_models()?;
     let state = backend.state()?;
-    let doc = if harness == HarnessId::OpenCode {
-        read(&state_path())?
-    } else {
-        Value::Null
-    };
+    let doc = read(&favorites_path(&host.tools.profile))?;
     let Some(next) = next_model(
         &doc,
+        agent.harness,
         models.as_array().context("Missing models")?,
         &state["model"],
     ) else {
@@ -155,7 +149,7 @@ pub(super) fn cycle(harness: HarnessId, backend: &dyn SessionBackend) -> Result<
     if identity(next) != identity(&state["model"]) {
         backend.set_model(&next["provider"], &next["id"])?;
     }
-    Ok(json!({"provider":next["provider"],"id":next["id"]}))
+    Ok(json!({"provider": next["provider"], "id": next["id"]}))
 }
 
 #[cfg(test)]
@@ -171,68 +165,113 @@ mod tests {
     }
 
     #[test]
-    fn favorites_round_trip_open_code_state_without_rewriting_other_fields() -> Result<()> {
+    fn favorites_round_trip_and_isolate_harnesses() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let path = root.path().join("opencode/model.json");
+        let path = root.path().join(FAVORITES_FILE);
         let mut doc = read(&path)?;
         assert!(!path.exists());
         let catalog = models();
-        set(&path, &mut doc, &catalog[0], true, &catalog)?;
+
+        set(
+            &path,
+            &mut doc,
+            HarnessId::Grok,
+            &catalog[0],
+            true,
+            &catalog,
+        )?;
+        set(
+            &path,
+            &mut doc,
+            HarnessId::Grok,
+            &catalog[0],
+            true,
+            &catalog,
+        )?;
+        set(
+            &path,
+            &mut doc,
+            HarnessId::Codex,
+            &catalog[1],
+            true,
+            &catalog,
+        )?;
+        set(
+            &path,
+            &mut doc,
+            HarnessId::Pi,
+            &catalog[2],
+            true,
+            &catalog,
+        )?;
+        set(
+            &path,
+            &mut doc,
+            HarnessId::OpenCode,
+            &catalog[0],
+            true,
+            &catalog,
+        )?;
+
+        let mut loaded = read(&path)?;
+        assert_eq!(available(&loaded, HarnessId::Grok, &catalog), vec![&catalog[0]]);
+        assert_eq!(available(&loaded, HarnessId::Codex, &catalog), vec![&catalog[1]]);
+        assert_eq!(available(&loaded, HarnessId::Pi, &catalog), vec![&catalog[2]]);
+        assert_eq!(
+            available(&loaded, HarnessId::OpenCode, &catalog),
+            vec![&catalog[0]]
+        );
+
+        // Preserve offline/unavailable entries when toggling another model.
+        let offline = json!({"provider":"offline","id":"gone"});
+        loaded["grok"].as_array_mut().unwrap().push(offline.clone());
+        fs::write(&path, serde_json::to_vec(&loaded)?)?;
         let mut doc = read(&path)?;
-        assert_eq!(
-            doc,
-            json!({"favorite":[{"providerID":"a","modelID":"family/model:high"}],"recent":[],"variant":{}})
-        );
-        doc["recent"] = json!([{"providerID":"x","modelID":"last"}]);
-        doc["variant"] = json!({"a/other":"low"});
-        doc["extra"] = json!([123]);
-        let unknown = json!({"providerID":"offline","modelID":"gone","other":true});
-        doc["favorite"]
-            .as_array_mut()
-            .unwrap()
-            .push(unknown.clone());
-        fs::write(&path, serde_json::to_vec(&doc)?)?;
-        let original = doc.clone();
-        set(&path, &mut doc, &catalog[1], true, &catalog)?;
-        set(&path, &mut doc, &catalog[1], true, &catalog)?;
-        assert_eq!(
-            available(&read(&path)?, &catalog),
-            vec![&catalog[1], &catalog[0]]
-        );
-        assert_eq!(read(&path)?["favorite"][2], unknown);
-        set(&path, &mut doc, &catalog[1], false, &catalog)?;
-        assert_eq!(read(&path)?, original);
+        set(&path, &mut doc, HarnessId::Grok, &catalog[0], false, &catalog)?;
+        let after = read(&path)?;
+        assert_eq!(after["grok"], json!([offline]));
+        assert_eq!(after["codex"], json!([{"provider":"b","id":"family/model:high"}]));
+
+        // Removing the last favorite for a harness removes its empty key cleanly.
+        let mut doc = read(&path)?;
+        set(&path, &mut doc, HarnessId::Pi, &catalog[2], false, &catalog)?;
+        assert!(read(&path)?.get("pi").is_none());
         Ok(())
     }
 
     #[test]
-    fn favorite_cycle_is_literal_deduplicated_and_skips_unavailable_models() {
+    fn favorite_cycle_is_literal_deduplicated_and_falls_back_to_all_models() {
         let catalog = models();
-        let doc = json!({"favorite":[
-            {"providerID":"a","modelID":"*"},
-            {"providerID":"b","modelID":"family/model:high"},
-            {"providerID":"b","modelID":"family/model:high"},
-            {"providerID":"a","modelID":"other"}
-        ]});
-        assert_eq!(available(&doc, &catalog), vec![&catalog[1], &catalog[2]]);
+        let doc = json!({
+            "grok": [
+                {"provider":"a","id":"*"},
+                {"provider":"b","id":"family/model:high"},
+                {"provider":"b","id":"family/model:high"},
+                {"provider":"a","id":"other"}
+            ]
+        });
+        assert_eq!(
+            available(&doc, HarnessId::Grok, &catalog),
+            vec![&catalog[1], &catalog[2]]
+        );
         for (from, to) in [(0, 1), (1, 2), (2, 1)] {
             assert_eq!(
-                next_model(&doc, &catalog, &catalog[from]),
+                next_model(&doc, HarnessId::Grok, &catalog, &catalog[from]),
                 Some(&catalog[to])
             );
         }
         assert_eq!(
-            next_model(&json!({}), &catalog, &catalog[2]),
+            next_model(&doc, HarnessId::Codex, &catalog, &catalog[2]),
             Some(&catalog[0])
         );
-        assert_eq!(next_model(&doc, &[], &Value::Null), None);
+        assert_eq!(next_model(&doc, HarnessId::Grok, &[], &Value::Null), None);
     }
 
     #[test]
     fn malformed_state_and_unavailable_models_are_not_overwritten() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let path = root.path().join("model.json");
-        for raw in ["", "{", "[]", r#"{"favorite":{}}"#] {
+        let path = root.path().join(FAVORITES_FILE);
+        for raw in ["", "{", "[]", r#"{"grok":{}}"#] {
             fs::write(&path, raw)?;
             assert!(read(&path).is_err());
             assert_eq!(fs::read_to_string(&path)?, raw);
@@ -241,6 +280,7 @@ mod tests {
         assert!(set(
             &path,
             &mut read(&path)?,
+            HarnessId::Grok,
             &json!({"provider":"x","id":"y"}),
             true,
             &models()
@@ -252,16 +292,26 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn edits_follow_linked_model_state() -> Result<()> {
+    fn edits_follow_linked_favorites_file() -> Result<()> {
         let root = tempfile::tempdir()?;
         let target = root.path().join("saved.json");
-        let path = root.path().join("model.json");
+        let path = root.path().join(FAVORITES_FILE);
         fs::write(&target, "{}")?;
         std::os::unix::fs::symlink(&target, &path)?;
         let catalog = models();
-        set(&path, &mut read(&path)?, &catalog[0], true, &catalog)?;
+        set(
+            &path,
+            &mut read(&path)?,
+            HarnessId::Grok,
+            &catalog[0],
+            true,
+            &catalog,
+        )?;
         assert!(path.is_symlink());
-        assert_eq!(available(&read(&target)?, &catalog), vec![&catalog[0]]);
+        assert_eq!(
+            available(&read(&target)?, HarnessId::Grok, &catalog),
+            vec![&catalog[0]]
+        );
         Ok(())
     }
 }

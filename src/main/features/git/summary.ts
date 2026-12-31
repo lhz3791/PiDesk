@@ -15,6 +15,7 @@ export type CommitTarget = {
 } & (
 	| { harness: "pi"; runtime: PiRuntimeInfo }
 	| { harness: "opencode"; runtime: { executable: string; protocol: "acp" } }
+	| { harness: "grok"; runtime: { executable: string; protocol: "acp" } }
 	| { harness: "codex"; runtime: { executable: string; protocol: "codex-app-server" } }
 );
 
@@ -110,6 +111,12 @@ function invocation({ harness, runtime, model }: CommitTarget): Invocation {
 				]),
 				env: openCodeEnvironment(),
 			};
+		case "grok":
+			if (runtime.protocol !== "acp") break;
+			return {
+				file: runtime.executable,
+				args: ["-p", "--output-format", "json", "--no-memory", "--no-plan", "--no-subagents", "--model", model.id],
+			};
 	}
 	throw new Error("Unsupported commit target");
 }
@@ -122,9 +129,36 @@ interface OutputEvent {
 	error?: { message?: string; data?: { message?: string } };
 }
 
+interface GrokResult {
+	type?: string;
+	is_error?: boolean;
+	stopReason?: string;
+	result?: string;
+	text?: string;
+	message?: string;
+	error?: string;
+	sessionId?: string;
+	session_id?: string;
+}
+
 /** Only completed assistant answers may reach git, even if the CLI exits zero. */
-function answer(harness: CommitTarget["harness"], stdout: string): string {
-	if (harness === "pi") return stdout;
+function answer(harness: CommitTarget["harness"], stdout: string): { text: string; sessionId?: string } {
+	if (harness === "pi") return { text: stdout };
+	if (harness === "grok") {
+		const trimmed = stdout.trim();
+		if (!trimmed) throw new Error(`${harnessDisplayName(harness)} did not finish generating the message`);
+		const parsed = JSON.parse(trimmed) as GrokResult;
+		if (parsed.type === "error" || parsed.is_error) {
+			throw new Error(parsed.error || parsed.message || "Generation failed");
+		}
+		if (parsed.stopReason !== "end_turn") {
+			throw new Error(`${harnessDisplayName(harness)} did not finish generating the message`);
+		}
+		return {
+			text: parsed.result ?? parsed.text ?? "",
+			sessionId: parsed.sessionId ?? parsed.session_id,
+		};
+	}
 	let text = "";
 	let complete = false;
 	for (const line of stdout.split("\n")) {
@@ -142,7 +176,7 @@ function answer(harness: CommitTarget["harness"], stdout: string): string {
 		}
 	}
 	if (!complete) throw new Error(`${harnessDisplayName(harness)} did not finish generating the message`);
-	return text;
+	return { text };
 }
 
 export async function summarizeLocal(target: CommitTarget, cwd: string, prompt: string): Promise<string> {
@@ -158,5 +192,14 @@ export async function summarizeLocal(target: CommitTarget, cwd: string, prompt: 
 	// Large diffs can exceed argv limits and should never appear in process listings.
 	run.child.stdin?.on("error", () => undefined).end(prompt);
 	const { stdout } = await run;
-	return answer(target.harness, stdout);
+	const parsed = answer(target.harness, stdout);
+	if (target.harness === "grok" && parsed.sessionId && /^[A-Za-z0-9_-]{1,128}$/.test(parsed.sessionId)) {
+		// Clean up the ephemeral commit-message session so it does not clutter history.
+		await exec(target.runtime.executable, ["sessions", "delete", parsed.sessionId], {
+			cwd,
+			windowsHide: true,
+			timeout: 10_000,
+		}).catch(() => undefined);
+	}
+	return parsed.text;
 }

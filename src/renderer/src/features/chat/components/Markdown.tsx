@@ -14,6 +14,7 @@ import { markdownUrlTransform } from "../lib/markdown-image";
 import { isAudioMarkdownTarget } from "../lib/markdown-audio";
 import { useHistoryContent } from "../lib/use-history-content";
 import { useToolDisclosure } from "./ToolDisclosures";
+import { useStickyDisclosure } from "../lib/use-sticky-disclosure";
 import { MarkdownImage } from "./MarkdownImage";
 import { MarkdownLink } from "./MarkdownLink";
 import { MarkdownAudio } from "./MarkdownAudio";
@@ -263,6 +264,7 @@ export const ToolChip = memo(function ToolChip({
 }: ToolChipProps) {
 	const t = useT();
 	const [open, setOpen] = useToolDisclosure(callId);
+	const { chipRef, sticky, stuck, prepareToggle } = useStickyDisclosure(open, compact);
 	const deferred = useHistoryContent(open || latest ? displayKey : undefined);
 	const output = deferred?.output ?? inlineOutput;
 	const images = deferred?.images ?? inlineImages;
@@ -297,8 +299,18 @@ export const ToolChip = memo(function ToolChip({
 	const showCommand = open && (headline?.key === "command" || headline?.key === "cmd") && !showArguments;
 
 	return (
-		<div className="tool-chip" data-status={status} data-latest={latest ? "true" : undefined}>
-			<button type="button" className="tool-chip-header" aria-expanded={open} onClick={() => setOpen(!open)}>
+		<div ref={chipRef} className="tool-chip" data-status={status} data-latest={latest ? "true" : undefined}>
+			<button
+				type="button"
+				className="tool-chip-header"
+				aria-expanded={open}
+				data-sticky={sticky ? "true" : undefined}
+				data-stuck={stuck ? "true" : undefined}
+				onClick={() => {
+					prepareToggle(!open);
+					setOpen(!open);
+				}}
+			>
 				{compact && !open ? (
 					<ToolSummary
 						count={1}

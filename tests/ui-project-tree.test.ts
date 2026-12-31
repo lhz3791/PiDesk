@@ -31,7 +31,8 @@ describe("project tree", () => {
 		fileURLToPath(new URL("../src/renderer/src/features/sessions/components/ProjectGroup.tsx", import.meta.url)),
 		"utf8",
 	);
-	const main = readFileSync(fileURLToPath(new URL("../src/main/app/settings-store.ts", import.meta.url)), "utf8");
+	const settingsRs = readFileSync(fileURLToPath(new URL("../src-tauri/src/settings.rs", import.meta.url)), "utf8");
+	const serviceRs = readFileSync(fileURLToPath(new URL("../src-tauri/src/service.rs", import.meta.url)), "utf8");
 
 	it("lists every open project as a folder with its sessions under it", () => {
 		// The rail used to name one folder and put the others in a dropdown, then
@@ -171,10 +172,8 @@ describe("project tree", () => {
 		expect(tree).toContain("toggleFoldedProject");
 		expect(tree).not.toContain("useState");
 		expect(DEFAULT_UI_SETTINGS.foldedProjects).toEqual([]);
-		expect(main).toContain("foldedProjects: settings.foldedProjects ?? DEFAULT_UI_SETTINGS.foldedProjects");
-		expect(main).toContain("foldedProjects: isStringList(patch.foldedProjects)");
-		const tool = readFileSync(fileURLToPath(new URL("../src/main/tauri.ts", import.meta.url)), "utf8");
-		expect(tool).toContain('"pi:set-ui-settings": patchUiSettings');
+		expect(settingsRs).toContain('"foldedProjects"');
+		expect(serviceRs).toContain('"pi:set-ui-settings"');
 
 		const saved: Partial<UiSettings>[] = [];
 		vi.stubGlobal("window", {

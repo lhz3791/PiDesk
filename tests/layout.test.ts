@@ -60,6 +60,27 @@ describe("app layout", () => {
 		expect(rule(".tool-group-items > .thinking-body")).toContain("font-size: var(--font-ui)");
 	});
 
+	it("pins expanded top-level tool headers flush across the column without pill chrome", () => {
+		expect(rule(".transcript")).toContain("--transcript-pad-top: 22px");
+		expect(mediaBlock("(max-width: 860px)")).toMatch(/\.transcript\s*\{[^}]*--transcript-pad-top:\s*14px/);
+		const sticky = rule('.tool-chip-header[data-sticky="true"]');
+		expect(sticky).toContain("position: sticky");
+		expect(sticky).toContain("top: calc(-1 * var(--transcript-pad-top, 22px))");
+		expect(sticky).toContain("z-index: 3");
+		expect(sticky).toContain("width: 100%");
+		expect(sticky).toContain("border-radius: 0");
+		expect(sticky).toContain("border-bottom: 1px solid transparent");
+		expect(sticky).toContain("background: var(--bg)");
+		const stuck = rule('.tool-chip > .tool-chip-header[data-stuck="true"]');
+		expect(stuck).toContain("border-bottom-color: var(--border)");
+		expect(stuck).toContain("animation: none");
+		expect(stuck).not.toContain("box-shadow");
+		expect(stuck).not.toContain("999px");
+		expect(css).not.toContain(".tool-collapse-hint");
+		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
+		expect(motion).toMatch(/\.tool-chip-header\[data-sticky="true"\]\s*\{[^}]*transition:\s*border-bottom-color/);
+	});
+
 	it("keeps long CLI paths readable and kernel update controls reachable", () => {
 		expect(rule(".kernel-path")).toContain("overflow-wrap: anywhere");
 		expect(rule(".kernel-path")).toContain("user-select: text");
@@ -472,8 +493,9 @@ describe("scoped models in the model picker", () => {
 		expect(css).not.toContain(".scoped-models");
 	});
 
-	it("floats a star only on the hovered or focused Pi and OpenCode row", () => {
-		expect(picker).toContain('harness === "pi" || harness === "opencode"');
+	it("floats a star only on the hovered or focused row across every kernel", () => {
+		expect(picker).toContain("useModelFavorites(open ? sessionKey : undefined)");
+		expect(picker).not.toContain("supportsFavorites");
 		expect(picker).toContain("data-keyboard={keyboardNavigation && index === active}");
 		expect(rule(".picker-favorite-row")).toContain("position: relative");
 		const star = rule(".picker-favorite");
@@ -1872,6 +1894,21 @@ describe("multi-harness layout contracts", () => {
 		expect(rule(".permission-body")).toContain("overflow-y: auto");
 		expect(rule(".permission-actions")).toContain("flex-wrap: wrap");
 		expect(rule(".permission-group")).toContain("flex-wrap: wrap");
+		const stackedActions = rule('.permission-actions[data-layout="stacked"]');
+		expect(stackedActions).toContain("flex-direction: column");
+		expect(stackedActions).toContain("align-items: stretch");
+		const stackedGroup = rule('.permission-actions[data-layout="stacked"] .permission-group');
+		expect(stackedGroup).toContain("flex-direction: column");
+		expect(stackedGroup).toContain("width: 100%");
+		expect(stackedGroup).toContain("margin-left: 0");
+		const stackedChoice = rule('.permission-actions[data-layout="stacked"] .permission-choice');
+		expect(stackedChoice).toContain("width: 100%");
+		expect(stackedChoice).toContain("text-align: left");
+		expect(rule('.permission-choice[data-kind="reject_always"]')).not.toContain("border-color: transparent");
+		expect(mediaBlock("(max-width: 440px)")).toMatch(
+			/\.permission-actions:not\(\[data-layout="stacked"\]\)\s*\{[^}]*flex-direction:\s*column/,
+		);
+		expect(rule(".permission-header h2")).toContain("min-width: 0");
 		expect(rule(".dialog-tool-name")).toContain("text-overflow: ellipsis");
 		expect(rule(".dialog-preview")).toContain("var(--mono)");
 		expect(rule(".dialog-preview")).toContain("overflow-wrap: anywhere");

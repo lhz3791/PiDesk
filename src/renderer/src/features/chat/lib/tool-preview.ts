@@ -18,11 +18,17 @@ const PREVIEWS: Record<string, PreviewConfig> = {
 	bash: { lines: 5, keep: "tail" },
 	powershell: { lines: 5, keep: "tail" },
 	shell: { lines: 5, keep: "tail" },
+	run_terminal_command: { lines: 5, keep: "tail" },
+	run_terminal_cmd: { lines: 5, keep: "tail" },
 	read: { lines: 10, keep: "head" },
+	read_file: { lines: 10, keep: "head" },
 	write: { lines: 10, keep: "head" },
+	search_replace: { lines: 10, keep: "head" },
 	grep: { lines: 15, keep: "head" },
 	find: { lines: 20, keep: "head" },
+	glob: { lines: 20, keep: "head" },
 	ls: { lines: 20, keep: "head" },
+	list_dir: { lines: 20, keep: "head" },
 };
 
 /** Fallback for tools without a specific renderer in pi. */

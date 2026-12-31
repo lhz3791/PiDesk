@@ -141,14 +141,14 @@ describe("localized harness pickers", () => {
 					continue;
 				}
 				const html = render();
-				expect(html).toContain('aria-label="Codex 倍速"');
+				expect(html).toContain('aria-label="倍速模式"');
 				expect(html).toContain('width="14" height="14"');
 				expect(html).toContain(`aria-pressed="${currentValue === "on"}"`);
 				expect(html).toContain(currentValue === "on" ? 'title="已开启倍速"' : 'title="已关闭倍速"');
 				expect(html.includes('fill="currentColor"')).toBe(currentValue === "on");
 				expect(render(true)).toContain("disabled");
 				state.locale = "en";
-				expect(render()).toContain('aria-label="Codex fast mode"');
+				expect(render()).toContain('aria-label="Fast mode"');
 				expect(render()).toContain(`title="Fast mode ${currentValue}"`);
 				state.locale = "zh";
 			}
@@ -218,6 +218,68 @@ describe("localized harness pickers", () => {
 		expect(option.options[0]?.name).toBe("Build");
 		expect(localizeHarnessOption("codex", option, zh)).toBe(option);
 		expect(localizeHarnessOption("gemini", option, zh)).toBe(option);
+	});
+
+	it("localizes Grok Build mode, reasoning effort, fast mode, and permission shield", () => {
+		state.activeHarness = "grok";
+		state.locale = "zh";
+		state.configOptions = [
+			{
+				id: "mode",
+				category: "mode",
+				name: "Mode",
+				currentValue: "default",
+				options: [
+					{ value: "default", name: "Agent" },
+					{ value: "plan", name: "Plan" },
+					{ value: "ask", name: "Ask" },
+				],
+			},
+			{
+				id: "reasoning_effort",
+				category: "thought_level",
+				name: "Reasoning Effort",
+				currentValue: "high",
+				options: [{ value: "high", name: "High" }],
+			},
+			{
+				id: "fast",
+				category: "other",
+				name: "Speed",
+				currentValue: "true",
+				options: [
+					{ value: "false", name: "Standard" },
+					{ value: "true", name: "Fast" },
+				],
+			},
+			{
+				id: "permissionMode",
+				category: "other",
+				name: "Approval",
+				currentValue: "always-approve",
+				options: [
+					{ value: "ask", name: "Ask" },
+					{ value: "auto", name: "Auto" },
+					{ value: "always-approve", name: "Always allow" },
+				],
+			},
+		];
+		const optionsHtml = renderOptions();
+		expect(optionsHtml).toContain('data-option-id="mode"');
+		expect(optionsHtml).toContain("<span>代理</span>");
+		expect(optionsHtml).toContain('data-option-id="reasoning_effort"');
+		expect(optionsHtml).toContain("<span>高</span>");
+		expect(optionsHtml).not.toContain('data-option-id="fast"');
+		expect(optionsHtml).not.toContain('data-option-id="permissionMode"');
+
+		const fastHtml = renderToStaticMarkup(createElement(CodexFastModeButton, { disabled: false }));
+		expect(fastHtml).toContain('aria-pressed="true"');
+		expect(fastHtml).toContain('fill="currentColor"');
+
+		const shieldHtml = renderToStaticMarkup(createElement(SessionOptionsTray, { permissionsOnly: true }));
+		expect(shieldHtml).toContain('data-tone="danger"');
+		expect(shieldHtml).toContain('title="审批策略: 始终允许"');
+		expect(shieldHtml).toContain('stroke-width="2.4"');
 	});
 
 	it("keeps model names and unknown values intact while translating ACP effort choices", () => {

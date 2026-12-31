@@ -137,6 +137,31 @@ impl SchemaProbe {
 }
 
 impl OpenCode {
+    pub(in crate::acp_backend) fn has_session_get(&self) -> bool {
+        self.session_get
+    }
+
+    pub(in crate::acp_backend) fn is_session_idle(info: &Value) -> Option<(bool, Option<&str>)> {
+        let time = &info["time"];
+        let busy = time["busy"].as_i64();
+        let idle = time["idle"].as_i64();
+        let outcome = info["outcome"].as_str();
+        match (busy, idle) {
+            (Some(b), Some(i)) => Some((i >= b, outcome)),
+            (Some(_), None) => Some((false, outcome)),
+            (None, Some(_)) => Some((true, outcome)),
+            (None, None) => None,
+        }
+    }
+
+    pub(in crate::acp_backend) fn idle_error_message(rows: &[Value]) -> Option<String> {
+        rows.iter()
+            .find(|row| row["type"] == "idle")
+            .and_then(|row| row["error"]["message"].as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    }
+
     fn supported_actions(schema: &Value) -> Option<(bool, bool)> {
         let paths = &schema["paths"];
         let operation = |suffix: &str, method: &str| {

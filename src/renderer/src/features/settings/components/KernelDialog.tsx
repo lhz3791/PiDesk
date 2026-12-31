@@ -49,7 +49,8 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 		if (!state.rows.length && state.checking) return null;
 		if (installing) return t("kernel.updating");
 		if (waiting) return t("kernel.waiting");
-		if (row.status === "missing")
+		if (row.status === "missing") {
+			if (id === "grok") return <span>{t("kernel.missing")}</span>;
 			return (
 				<button
 					className="text-button"
@@ -60,6 +61,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 					{t("kernel.install")}
 				</button>
 			);
+		}
 		if (canInstall(row))
 			return (
 				<button
@@ -136,7 +138,7 @@ export function KernelDialog({ updates, onClose }: { updates: Updates; onClose: 
 	const rows: KernelUpdate[] = state.rows.length
 		? state.rows
 		: harnesses.flatMap((h): KernelUpdate[] => {
-				if (h.id !== "pi" && h.id !== "opencode" && h.id !== "codex") return [];
+				if (h.id !== "pi" && h.id !== "opencode" && h.id !== "codex" && h.id !== "grok") return [];
 				return [
 					{
 						id: h.id,

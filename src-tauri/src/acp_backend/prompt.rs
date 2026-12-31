@@ -36,27 +36,33 @@ fn prompt_blocks(cmd: &Value) -> Vec<Value> {
 impl AcpBackend {
     pub(super) fn start_prompt(&self, cmd: Value) -> Result<Value> {
         ensure!(!self.rpc.ended(), "ACP process is not running");
-        ensure!(
-            !self.streaming.swap(true, SeqCst),
-            "Wait for the current response to finish"
-        );
-        let opencode = self.opencode.lock().unwrap().clone();
         let started = Instant::now();
-        *self.active_turn.lock().unwrap() = Some(ActiveTurn {
-            started,
-            steps: opencode.as_ref().map(|api| api.watch_steps(self, started)),
-        });
         let blocks = prompt_blocks(&cmd);
-        let start_events = self.projector.lock().unwrap().record_user_prompt(
-            cmd["message"].as_str().unwrap_or_default(),
-            cmd.get("images"),
-        );
+        let opencode = {
+            let mut active = self.active_turn.lock().unwrap();
+            ensure!(active.is_none(), "Wait for the current response to finish");
+            let opencode = self.opencode.lock().unwrap().clone();
+            self.last_activity
+                .store(background::now_ms_u64(), std::sync::atomic::Ordering::Release);
+            *active = Some(ActiveTurn {
+                started,
+                kind: background::TurnKind::Foreground,
+                steps: opencode.as_ref().map(|api| api.watch_steps(self, started)),
+            });
+            self.streaming.store(true, SeqCst);
+            let start_events = self.projector.lock().unwrap().record_user_prompt(
+                cmd["message"].as_str().unwrap_or_default(),
+                cmd.get("images"),
+            );
+            for ev in start_events {
+                let _ = self.event_tx.send(BridgeItem::Event(ev));
+            }
+            opencode
+        };
         self.sync_index(IndexUpdate::Activity);
-        for ev in start_events {
-            let _ = self.event_tx.send(BridgeItem::Event(ev));
-        }
 
         bridge::spawn_prompt(bridge::PromptJob {
+            started,
             rpc: self.rpc.clone(),
             sid: self.session_id(),
             blocks,
@@ -81,12 +87,12 @@ impl AcpBackend {
             self.capabilities()["directSteering"] == true,
             "Steering is not supported for this harness"
         );
-        let turn = self
+        let (turn, kind) = self
             .active_turn
             .lock()
             .unwrap()
             .as_ref()
-            .map(|turn| turn.started)
+            .map(|turn| (turn.started, turn.kind))
             .context("No active ACP turn")?;
         let _serial = self.steering.lock().unwrap();
         let params = json!({"sessionId":self.session_id(), "prompt":prompt_blocks(&cmd)});
@@ -118,6 +124,11 @@ impl AcpBackend {
                 result["outcome"] == "promptRequired",
                 "ACP did not confirm steering"
             );
+            if result["reason"] == "noRunningTurn" && kind == background::TurnKind::Background {
+                drop(active);
+                background::finish(&self.turn_context(), turn, false, None, None, None, None);
+                return self.start_prompt(cmd);
+            }
             ensure!(
                 result["reason"] == "noRunningTurn"
                     && turn.elapsed() < Duration::from_secs(2)

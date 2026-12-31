@@ -2,7 +2,7 @@
  * Scoped models: pi's `enabledModels` patterns in settings.json, the pure
  * resolution mirror, and the model picker filtering to that subset.
  */
-import { lstatSync, mkdtempSync, readFileSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,12 +23,7 @@ import {
 	scopedModelKeys,
 	splitScopePattern,
 } from "../src/shared/domain/model-scope";
-import {
-	listModelProviders,
-	piModelFavorites,
-	saveModelProvider,
-	setDefaultModel,
-} from "../src/main/features/providers";
+import { listModelProviders, saveModelProvider, setDefaultModel } from "../src/main/features/providers";
 import { groupModelsByProvider, initialModelTab, modelsForScope } from "../src/renderer/src/features/models/model";
 import { ModelFavorite } from "../src/renderer/src/features/models/components/ModelFavorite";
 import { ModelScopeTabs } from "../src/renderer/src/features/models/components/ModelScopeTabs";
@@ -201,54 +196,6 @@ describe("scoped models on disk", () => {
 	afterEach(() => {
 		rmSync(agentDir, { recursive: true, force: true });
 		delete process.env.PI_AGENT_DIR;
-	});
-
-	it("writes and clears Pi stars, including the first and last favorite", async () => {
-		const edit = { provider: "openai", id: "gpt-5", enabled: true };
-		expect(await piModelFavorites(models)).toEqual([]);
-		expect(await piModelFavorites(models, edit)).toEqual(["openai/gpt-5"]);
-		expect(await piModelFavorites(models, edit)).toEqual(["openai/gpt-5"]);
-		expect(readSettings()).toEqual({ enabledModels: ["openai/gpt-5"] });
-		expect(await piModelFavorites(models)).toEqual(["openai/gpt-5"]);
-		expect(await piModelFavorites(models, { ...edit, enabled: false })).toEqual([]);
-		expect((await listModelProviders()).enabledModels).toBeUndefined();
-	});
-
-	it("removes a Pi star covered by overlapping rules without losing other matches or effort", async () => {
-		const available = [...models, model("openai", "other")];
-		const raw = { theme: "dark", defaultProvider: "anthropic", defaultModel: "claude-sonnet" };
-		writeFileSync(
-			join(agentDir, "settings.json"),
-			JSON.stringify({
-				...raw,
-				enabledModels: ["unavailable/*", "gpt-5", "openai/*:high", "anthropic/*:low"],
-			}),
-		);
-		const result = await piModelFavorites(available, { provider: "openai", id: "gpt-5", enabled: false });
-		expect(result).toEqual(["openai/other", "anthropic/claude-sonnet"]);
-		expect(readSettings()).toEqual({
-			...raw,
-			enabledModels: ["unavailable/*", "openai/other:high", "anthropic/*:low"],
-		});
-	});
-
-	it("leaves malformed Pi scopes and unknown targets untouched", async () => {
-		const edit = { provider: "invalid", id: "other", enabled: true };
-		for (const enabledModels of [[], {}, ["a", 7]]) {
-			writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ enabledModels }));
-			await expect(piModelFavorites(models, edit)).rejects.toThrow();
-			expect(readSettings()).toEqual({ enabledModels });
-		}
-	});
-
-	it.skipIf(process.platform === "win32")("keeps a linked Pi settings file linked", async () => {
-		const path = join(agentDir, "settings.json");
-		const target = join(agentDir, "shared.json");
-		writeFileSync(target, "{}");
-		symlinkSync(target, path);
-		await piModelFavorites(models, { provider: "openai", id: "gpt-5", enabled: true });
-		expect(lstatSync(path).isSymbolicLink()).toBe(true);
-		expect(JSON.parse(readFileSync(target, "utf8"))).toEqual({ enabledModels: ["openai/gpt-5"] });
 	});
 
 	it("keeps a new custom default selectable after reopening a scoped configuration", async () => {

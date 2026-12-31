@@ -20,6 +20,7 @@ export {
 	applyToolPatches,
 	clampOutput,
 	createStreamingState,
+	flushStreamingDraft,
 	interruptedItem,
 	reduceEvent,
 	transcriptPatch,

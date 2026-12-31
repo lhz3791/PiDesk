@@ -108,14 +108,6 @@ export function HistoryIcon({ size = 16 }: IconSize) {
 	);
 }
 
-export function UsageIcon({ size = 16 }: IconSize) {
-	return (
-		<Icon size={size}>
-			<path d="M4 19.5h16M6 15v-4m6 4V4m6 11V8" />
-		</Icon>
-	);
-}
-
 export function ForkIcon({ size = 14 }: IconSize) {
 	return (
 		<Icon size={size}>
@@ -165,15 +157,6 @@ export function UndoIcon({ size = 14 }: IconSize) {
 	return (
 		<Icon size={size}>
 			<path d="m8.5 4-5.5 5.5L8.5 15M3 9.5h12a5 5 0 0 1 0 10H9" />
-		</Icon>
-	);
-}
-
-export function CopyIcon({ size = 13 }: IconSize) {
-	return (
-		<Icon size={size}>
-			<rect className="icon-surface" x="8.5" y="8.5" width="12.5" height="12.5" rx="3.5" />
-			<path d="M4.5 15C3.4 14.5 3 13.5 3 12V7q0-4 4-4h5q2.4 0 3 1.5" />
 		</Icon>
 	);
 }
@@ -322,6 +305,13 @@ export function HarnessLogo({ harness, size = 14 }: IconSize & { harness: Harnes
 			return (
 				<Icon size={size} className="harness-logo">
 					<path d="M12 3v18M3 12h18M5.8 5.8l12.4 12.4M18.2 5.8 5.8 18.2" />
+				</Icon>
+			);
+		case "grok":
+			return (
+				<Icon size={size} className="harness-logo">
+					<path className="icon-surface" d="M17.5 7.5a7.5 7.5 0 1 0 2 5.5" />
+					<path d="M4.5 19.5 19.5 4.5" />
 				</Icon>
 			);
 	}

@@ -42,7 +42,9 @@ export function SettingsMenu() {
 	const activeHarness = usePiStore((state) => state.activeHarness);
 	const cwd = usePiStore((state) => state.cwd);
 	const kernel =
-		activeHarness === "pi" || activeHarness === "opencode" || activeHarness === "codex" ? activeHarness : null;
+		activeHarness === "pi" || activeHarness === "opencode" || activeHarness === "codex" || activeHarness === "grok"
+			? activeHarness
+			: null;
 	const [open, setOpen] = useState(false);
 	const close = useCallback(() => setOpen(false), []);
 	const update = useAppUpdate(close);

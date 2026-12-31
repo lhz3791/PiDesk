@@ -28,7 +28,7 @@ export interface PiRuntimeInfo {
 	nodeTooOld?: boolean;
 }
 
-export type KernelId = "pi" | "codex" | "opencode";
+export type KernelId = "pi" | "codex" | "opencode" | "grok";
 export interface KernelUpdate {
 	id: KernelId;
 	/** Exact CLI entry point used to verify the update target. */
@@ -37,7 +37,7 @@ export interface KernelUpdate {
 	configDir?: string;
 	current?: string;
 	latest?: string;
-	method: "pi" | "codex" | "opencode" | "npm" | "brew" | "external";
+	method: "pi" | "codex" | "opencode" | "grok" | "npm" | "brew" | "external";
 	automatic: boolean;
 	status: "missing" | "unknown" | "available" | "current" | "failed";
 }
@@ -1319,7 +1319,6 @@ export interface PiBridge {
 	getRemoteStatus(): Promise<RemoteStatus>;
 	configureRemote(patch: RemoteConfigPatch): Promise<RemoteStatus>;
 	createRemotePairing(): Promise<RemotePairingInfo>;
-	cancelRemotePairing(): Promise<RemoteStatus>;
 	revokeRemoteDevice(deviceId: string): Promise<RemoteStatus>;
 	onRemoteChanged(listener: (status: RemoteStatus) => void): () => void;
 	openKernelConfigFolder(id: KernelId): Promise<void>;

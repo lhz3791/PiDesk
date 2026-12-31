@@ -1,6 +1,17 @@
 //! In-place session switching for live ACP backends (`opencode acp`, `claude-agent-acp`, etc.).
 use super::*;
 
+pub(super) fn patch_option_value(mut opts: Value, option_id: &str, value: &str) -> Value {
+    if let Some(arr) = opts.as_array_mut() {
+        for opt in arr.iter_mut() {
+            if opt["id"] == option_id || (option_id == "mode" && opt["category"] == "mode") {
+                opt["currentValue"] = Value::String(value.to_owned());
+            }
+        }
+    }
+    opts
+}
+
 pub(super) fn open_session(
     rpc: &AcpRpc,
     projector: &Mutex<AcpProjector>,
@@ -34,7 +45,11 @@ pub(super) fn open_session(
     };
 
     let api = probe.and_then(|p| p.bind(cwd, &sid, caps));
-    let permissions = api.as_ref().and_then(opencode::OpenCode::permissions);
+    let permissions = if harness == HarnessId::Grok {
+        Some(grok::permission_option("ask"))
+    } else {
+        api.as_ref().and_then(opencode::OpenCode::permissions)
+    };
     projector.lock().unwrap().session_permissions = permissions;
     Ok((sid, init_result, api))
 }
@@ -85,13 +100,25 @@ pub(super) fn switch_session(
     }
 
     backend.discard_blank();
+    if backend.native_close && !backend.rpc.ended() {
+        let prev_sid = backend.session_id();
+        if !prev_sid.is_empty() {
+            let _ = backend.rpc.request(
+                "session/close",
+                json!({"sessionId": prev_sid}),
+                Some(Duration::from_secs(2)),
+            );
+        }
+    }
     backend.rpc.flush_updates();
     backend.pending_permissions.lock().unwrap().clear();
-    let prev_config_options = {
+    let (prev_config_options, prev_model_meta) = {
         let mut p = backend.projector.lock().unwrap();
         let opts = std::mem::take(&mut p.config_options);
+        let meta = std::mem::take(&mut p.model_meta);
         *p = AcpProjector::new(backend.harness);
-        opts
+        p.model_meta = meta.clone();
+        (opts, meta)
     };
     *backend.session_slot.lock().unwrap() = existing_session_id.unwrap_or_default().to_owned();
 
@@ -105,8 +132,15 @@ pub(super) fn switch_session(
         &mut caps,
     )?;
     let extracted = extract_config_options(&init_result);
+    let next_meta = extract_model_metadata(&init_result);
     {
         let mut p = backend.projector.lock().unwrap();
+        if p.model_meta.is_empty() {
+            p.model_meta = prev_model_meta;
+        }
+        if !next_meta.is_empty() {
+            p.model_meta.extend(next_meta);
+        }
         if extracted.as_array().is_some_and(|a| !a.is_empty()) {
             p.config_options = extracted;
         } else if prev_config_options
@@ -115,6 +149,7 @@ pub(super) fn switch_session(
         {
             p.config_options = prev_config_options;
         }
+        p.sync_model_context_window();
     }
 
     let next_ref = SessionRef {
@@ -190,7 +225,9 @@ impl AcpBackend {
             "pendingMessageCount": 0,
             "configOptions": p.visible_options(),
         });
-        if let Some(model) = current_model(&p.config_options, self.harness) {
+        if let Some(model) =
+            current_model_with_meta(&p.config_options, self.harness, &p.model_meta)
+        {
             state["model"] = model;
         }
         if let Some(name) = &p.session_name {

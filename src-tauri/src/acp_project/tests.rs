@@ -468,3 +468,177 @@ fn opencode_shell_exit_controls_live_and_replayed_error_status() {
         }
     }
 }
+
+#[test]
+fn grok_merges_modes_model_context_usage_tools_and_compaction() {
+    let init_result = json!({
+        "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+                {"id": "default", "name": "Agent"},
+                {"id": "plan", "name": "Plan"},
+                {"id": "ask", "name": "Ask"}
+            ]
+        },
+        "models": {
+            "currentModelId": "grok-4.7",
+            "availableModels": [{
+                "modelId": "grok-4.7",
+                "name": "Grok 4.7",
+                "_meta": {"totalContextTokens": 256000, "supportsReasoningEffort": true}
+            }]
+        },
+        "configOptions": [
+            {
+                "id": "model",
+                "category": "model",
+                "name": "Model",
+                "currentValue": "grok-4.7",
+                "options": [{"value": "grok-4.7", "name": "Grok 4.7"}]
+            },
+            {
+                "id": "reasoning_effort",
+                "category": "thought_level",
+                "name": "Reasoning Effort",
+                "currentValue": "high",
+                "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]
+            }
+        ]
+    });
+    let mut p = AcpProjector::new(HarnessId::Grok);
+    p.model_meta = extract_model_metadata(&init_result);
+    p.config_options = extract_config_options(&init_result);
+    p.sync_model_context_window();
+    // Mode option is synthesized alongside configOptions and survives updates without mode.
+    assert!(p
+        .config_options
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["id"] == "mode" && o["currentValue"] == "default"));
+    let updated = merge_config_options(
+        &p.config_options,
+        extract_config_options(&json!({
+            "configOptions": [{"id": "reasoning_effort", "category": "thought_level", "currentValue": "low", "options": []}]
+        })),
+    );
+    assert!(updated.as_array().unwrap().iter().any(|o| o["id"] == "mode"));
+
+    let models = extract_models_with_meta(&p.config_options, HarnessId::Grok, &p.model_meta);
+    assert_eq!(models[0]["contextWindow"], 256000);
+    assert_eq!(models[0]["provider"], "grok");
+
+    // Tool name from `_meta["x.ai/tool"]["name"]`, clean `output_for_prompt`, and `exit_code` errors.
+    p.handle_update(&json!({"update":{
+        "sessionUpdate":"tool_call",
+        "toolCallId":"call_1",
+        "title":"Execute `false`",
+        "rawInput":{"command":"false"},
+        "_meta":{"x.ai/tool":{"name":"run_terminal_command"}}
+    }}));
+    let partial = p.handle_update(&json!({"update":{
+        "sessionUpdate":"tool_call_update",
+        "toolCallId":"call_1",
+        "status":"in_progress",
+        "rawOutput":{"type":"Bash","output":[104,105],"output_for_prompt":"hi\n","exit_code":0}
+    }}));
+    assert_eq!(partial[0]["partialResult"]["content"][0]["text"], "hi\n");
+    let done = p.handle_update(&json!({"update":{
+        "sessionUpdate":"tool_call_update",
+        "toolCallId":"call_1",
+        "status":"completed",
+        "rawOutput":{"type":"Bash","output_for_prompt":"failed\n","exit_code":1}
+    }}));
+    assert_eq!(done[0]["toolName"], "run_terminal_command");
+    assert_eq!(done[0]["isError"], true);
+
+    // Grok ACP usage normalizes cached input out of inputTokens and reports context window.
+    p.note_context_used(16897);
+    let _ = p.finish_turn(
+        false,
+        None,
+        Some(&json!({
+            "inputTokens": 16858,
+            "outputTokens": 39,
+            "totalTokens": 16897,
+            "cachedReadTokens": 2688,
+            "cacheCreationTokens": 100,
+            "reasoningTokens": 38
+        })),
+    );
+    let stats = p.build_stats("sid_1", "acp://grok/sid_1");
+    assert_eq!(stats["tokens"]["input"], 14070);
+    assert_eq!(stats["tokens"]["cacheRead"], 2688);
+    assert_eq!(stats["tokens"]["cacheWrite"], 100);
+    assert_eq!(stats["tokens"]["output"], 39);
+    assert_eq!(stats["tokens"]["total"], 16897);
+    assert_eq!(stats["contextUsage"]["tokens"], 16897);
+    assert_eq!(stats["contextUsage"]["contextWindow"], 256000);
+
+    // Auto-compaction notifications project into compaction_start / compaction_end.
+    let start_ev = p.handle_grok_notification(&json!({"update":{
+        "sessionUpdate":"auto_compact_started",
+        "tokens_used": 200000,
+        "context_window": 256000
+    }}));
+    assert_eq!(start_ev[0]["type"], "compaction_start");
+    let end_ev = p.handle_grok_notification(&json!({"update":{
+        "sessionUpdate":"auto_compact_completed",
+        "tokens_before": 200000,
+        "tokens_after": 32000,
+        "summary_preview": "Compacted"
+    }}));
+    assert_eq!(end_ev[0]["type"], "compaction_end");
+    assert_eq!(end_ev[0]["result"]["estimatedTokensAfter"], 32000);
+    assert_eq!(p.build_stats("sid_1", "acp://grok/sid_1")["contextUsage"]["tokens"], 32000);
+}
+
+#[test]
+fn record_user_prompt_flushes_open_assistant_before_user_echo() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.handle_update(&json!({"update":{
+        "sessionUpdate":"agent_message_chunk","messageId":"bg_1",
+        "content":{"type":"text","text":"background reply"}
+    }}));
+    let events = p.record_user_prompt("follow up", None);
+    let types: Vec<_> = events.iter().filter_map(|e| e["type"].as_str()).collect();
+    assert_eq!(
+        types,
+        vec![
+            "message_end",
+            "agent_start",
+            "turn_start",
+            "message_start",
+            "message_end"
+        ]
+    );
+    assert_eq!(events[0]["message"]["role"], "assistant");
+    assert_eq!(events[0]["message"]["content"][0]["text"], "background reply");
+    assert_eq!(events[4]["message"]["role"], "user");
+    assert_eq!(events[4]["message"]["content"], "follow up");
+    let messages = p.messages();
+    assert_eq!(messages[0]["role"], "assistant");
+    assert_eq!(messages[1]["role"], "user");
+    assert_eq!(messages[1]["content"], "follow up");
+}
+
+#[test]
+fn steer_before_first_response_chunk_flushes_before_assistant_opens() {
+    let mut p = AcpProjector::new(HarnessId::OpenCode);
+    p.begin_background_turn();
+    let steer = p.record_steer("steer early", None);
+    assert_eq!(steer[0]["type"], "message_start");
+    assert_eq!(steer[0]["steer"], true);
+    let events = p.handle_update(&json!({"update":{
+        "sessionUpdate":"agent_message_chunk","messageId":"m_1",
+        "content":{"type":"text","text":"reply after steer"}
+    }}));
+    assert_eq!(events[0]["type"], "message_end");
+    assert_eq!(events[0]["message"]["role"], "user");
+    assert_eq!(events[0]["message"]["content"], "steer early");
+    assert_eq!(events[1]["type"], "message_start");
+    assert_eq!(events[1]["message"]["role"], "assistant");
+    let messages = p.messages();
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[0]["content"], "steer early");
+}

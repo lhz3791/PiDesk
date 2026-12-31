@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
         mpsc, Arc, Mutex, Weak,
@@ -136,7 +136,7 @@ fn default_config() -> (PersistedConfig, SecretKey) {
     (cfg, secret)
 }
 
-fn save_config(path: &PathBuf, cfg: &PersistedConfig) -> Result<()> {
+fn save_config(path: &Path, cfg: &PersistedConfig) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(cfg)?;
     crate::settings::write_atomic(path, &bytes, Some(0o600))
 }
@@ -409,13 +409,6 @@ impl RemoteHost {
         });
         self.emit_status();
         Ok(info)
-    }
-
-    pub fn cancel_pairing(&self) -> Value {
-        self.runtime.lock().unwrap().pairing = None;
-        let snapshot = self.status();
-        self.emit_status();
-        snapshot
     }
 
     pub fn revoke_device(&self, device_id: &str) -> Result<Value> {

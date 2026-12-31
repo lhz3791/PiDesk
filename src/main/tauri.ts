@@ -4,16 +4,15 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
-import { classifyCompactionFailure } from "@shared/domain/compaction";
 import { errorMessage } from "@shared/domain/errors";
 import { isHarnessId, type HarnessId } from "@shared/domain/harness";
 import { isPiMissingError } from "@shared/domain/runtime";
 import { draftFromEntry, type SessionLine } from "@shared/domain/revert";
 import type { PiInvokeMap } from "@shared/protocol/ipc";
 import type { PiRuntimeInfo, KernelUpdate, KernelId } from "@shared/protocol/types";
-import { importDesktopSettings, patchUiSettings, readSettings, uiSettings, writeSettings } from "./app/settings-store";
+import { importDesktopSettings } from "./app/settings-store";
 import { appState } from "./app/state";
-import { initialCwd, initWorkspaces, persistWorkspaceList, recentWorkspaces } from "./app/workspace";
+import { initialCwd, initWorkspaces, persistWorkspaceList } from "./app/workspace";
 import { runQuickCommitLocal, type CommitTarget } from "./features/git";
 import { deleteMcpServer, listMcpServers, saveMcpServer, setMcpServerEnabled } from "./features/mcp";
 import {
@@ -21,7 +20,6 @@ import {
 	fetchProviderModels,
 	listBuiltinProviders,
 	listModelProviders,
-	piModelFavorites,
 	saveModelProvider,
 	setDefaultModel,
 } from "./features/providers";
@@ -29,14 +27,13 @@ import { resolvePiRuntime } from "./features/runtime";
 import {
 	archivePiSessions,
 	deletePiSessions,
-	readPiSessionMessages,
 	renamePiSession,
 	repairSessionHeader,
 	restorePiSessions,
 	rewriteSessionAfterRevert,
 } from "./features/sessions";
 import { deleteSkill, listSkills, readSkill } from "./features/skills";
-import { getProjectTrust, getProjectTrustState, setProjectTrust } from "./features/trust";
+import { getProjectTrust } from "./features/trust";
 import {
 	checkAppUpdate,
 	downloadAppUpdate,
@@ -47,12 +44,7 @@ import {
 	verifyKernel,
 	type KernelInputs,
 } from "./features/updates";
-import {
-	browseWorkspace,
-	forgetRecentWorkspace,
-	mergeRecentWorkspaces,
-	resolveWorkspacePath,
-} from "./features/workspace";
+import { browseWorkspace, resolveWorkspacePath } from "./features/workspace";
 import { kernelConfigDir } from "./platform/kernel-config";
 import { initErrorLog, logError } from "./platform/logger";
 
@@ -65,16 +57,7 @@ try {
 } catch (error) {
 	logError("settings-import", error);
 }
-function nativeOnly(): never {
-	throw new Error("Handled by the native host");
-}
-appState.host = {
-	profile,
-	applyTheme() {},
-	notify: nativeOnly,
-	clipboard: { writeText: nativeOnly },
-	shell: { openPath: nativeOnly, openExternal: nativeOnly },
-};
+appState.profile = profile;
 initWorkspaces();
 const folders = appState.workspaces;
 function checked(cwd: string): string {
@@ -88,8 +71,6 @@ type Commands = {
 	) => PiInvokeMap[K]["result"] | Promise<PiInvokeMap[K]["result"]>;
 };
 const commands: Commands = {
-	"pi:get-ui-settings": uiSettings,
-	"pi:set-ui-settings": patchUiSettings,
 	"pi:browse-workspace": (input) => browseWorkspace(input, initialCwd()),
 	"pi:resolve-workspace": (input) => resolveWorkspacePath(input.trim(), initialCwd()),
 	"pi:open-workspaces": () => folders.list(),
@@ -109,17 +90,6 @@ const commands: Commands = {
 		if (Array.isArray(order) && folders.reorder(order)) persistWorkspaceList();
 		return folders.list();
 	},
-	"pi:list-workspaces": recentWorkspaces,
-	"pi:forget-workspace": (path) => {
-		writeSettings({ recentCwds: forgetRecentWorkspace(readSettings().recentCwds ?? [], path) });
-		return recentWorkspaces();
-	},
-	"pi:get-project-trust": (cwd) => getProjectTrustState(checked(cwd)),
-	"pi:set-project-trust": (cwd, decision) => {
-		setProjectTrust(checked(cwd), decision);
-		return getProjectTrust(cwd);
-	},
-	"pi:session-messages": readPiSessionMessages,
 	"pi:archive-sessions": archivePiSessions,
 	"pi:restore-sessions": restorePiSessions,
 	"pi:delete-sessions": (paths) => deletePiSessions(paths),
@@ -127,16 +97,6 @@ const commands: Commands = {
 	"pi:skills-list": (kernel, cwd) => listSkills(kernel, checked(cwd)),
 	"pi:skills-read": (kernel, cwd, id) => readSkill(kernel, checked(cwd), id),
 	"pi:skills-delete": (kernel, cwd, id) => deleteSkill(kernel, checked(cwd), id),
-	"pi:mcp-list": listMcpServers,
-	"pi:mcp-save": saveMcpServer,
-	"pi:mcp-delete": deleteMcpServer,
-	"pi:mcp-set-enabled": setMcpServerEnabled,
-	"pi:model-providers-list": listModelProviders,
-	"pi:model-builtin-providers": listBuiltinProviders,
-	"pi:model-provider-save": saveModelProvider,
-	"pi:model-provider-delete": deleteModelProvider,
-	"pi:model-provider-default": setDefaultModel,
-	"pi:model-provider-catalog": fetchProviderModels,
 };
 
 interface ToolCall {
@@ -166,8 +126,6 @@ async function execute({
 			return deleteMcpServer(String(args[0] ?? ""), harness);
 		case "pi:mcp-set-enabled":
 			return setMcpServerEnabled(String(args[0] ?? ""), Boolean(args[1]), harness);
-		case "pi-favorites":
-			return piModelFavorites(...(args as Parameters<typeof piModelFavorites>));
 		case "pi:model-providers-list":
 			return listModelProviders(harness);
 		case "pi:model-builtin-providers":
@@ -222,11 +180,6 @@ async function execute({
 				runtime: runtime ?? (await resolvePiRuntime(checked(path), undefined, "manifest")),
 				approve: getProjectTrust(checked(path)) !== false,
 			};
-		case "remember": {
-			folders.setActive(checked(path));
-			persistWorkspaceList({ lastCwd: path, recentCwds: mergeRecentWorkspaces(readSettings().recentCwds ?? [], path) });
-			return;
-		}
 		case "repair":
 			return repairSessionHeader(path, checked(String(args[1])));
 		case "cut": {
@@ -236,8 +189,6 @@ async function execute({
 			// Rust owns the .revert-bak until the live agent reloads successfully.
 			return draft;
 		}
-		case "compact-error":
-			return classifyCompactionFailure(path);
 		case "pi:git-quick-commit":
 			if (!commitTarget) throw new Error("Missing commit target");
 			return runQuickCommitLocal(checked(path), commitTarget);

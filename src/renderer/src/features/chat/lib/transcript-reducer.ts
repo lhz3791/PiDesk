@@ -428,6 +428,18 @@ interface TranscriptState {
 	streaming: StreamingState | null;
 }
 
+/** Keeps non-empty interrupted drafts above any trailing pending user sends. */
+export function flushStreamingDraft(
+	items: TranscriptItem[],
+	streaming: StreamingState | null,
+	tools: Record<string, ToolRun>,
+) {
+	if (!streaming) return undefined;
+	const item = interruptedItem(streaming, tools);
+	if (!item.text && !item.thinking && !item.blocks?.length && !item.errorMessage) return undefined;
+	return appendBeforePending(items, [item]);
+}
+
 /** Unconfirmed sends stay below the response that is still streaming. */
 export function pendingUserStart(items: TranscriptItem[]): number {
 	let start = items.length;
@@ -447,9 +459,7 @@ export function transcriptPatch(state: TranscriptState, event: AgentEvent): Part
 	const patch: Partial<TranscriptState> = {};
 	if (reduction.streaming !== undefined) patch.streaming = reduction.streaming;
 
-	if (reduction.append?.length) {
-		patch.items = appendBeforePending(state.items, reduction.append);
-	}
+	if (reduction.append?.length) patch.items = appendBeforePending(state.items, reduction.append);
 
 	if (reduction.userEcho) {
 		const echo = reduction.userEcho;
@@ -484,9 +494,7 @@ export function transcriptPatch(state: TranscriptState, event: AgentEvent): Part
 		}
 	}
 
-	if (reduction.toolPatches?.length) {
-		patch.tools = applyToolPatches(state.tools, reduction.toolPatches);
-	}
+	if (reduction.toolPatches?.length) patch.tools = applyToolPatches(state.tools, reduction.toolPatches);
 
 	return patch;
 }

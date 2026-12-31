@@ -27,9 +27,7 @@ fn clamp_text(text: &str, max: usize) -> String {
         return text.to_owned();
     }
     let mut end = max;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    while end > 0 && !text.is_char_boundary(end) { end -= 1; }
     format!("{}\n…", &text[..end])
 }
 
@@ -102,36 +100,39 @@ fn content_text(content: &Value) -> Option<String> {
     }
 }
 
-fn format_tool_content(content: &Value, raw_output: &Value) -> String {
+pub(crate) fn format_tool_content(content: &Value, raw_output: &Value) -> String {
     let mut parts = Vec::new();
-    if let Some(items) = content.as_array() {
-        for item in items {
-            match item["type"].as_str() {
-                Some("content") => {
-                    if let Some(text) = content_text(&item["content"]) {
-                        parts.push(text);
-                    }
+    for item in content.as_array().into_iter().flatten() {
+        match item["type"].as_str() {
+            Some("content") => {
+                if let Some(text) = content_text(&item["content"]) {
+                    parts.push(text);
                 }
-                Some("diff") => {
-                    let path = item["path"].as_str().unwrap_or("file");
-                    let new_text = item["newText"].as_str().unwrap_or("");
-                    parts.push(format!("diff: {path}\n{new_text}"));
+            }
+            Some("diff") => parts.push(format!(
+                "diff: {}\n{}",
+                item["path"].as_str().unwrap_or("file"),
+                item["newText"].as_str().unwrap_or("")
+            )),
+            Some("terminal") => {
+                if let Some(id) = item["terminalId"].as_str() {
+                    parts.push(format!("[terminal {id}]"));
                 }
-                Some("terminal") => {
-                    if let Some(id) = item["terminalId"].as_str() {
-                        parts.push(format!("[terminal {id}]"));
-                    }
-                }
-                _ => {
-                    if let Some(text) = content_text(item) {
-                        parts.push(text);
-                    }
+            }
+            _ => {
+                if let Some(text) = content_text(item) {
+                    parts.push(text);
                 }
             }
         }
     }
     if parts.is_empty() && !raw_output.is_null() {
         if let Some(s) = raw_output.as_str() {
+            parts.push(s.to_owned());
+        } else if let Some(s) = raw_output["output_for_prompt"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+        {
             parts.push(s.to_owned());
         } else if let Ok(s) = serde_json::to_string_pretty(raw_output) {
             parts.push(s);
@@ -144,6 +145,7 @@ pub struct AcpProjector {
     harness: HarnessId,
     pub replaying: bool,
     pub config_options: Value,
+    pub model_meta: HashMap<String, (u64, bool)>,
     pub session_permissions: Option<Value>,
     pub session_name: Option<String>,
     pub first_message: String,
@@ -177,6 +179,7 @@ impl AcpProjector {
             harness,
             replaying: false,
             config_options: json!([]),
+            model_meta: HashMap::new(),
             session_permissions: None,
             session_name: None,
             first_message: String::new(),
@@ -250,6 +253,7 @@ impl AcpProjector {
         self.messages = previous.messages;
         self.refresh_totals = true;
         self.config_options = previous.config_options;
+        self.model_meta = previous.model_meta;
         self.session_permissions = previous.session_permissions;
         self.session_name = previous.session_name;
         if end > 0 {
@@ -263,25 +267,24 @@ impl AcpProjector {
 
     fn note_first_message(&mut self, text: &str) {
         if self.first_message.is_empty() {
-            let compact: String = text
+            self.first_message = text
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ")
                 .chars()
                 .take(200)
                 .collect();
-            self.first_message = compact;
         }
     }
 
     fn flush_user(&mut self) {
         if let Some(text) = self.pending_user.take() {
             self.note_first_message(&text);
-            let mut message = json!({"role":"user", "content":text, "timestamp":now_ms()});
+            let mut msg = json!({"role":"user", "content":text, "timestamp":now_ms()});
             if let Some(id) = self.pending_user_id.take() {
-                message["entryId"] = json!(id);
+                msg["entryId"] = json!(id);
             }
-            self.messages.push(message);
+            self.messages.push(msg);
         }
     }
 
@@ -296,10 +299,8 @@ impl AcpProjector {
         self.text_idx = None;
         self.thinking_idx = None;
         if !self.replaying {
-            out.push(json!({
-                "type": "message_start",
-                "message": self.build_assistant("streaming", None, None),
-            }));
+            let msg = self.build_assistant("streaming", None, None);
+            out.push(json!({"type": "message_start", "message": msg}));
         }
     }
 
@@ -309,7 +310,7 @@ impl AcpProjector {
         error: Option<&str>,
         usage: Option<&Value>,
     ) -> Value {
-        let model = current_model(&self.config_options, self.harness);
+        let model = current_model_with_meta(&self.config_options, self.harness, &self.model_meta);
         let usage_val = usage.cloned().unwrap_or_else(zero_usage);
         let mut msg = json!({
             "role": "assistant",
@@ -409,11 +410,11 @@ impl AcpProjector {
     }
 
     pub fn record_user_prompt(&mut self, text: &str, images: Option<&Value>) -> Vec<Value> {
-        self.refresh_totals = false;
-        self.last_response = None;
-        self.response.reported_context = false;
+        let mut out = Vec::new();
+        self.flush_assistant("stop", None, None, &mut out);
+        (self.refresh_totals, self.last_response, self.response.reported_context) = (false, None, false);
         self.response.started = now_ms();
-        let mut out = vec![json!({"type":"agent_start"}), json!({"type":"turn_start"})];
+        out.extend([json!({"type":"agent_start"}), json!({"type":"turn_start"})]);
         self.note_first_message(text);
         self.echo_user(Self::user_message(text, images), &mut out);
         out

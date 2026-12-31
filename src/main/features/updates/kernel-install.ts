@@ -10,7 +10,11 @@ import { isFile } from "../../platform/fs";
 import { nodeTooOld, piNodeTooOld } from "../runtime";
 
 const exec = promisify(execFile);
-const packages = { pi: PI_PACKAGE_NAME, codex: "@openai/codex", opencode: "@opencode/cli" };
+const packages: Partial<Record<KernelId, string>> = {
+	pi: PI_PACKAGE_NAME,
+	codex: "@openai/codex",
+	opencode: "@opencode/cli",
+};
 
 interface Plan {
 	method: KernelUpdate["method"];
@@ -28,6 +32,7 @@ interface Installation {
 	platform: NodeJS.Platform;
 	home: string;
 	codexHome: string;
+	grokHome?: string;
 	piRoot: string;
 	piVersion?: string;
 	source?: PiRuntimeInfo["source"];
@@ -79,6 +84,19 @@ export function planInstallation(input: Installation): Plan {
 				args: ["upgrade", "--method", "curl"],
 			};
 	}
+	if (id === "grok") {
+		const grokHome = input.grokHome || p.join(home, ".grok");
+		if (within(grokHome)) {
+			return {
+				method: "grok",
+				installDir: grokHome,
+				automatic: true,
+				file: path,
+				args: ["update"],
+			};
+		}
+		return external;
+	}
 	if (platform === "darwin") {
 		for (const prefix of ["/opt/homebrew", "/usr/local"]) {
 			const brew = p.join(prefix, "bin", "brew");
@@ -102,6 +120,7 @@ export function planInstallation(input: Installation): Plan {
 	}
 	if (npm) {
 		const pkg = packages[id];
+		if (!pkg) return external;
 		// npm on Windows exposes .cmd shims. Run npm-cli.js with Node, never cmd.exe.
 		const shim = windows && id !== "pi" && p.relative(p.join(p.dirname(npm.root), id + ".cmd"), path) === "";
 		if (within(p.join(npm.root, pkg)) || shim)
@@ -158,7 +177,8 @@ function occupied(path: string) {
 /** A new CLI is installed only on explicit request. Nothing supplied by a project
  * or the WebView is interpolated into the package, destination or npm command. */
 export async function addUserCli(id: KernelId): Promise<KernelAddProblem | undefined> {
-	if (!Object.hasOwn(packages, id)) return "failed";
+	const pkg = packages[id];
+	if (!pkg) return "failed";
 	const { prefix, root, bin } = userNpm(homedir(), process.platform);
 	try {
 		if (id === "pi" && (nodeTooOld(process.versions.node) || (await piNodeTooOld()))) return "node";
@@ -166,10 +186,7 @@ export async function addUserCli(id: KernelId): Promise<KernelAddProblem | undef
 		if (!cli) return "npm";
 		const names = id === "opencode" ? ["opencode", "opencode2"] : [id];
 		const suffixes = process.platform === "win32" ? ["", ".cmd", ".ps1", ".exe"] : [""];
-		if (
-			occupied(join(root, packages[id])) ||
-			names.some((name) => suffixes.some((ext) => occupied(join(bin, name + ext))))
-		)
+		if (occupied(join(root, pkg)) || names.some((name) => suffixes.some((ext) => occupied(join(bin, name + ext)))))
 			return "conflict";
 		await runInstaller(
 			{
@@ -185,7 +202,7 @@ export async function addUserCli(id: KernelId): Promise<KernelAddProblem | undef
 					"--no-audit",
 					"--no-fund",
 					...(id === "pi" ? ["--engine-strict"] : []),
-					packages[id],
+					pkg,
 				],
 			},
 			"latest",
@@ -203,12 +220,13 @@ export async function addUserCli(id: KernelId): Promise<KernelAddProblem | undef
 }
 
 async function npmInstall(path: string, real: string, id: KernelId) {
-	if (!real.includes("node_modules") && !path.endsWith(".cmd")) return;
+	const pkgName = packages[id];
+	if (!pkgName || (!real.includes("node_modules") && !path.endsWith(".cmd"))) return;
 	const cli = npmCli();
 	if (!cli) return;
 	try {
 		const local = userNpm(homedir(), process.platform);
-		const localPkg = join(local.root, packages[id]);
+		const localPkg = join(local.root, pkgName);
 		if (
 			(real.startsWith(localPkg + (process.platform === "win32" ? "\\" : "/")) ||
 				path === join(local.bin, id + ".cmd")) &&
@@ -223,7 +241,7 @@ async function npmInstall(path: string, real: string, id: KernelId) {
 			windowsHide: true,
 		});
 		const root = realpathSync(stdout.trim());
-		const pkg = join(root, packages[id]);
+		const pkg = join(root, pkgName);
 		if (realpathSync(pkg) !== pkg || !isFile(join(pkg, "package.json"))) return;
 		accessSync(root, constants.W_OK);
 		return { cli, root };
@@ -238,6 +256,7 @@ export async function detectPlan(id: KernelId, path: string, runtime?: PiRuntime
 		const real = realpathSync(path);
 		const piRoot = process.env.PI_MANAGED_INSTALL_ROOT || join(home, ".pi/agent/install");
 		const codexHome = process.env.CODEX_HOME || join(home, ".codex");
+		const grokHome = process.env.GROK_HOME || join(home, ".grok");
 		const current = join(piRoot, "current-version");
 		const piVersion = id === "pi" && isFile(current) ? readFileSync(current, "utf8").trim() : undefined;
 		const input = {
@@ -247,6 +266,7 @@ export async function detectPlan(id: KernelId, path: string, runtime?: PiRuntime
 			platform: process.platform,
 			home,
 			codexHome,
+			grokHome,
 			piRoot,
 			piVersion,
 			source: runtime?.source,

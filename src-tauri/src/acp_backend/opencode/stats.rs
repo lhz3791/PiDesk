@@ -1,11 +1,12 @@
 use super::*;
-use crate::acp_backend::BridgeItem;
+use crate::acp_backend::{ActiveTurn, BridgeItem};
 use std::sync::mpsc::{self, SyncSender};
+use std::sync::Weak;
 
 const TIMEOUT: Duration = Duration::from_millis(1500);
 
 impl OpenCode {
-    pub(super) fn session_info(&self) -> Option<Value> {
+    pub(in crate::acp_backend) fn session_info(&self) -> Option<Value> {
         if !self.session_get {
             return None;
         }
@@ -38,12 +39,25 @@ impl OpenCode {
     // Wake only at model/tool boundaries. A bounded channel collapses parallel
     // tools and leaves at most one trailing read during the cooldown.
     pub fn watch_steps(&self, backend: &AcpBackend, started: Instant) -> SyncSender<()> {
+        self.watch_steps_with(
+            Arc::downgrade(&backend.active_turn),
+            Arc::downgrade(&backend.projector),
+            backend.event_tx.clone(),
+            backend.session_ref(),
+            started,
+        )
+    }
+
+    pub(in crate::acp_backend) fn watch_steps_with(
+        &self,
+        active: Weak<Mutex<Option<ActiveTurn>>>,
+        projector: Weak<Mutex<AcpProjector>>,
+        event_tx: SyncSender<BridgeItem>,
+        path: String,
+        started: Instant,
+    ) -> SyncSender<()> {
         let (tx, rx) = mpsc::sync_channel(1);
         let api = self.clone();
-        let active = Arc::downgrade(&backend.active_turn);
-        let projector = Arc::downgrade(&backend.projector);
-        let event_tx = backend.event_tx.clone();
-        let path = backend.session_ref();
         thread::spawn(move || {
             let mut next_read = Instant::now();
             while rx.recv().is_ok() {
