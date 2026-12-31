@@ -268,6 +268,7 @@ export function createTauriBridge(
 		respondExtensionUi: send("pi:extension-ui-response"),
 
 		listFiles: invoke("pi:files-list"),
+		searchFiles: invoke("pi:files-search"),
 		previewFile: invoke("pi:files-preview"),
 		openHtmlPreview: invoke("pi:html-preview"),
 		saveFile: invoke("pi:files-save"),
@@ -278,7 +279,11 @@ export function createTauriBridge(
 		gitCommitFiles: invoke("pi:git-commit-files"),
 		gitBranches: invoke("pi:git-branches"),
 		gitCheckout: invoke("pi:git-checkout"),
-		gitQuickCommit: invoke("pi:git-quick-commit"),
+		gitCommit: invoke("pi:git-commit"),
+		gitPush: invoke("pi:git-push"),
+		gitStage: invoke("pi:git-stage"),
+		gitUnstage: invoke("pi:git-unstage"),
+		gitDiscard: invoke("pi:git-discard"),
 
 		copyText: invoke("app:copy-text"),
 		setWindowResizable,

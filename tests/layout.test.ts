@@ -624,6 +624,7 @@ describe("window chrome", () => {
 		expect(rule(".app")).toContain("grid-template-rows: 38px minmax(0, 1fr)");
 		expect(rule(".titlebar-end")).toContain("margin-left: auto");
 		expect(rule(".titlebar-actions")).toContain("display: flex");
+		expect(css).not.toContain(".titlebar-badge");
 		expect(app).toMatch(
 			/<PanelIcon side="left"[\s\S]*<SessionNavigation [\s\S]*<SearchIcon [\s\S]*<PanelIcon side="right"/,
 		);
@@ -1258,7 +1259,7 @@ describe("workspace panels", () => {
 		);
 		const commit = panel.match(/<button\s+className="[^"]*git-quick-commit"[\s\S]*?<\/button>/)?.[0];
 		expect(commit).toContain("aria-label={label}");
-		expect(commit).toContain("disabled={committing || !hasChanges || !available}");
+		expect(commit).toContain("disabled={committing || !hasChanges}");
 		expect(commit).toContain("<CheckIcon");
 		expect(commit).not.toMatch(/>\s*\{label\}/);
 	});
@@ -1367,6 +1368,8 @@ describe("file and diff viewer", () => {
 		expect(body).toMatch(/min-height:\s*0/);
 		expect(body).toMatch(/overflow:\s*auto/);
 		expect(rule(".viewer-code")).toContain("white-space: pre");
+		expect(rule(".viewer-banner")).toContain("flex: none");
+		expect(rule(".viewer-conflict-diff")).toContain("overflow: auto");
 	});
 	it("hides the composer instead of unmounting it while the viewer is open", () => {
 		// `display: none` keeps Composer mounted, so the draft text and the

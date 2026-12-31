@@ -115,6 +115,32 @@ fn git_log_search_reaches_older_commits_and_pages_matches() -> Result<()> {
     }
     let recent = git::call("pi:git-log", root, &json!([root]))?;
     assert_eq!(recent.as_array().unwrap().len(), 30);
+    let first_page = git::call(
+        "pi:git-log",
+        root,
+        &json!([root, {"query":"","offset":0,"limit":51}]),
+    )?;
+    let first_page = first_page.as_array().unwrap();
+    assert_eq!(first_page.len(), 32);
+    assert_eq!(first_page[0]["subject"], "change 31");
+    assert_eq!(first_page[31]["subject"], "修复 [UI] --all");
+    let tail_page = git::call(
+        "pi:git-log",
+        root,
+        &json!([root, {"query":"","offset":30,"limit":51}]),
+    )?;
+    let tail_page = tail_page.as_array().unwrap();
+    assert_eq!(tail_page.len(), 2);
+    assert_eq!(tail_page[0]["subject"], "change 1");
+    assert_eq!(tail_page[1]["subject"], "修复 [UI] --all");
+    assert_eq!(
+        git::call(
+            "pi:git-log",
+            root,
+            &json!([root, {"query":"","offset":100,"limit":51}]),
+        )?,
+        json!([])
+    );
     let search = |query: &str, offset: usize| {
         git::call(
             "pi:git-log",

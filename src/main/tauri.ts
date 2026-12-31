@@ -13,7 +13,6 @@ import type { PiRuntimeInfo, KernelUpdate, KernelId } from "@shared/protocol/typ
 import { importDesktopSettings } from "./app/settings-store";
 import { appState } from "./app/state";
 import { initialCwd, initWorkspaces, persistWorkspaceList } from "./app/workspace";
-import { runQuickCommitLocal, type CommitTarget } from "./features/git";
 import { deleteMcpServer, listMcpServers, saveMcpServer, setMcpServerEnabled } from "./features/mcp";
 import {
 	deleteModelProvider,
@@ -102,19 +101,11 @@ const commands: Commands = {
 interface ToolCall {
 	channel: string;
 	args: unknown[];
-	commitTarget?: CommitTarget;
 	sessionModels?: unknown[];
 	runtime?: PiRuntimeInfo;
 	harness?: HarnessId;
 }
-async function execute({
-	channel,
-	args,
-	commitTarget,
-	sessionModels,
-	runtime,
-	harness: rawHarness,
-}: ToolCall): Promise<unknown> {
+async function execute({ channel, args, sessionModels, runtime, harness: rawHarness }: ToolCall): Promise<unknown> {
 	const harness: HarnessId = isHarnessId(rawHarness) ? rawHarness : "pi";
 	const path = String(args[0] ?? "");
 	switch (channel) {
@@ -189,9 +180,6 @@ async function execute({
 			// Rust owns the .revert-bak until the live agent reloads successfully.
 			return draft;
 		}
-		case "pi:git-quick-commit":
-			if (!commitTarget) throw new Error("Missing commit target");
-			return runQuickCommitLocal(checked(path), commitTarget);
 		default: {
 			const invoke = commands[channel as keyof PiInvokeMap] as ((...args: unknown[]) => unknown) | undefined;
 			if (!invoke || !Object.hasOwn(commands, channel)) throw new Error("Unknown tool");

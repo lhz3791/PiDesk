@@ -1,5 +1,7 @@
 //! The panel reads the repository containing an approved workspace. Always
 //! pass file names literally, including names starting with ':' or '-'.
+mod ops;
+
 use crate::{files, string};
 use anyhow::{bail, ensure, Result};
 use serde_json::{json, Value};
@@ -11,7 +13,7 @@ use std::{
     thread,
 };
 
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     git_bounded(dir, args, 16 * 1024 * 1024, false)
 }
 
@@ -21,7 +23,7 @@ fn git_diff_text(dir: &Path, args: &[&str]) -> Result<String> {
     git_bounded(dir, args, 1024 * 1024 + 1, true)
 }
 
-fn git_command(dir: &Path) -> Command {
+pub(super) fn git_command(dir: &Path) -> Command {
     let mut cmd = crate::child("git");
     cmd.current_dir(dir)
         .env("LC_ALL", "C")
@@ -32,7 +34,12 @@ fn git_command(dir: &Path) -> Command {
     cmd
 }
 
-fn git_bounded(dir: &Path, args: &[&str], max_bytes: u64, allow_truncate: bool) -> Result<String> {
+pub(super) fn git_bounded(
+    dir: &Path,
+    args: &[&str],
+    max_bytes: u64,
+    allow_truncate: bool,
+) -> Result<String> {
     let mut child = git_command(dir).args(args).stderr(Stdio::piped()).spawn()?;
     let err = child.stderr.take().unwrap();
     let stderr = thread::spawn(move || {
@@ -73,7 +80,7 @@ fn git_bounded(dir: &Path, args: &[&str], max_bytes: u64, allow_truncate: bool) 
 fn commit_log(root: &Path, search: &Value) -> Result<Value> {
     let query = search["query"].as_str().unwrap_or("").trim().to_lowercase();
     let mut skip = search["offset"].as_u64().unwrap_or(0);
-    let limit = search["limit"].as_u64().unwrap_or(30).clamp(1, 101) as usize;
+    let limit = search["limit"].as_u64().unwrap_or(30).clamp(1, 201) as usize;
     let mut cmd = git_command(root);
     cmd.args([
         "log",
@@ -83,7 +90,12 @@ fn commit_log(root: &Path, search: &Value) -> Result<Value> {
         "--format=%H%x1f%h%x1f%an%x1f%aI%x1f%s",
     ]);
     if query.is_empty() {
-        cmd.arg("-30");
+        // Push pagination into Git so large histories skip in C without streaming skipped records.
+        if skip > 0 {
+            cmd.arg(format!("--skip={skip}"));
+            skip = 0;
+        }
+        cmd.arg(format!("--max-count={limit}"));
     }
     let mut child = cmd.stderr(Stdio::null()).spawn()?;
     let mut reader = BufReader::new(child.stdout.take().unwrap());
@@ -203,6 +215,25 @@ fn changes(root: &Path, raw: &str, stats: &str, commit: bool) -> Value {
             if !matches!(name, "" | "HEAD") {
                 result["branch"] = json!(name)
             }
+            if let (Some(start), Some(end)) = (body.find('['), body.rfind(']')) {
+                for part in body[start + 1..end].split(',') {
+                    let part = part.trim();
+                    if let Some(n) = part
+                        .strip_prefix("ahead ")
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .filter(|&v| v > 0)
+                    {
+                        result["ahead"] = json!(n);
+                    }
+                    if let Some(n) = part
+                        .strip_prefix("behind ")
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .filter(|&v| v > 0)
+                    {
+                        result["behind"] = json!(n);
+                    }
+                }
+            }
             continue;
         }
         let (xy, mut path) = if commit {
@@ -271,7 +302,11 @@ fn diff(mut text: String) -> Value {
 pub fn call(channel: &str, cwd: &Path, args: &Value) -> Result<Value> {
     let Ok(dir) = git(cwd, &["rev-parse", "--show-toplevel"]) else {
         return match channel {
-            "pi:git-checkout" => Ok(json!({"ok":false,"error":"not a git repository"})),
+            "pi:git-commit" => Ok(json!({"ok":false,"reason":"notARepository"})),
+            "pi:git-push" => Ok(json!({"kind":"failed","error":"not a git repository"})),
+            "pi:git-stage" | "pi:git-unstage" | "pi:git-discard" | "pi:git-checkout" => {
+                Ok(json!({"ok":false,"error":"not a git repository"}))
+            }
             "pi:git-show" | "pi:git-diff" => bail!("not a git repository"),
             _ => Ok(Value::Null),
         };
@@ -331,6 +366,15 @@ pub fn call(channel: &str, cwd: &Path, args: &Value) -> Result<Value> {
             })
         }
         "pi:git-log" => commit_log(root, &args[1]),
+        "pi:git-commit" => ops::commit(
+            root,
+            args.get(1).and_then(|v| v.as_str()),
+            args.get(2).and_then(|v| v.as_bool()).unwrap_or(false),
+        ),
+        "pi:git-push" => ops::push(root),
+        "pi:git-stage" => ops::stage(root, args.get(1).and_then(|v| v.as_str())),
+        "pi:git-unstage" => ops::unstage(root, args.get(1).and_then(|v| v.as_str())),
+        "pi:git-discard" => ops::discard(root, args.get(1).and_then(|v| v.as_str()).unwrap_or("")),
         "pi:git-commit-files" => {
             let get = |option| run(&[&show[..], &[option, "-z", value]].concat());
             Ok(changes(

@@ -12,6 +12,8 @@ import {
 	buildGitTree,
 	changeTotals,
 	collectDirPaths,
+	compactGitTree,
+	filterGitChanges,
 	flattenGitTree,
 	orderedGitChanges,
 } from "../src/renderer/src/features/workspace/lib/git-tree";
@@ -173,5 +175,51 @@ describe("changeTotals", () => {
 
 	it("answers zero for an empty tree", () => {
 		expect(changeTotals([])).toEqual({ additions: 0, deletions: 0 });
+	});
+});
+
+describe("compactGitTree", () => {
+	it("collapses single-child directory chains without mutating the input", () => {
+		const raw = buildGitTree([change("src/renderer/features/a.ts"), change("src/renderer/features/b.ts")]);
+		const compacted = compactGitTree(raw);
+
+		const top = compacted.children[0];
+		expect(top?.kind).toBe("dir");
+		if (top?.kind === "dir") {
+			expect(top.name).toBe("src/renderer/features");
+			expect(top.path).toBe("src/renderer/features/");
+			expect(top.count).toBe(2);
+			expect(top.children.map((c) => c.name)).toEqual(["a.ts", "b.ts"]);
+		}
+		// Original tree stays untouched.
+		expect(raw.children[0]?.name).toBe("src");
+	});
+
+	it("keeps multi-child branches separate and leaves root files untouched", () => {
+		const raw = buildGitTree([change("src/a/one.ts"), change("src/b/nested/two.ts"), change("README.md")]);
+		const compacted = compactGitTree(raw);
+
+		expect(compacted.children.map((c) => c.name)).toEqual(["src", "README.md"]);
+		const src = compacted.children[0];
+		if (src?.kind === "dir") {
+			expect(src.children.map((c) => c.name)).toEqual(["a", "b/nested"]);
+		}
+	});
+});
+
+describe("filterGitChanges", () => {
+	const items = [
+		change("src/features/workspace/GitPanel.tsx"),
+		change("src/renderer/styles.css"),
+		change("new/name.ts", { status: "renamed", oldPath: "legacy/old-file.ts" }),
+	];
+
+	it("filters case-insensitively with multiple tokens and matches rename oldPath", () => {
+		expect(filterGitChanges(items, "")).toEqual(items);
+		expect(filterGitChanges(items, "workspace gitpanel").map((c) => c.path)).toEqual([
+			"src/features/workspace/GitPanel.tsx",
+		]);
+		expect(filterGitChanges(items, "legacy").map((c) => c.path)).toEqual(["new/name.ts"]);
+		expect(filterGitChanges(items, "missing")).toEqual([]);
 	});
 });

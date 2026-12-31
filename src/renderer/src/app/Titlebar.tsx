@@ -200,7 +200,7 @@ export function Titlebar({
 					className="titlebar-button"
 					aria-expanded={!rightbarCollapsed}
 					aria-label={rightLabel}
-					title={rightLabel}
+					title={`${rightLabel} (${t("window.workspaceShortcut")})`}
 					onClick={toggleRightbar}
 				>
 					<PanelIcon side="right" open={!rightbarCollapsed} />

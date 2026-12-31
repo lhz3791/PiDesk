@@ -337,6 +337,8 @@ export interface PiStore {
 	 * status. The git tab lists them and a click selects one in the file tree.
 	 */
 	gitCommits: GitCommit[];
+	/** True when older commits exist beyond the pages currently loaded in `gitCommits`. */
+	gitCommitsHasMore: boolean;
 	/**
 	 * True while the one-click commit runs: the model is writing a message, or
 	 * git is committing and pushing. The button stays disabled for the whole span
@@ -378,12 +380,20 @@ export interface PiStore {
 	closeSessionPreview(): void;
 	/** Re-reads the working-tree status and recent commits; the git tab and the diff pane both feed on them. */
 	refreshGit(): Promise<void>;
-	/**
-	 * Asks the model for a commit message, commits every change and pushes when
-	 * the branch has a remote. Results are reported as notices; the panel only
-	 * needs the busy flag.
-	 */
-	quickCommit(): Promise<void>;
+	/** Loads the next page of commits when `gitCommitsHasMore` is true; resolves false on fetch error. */
+	loadMoreCommits(): Promise<boolean>;
+	/** Commits staged (or all) changes natively and optionally pushes; resolves true when committed. */
+	commitChanges(message?: string, push?: boolean): Promise<boolean>;
+	/** Pushes local commits to the configured remote natively. */
+	pushChanges(): Promise<void>;
+	/** Stages one file or all changes when `path` is omitted. */
+	stageChange(path?: string): Promise<void>;
+	/** Unstages one file or all changes when `path` is omitted. */
+	unstageChange(path?: string): Promise<void>;
+	/** Discards working-tree changes for one path. */
+	discardChange(path: string): Promise<void>;
+	/** Notifies workspace panels that a file save completed outside an agent turn. */
+	notifyFileSaved(): void;
 	/**
 	 * A branch switch rewrote the worktree on disk: refresh signal for the
 	 * files and git panels, and the inline viewer goes with it because its

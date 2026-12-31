@@ -168,7 +168,6 @@ pub fn pi_capabilities() -> Value {
         "providerSettings": true,
         "mcpSettings": true,
         "projectTrust": true,
-        "quickCommit": true,
         "configOptions": true,
     })
 }
@@ -191,14 +190,12 @@ pub fn acp_default_capabilities(id: HarnessId) -> Value {
         "providerSettings": true,
         "mcpSettings": true,
         "projectTrust": false,
-        "quickCommit": matches!(id, HarnessId::OpenCode | HarnessId::Grok),
         "configOptions": true,
     })
 }
 
 pub fn codex_capabilities() -> Value {
     let mut caps = acp_default_capabilities(HarnessId::Codex);
-    caps["quickCommit"] = json!(true);
     caps["directSteering"] = json!(true);
     caps["renameSession"] = json!(true);
     caps["compact"] = json!(true);

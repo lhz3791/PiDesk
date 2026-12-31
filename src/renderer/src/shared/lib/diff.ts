@@ -206,3 +206,109 @@ export function diffSides(additions: number, deletions: number): DiffSides {
 	if (additions === 0 && deletions > 0) return "before";
 	return "both";
 }
+
+type EditOp = { kind: "context" | "del" | "add"; text: string };
+
+/** Builds a unified diff comparing two text snapshots (used for save-conflict review). */
+export function createUnifiedDiff(before: string, after: string, path: string, context = 3): string {
+	const oldLines = before.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
+	const newLines = after.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
+	if (oldLines.length === newLines.length && oldLines.every((line, i) => line === newLines[i])) return "";
+
+	// Trim common prefix and suffix first so large files stay fast even on fallback.
+	let prefix = 0;
+	while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix += 1;
+	let suffix = 0;
+	while (
+		suffix < oldLines.length - prefix &&
+		suffix < newLines.length - prefix &&
+		oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+	) {
+		suffix += 1;
+	}
+
+	const midOld = oldLines.slice(prefix, oldLines.length - suffix);
+	const midNew = newLines.slice(prefix, newLines.length - suffix);
+	const ops: EditOp[] = [];
+	const pushContext = (lines: string[]) => {
+		for (const text of lines) ops.push({ kind: "context", text });
+	};
+	pushContext(oldLines.slice(0, prefix));
+
+	if (midOld.length * midNew.length <= 400_000) {
+		const m = midOld.length;
+		const n = midNew.length;
+		const cols = n + 1;
+		const dp = new Int32Array((m + 1) * cols);
+		for (let i = m - 1; i >= 0; i -= 1) {
+			for (let j = n - 1; j >= 0; j -= 1) {
+				dp[i * cols + j] =
+					midOld[i] === midNew[j]
+						? dp[(i + 1) * cols + (j + 1)]! + 1
+						: Math.max(dp[(i + 1) * cols + j]!, dp[i * cols + (j + 1)]!);
+			}
+		}
+		let i = 0;
+		let j = 0;
+		while (i < m && j < n) {
+			if (midOld[i] === midNew[j]) {
+				ops.push({ kind: "context", text: midOld[i]! });
+				i += 1;
+				j += 1;
+			} else if (dp[(i + 1) * cols + j]! >= dp[i * cols + (j + 1)]!) {
+				ops.push({ kind: "del", text: midOld[i]! });
+				i += 1;
+			} else {
+				ops.push({ kind: "add", text: midNew[j]! });
+				j += 1;
+			}
+		}
+		while (i < m) ops.push({ kind: "del", text: midOld[i++]! });
+		while (j < n) ops.push({ kind: "add", text: midNew[j++]! });
+	} else {
+		for (const text of midOld) ops.push({ kind: "del", text });
+		for (const text of midNew) ops.push({ kind: "add", text });
+	}
+	pushContext(oldLines.slice(oldLines.length - suffix));
+
+	// Group changed operations with surrounding context lines into unified hunks.
+	const out = [`--- disk/${path}`, `+++ draft/${path}`];
+	const changedIdx: number[] = [];
+	for (let k = 0; k < ops.length; k += 1) {
+		if (ops[k]!.kind !== "context") changedIdx.push(k);
+	}
+	if (changedIdx.length === 0) return "";
+
+	let oldLine = 1;
+	let newLine = 1;
+	const oldAt: number[] = [];
+	const newAt: number[] = [];
+	for (const op of ops) {
+		oldAt.push(oldLine);
+		newAt.push(newLine);
+		if (op.kind !== "add") oldLine += 1;
+		if (op.kind !== "del") newLine += 1;
+	}
+
+	let groupStart = 0;
+	while (groupStart < changedIdx.length) {
+		const first = changedIdx[groupStart]!;
+		let last = first;
+		while (groupStart + 1 < changedIdx.length && changedIdx[groupStart + 1]! - last <= context * 2 + 1) {
+			groupStart += 1;
+			last = changedIdx[groupStart]!;
+		}
+		const from = Math.max(0, first - context);
+		const to = Math.min(ops.length - 1, last + context);
+		const slice = ops.slice(from, to + 1);
+		const oldCount = slice.filter((op) => op.kind !== "add").length;
+		const newCount = slice.filter((op) => op.kind !== "del").length;
+		out.push(`@@ -${oldAt[from]},${oldCount} +${newAt[from]},${newCount} @@`);
+		for (const op of slice) {
+			const sign = op.kind === "add" ? "+" : op.kind === "del" ? "-" : " ";
+			out.push(`${sign}${op.text}`);
+		}
+		groupStart += 1;
+	}
+	return out.join("\n");
+}

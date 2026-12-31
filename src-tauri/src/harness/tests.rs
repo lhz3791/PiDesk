@@ -80,19 +80,6 @@ fn spawn_spec_maps_curated_acp_harnesses() {
 }
 
 #[test]
-fn quick_commit_requires_a_native_one_shot_command() {
-    for id in HarnessId::VISIBLE {
-        assert_eq!(capabilities_for(id)["quickCommit"], true);
-    }
-    for id in [HarnessId::Codex, HarnessId::Gemini, HarnessId::Claude] {
-        assert_eq!(
-            capabilities_for_protocol(id, HarnessProtocol::Acp)["quickCommit"],
-            false
-        );
-    }
-}
-
-#[test]
 fn codex_and_grok_capabilities_enable_rename_compact_and_config() {
     let caps = capabilities_for(HarnessId::Codex);
     assert_eq!(caps["directSteering"], true);
@@ -109,7 +96,6 @@ fn codex_and_grok_capabilities_enable_rename_compact_and_config() {
     assert_eq!(grok["deleteSession"], true);
     assert_eq!(grok["loadSession"], true);
     assert_eq!(grok["compact"], true);
-    assert_eq!(grok["quickCommit"], true);
     assert_eq!(grok["providerSettings"], true);
     assert_eq!(grok["mcpSettings"], true);
     assert_eq!(HarnessId::Grok.protocol(), HarnessProtocol::Acp);

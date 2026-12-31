@@ -36,7 +36,6 @@ export interface HarnessCapabilities {
 	providerSettings: boolean;
 	mcpSettings: boolean;
 	projectTrust: boolean;
-	quickCommit: boolean;
 	configOptions: boolean;
 }
 
@@ -86,7 +85,6 @@ export const DEFAULT_PI_CAPABILITIES: HarnessCapabilities = {
 	providerSettings: true,
 	mcpSettings: true,
 	projectTrust: true,
-	quickCommit: true,
 	configOptions: true,
 };
 
@@ -107,7 +105,6 @@ export const DEFAULT_ACP_CAPABILITIES: HarnessCapabilities = {
 	providerSettings: true,
 	mcpSettings: true,
 	projectTrust: false,
-	quickCommit: false,
 	configOptions: true,
 };
 

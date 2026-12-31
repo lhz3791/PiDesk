@@ -212,6 +212,7 @@ export async function adoptBootstrap(
 		gitStatus: null,
 		gitUnavailable: false,
 		gitCommits: [],
+		gitCommitsHasMore: false,
 		status: "starting",
 		statusMessage: undefined,
 		statusStderr: undefined,

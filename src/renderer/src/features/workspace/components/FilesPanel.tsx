@@ -53,6 +53,7 @@ export const FilesPanel = memo(function FilesPanel({
 	const mountedRef = useRef(true);
 	const inFlightRef = useRef<Set<string>>(new Set());
 	const lastSyncedRef = useRef<{ cwd: string; gitEpoch: number; manual: number } | null>(null);
+	const lastFocusRefreshRef = useRef(0);
 	useEffect(() => {
 		expandedRef.current = expanded;
 	}, [expanded]);
@@ -66,6 +67,22 @@ export const FilesPanel = memo(function FilesPanel({
 			mountedRef.current = false;
 		};
 	}, []);
+	useEffect(() => {
+		if (!active) return;
+		const onFocus = () => {
+			if (document.visibilityState === "hidden") return;
+			const now = Date.now();
+			if (now - lastFocusRefreshRef.current < 1500) return;
+			lastFocusRefreshRef.current = now;
+			setManual((value) => value + 1);
+		};
+		window.addEventListener("focus", onFocus);
+		document.addEventListener("visibilitychange", onFocus);
+		return () => {
+			window.removeEventListener("focus", onFocus);
+			document.removeEventListener("visibilitychange", onFocus);
+		};
+	}, [active]);
 
 	// Preload both tabs while the sidebar is open. When the sidebar is hidden,
 	// `lastSyncedRef` stays behind so switching back refreshes once on demand.

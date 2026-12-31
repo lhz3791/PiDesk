@@ -7,7 +7,9 @@ import { promisify } from "node:util";
 import { PI_PACKAGE_NAME } from "@shared/domain/runtime";
 import type { KernelAddProblem, KernelId, KernelUpdate, PiRuntimeInfo } from "@shared/protocol/types";
 import { isFile } from "../../platform/fs";
+import { grokHomeDir } from "../../platform/grok-config";
 import { nodeTooOld, piNodeTooOld } from "../runtime";
+import { addGrokCli } from "./grok-install";
 
 const exec = promisify(execFile);
 const packages: Partial<Record<KernelId, string>> = {
@@ -177,6 +179,7 @@ function occupied(path: string) {
 /** A new CLI is installed only on explicit request. Nothing supplied by a project
  * or the WebView is interpolated into the package, destination or npm command. */
 export async function addUserCli(id: KernelId): Promise<KernelAddProblem | undefined> {
+	if (id === "grok") return addGrokCli();
 	const pkg = packages[id];
 	if (!pkg) return "failed";
 	const { prefix, root, bin } = userNpm(homedir(), process.platform);
@@ -256,7 +259,7 @@ export async function detectPlan(id: KernelId, path: string, runtime?: PiRuntime
 		const real = realpathSync(path);
 		const piRoot = process.env.PI_MANAGED_INSTALL_ROOT || join(home, ".pi/agent/install");
 		const codexHome = process.env.CODEX_HOME || join(home, ".codex");
-		const grokHome = process.env.GROK_HOME || join(home, ".grok");
+		const grokHome = grokHomeDir();
 		const current = join(piRoot, "current-version");
 		const piVersion = id === "pi" && isFile(current) ? readFileSync(current, "utf8").trim() : undefined;
 		const input = {
@@ -285,6 +288,7 @@ export async function runInstaller(plan: Plan, latest: string) {
 	if (!plan.file || !plan.args) throw new Error("Unsupported installation");
 	const env = { ...process.env };
 	if (plan.method === "pi" && plan.installDir) env.PI_MANAGED_INSTALL_ROOT = plan.installDir;
+	if (plan.method === "grok" && plan.installDir) env.GROK_HOME = plan.installDir;
 	const args = [...plan.args];
 	if (plan.method === "npm") args[args.length - 1] += "@" + latest;
 	const child = exec(plan.file, args, {

@@ -167,7 +167,6 @@ export function PiSetupGuide() {
 					const available = !!info?.available;
 					const outdated = info?.missingReason === "node-too-old";
 					const problem = outdated ? "node" : error?.id === id ? error.reason : undefined;
-					const canAdd = available || id !== "grok";
 					return (
 						<div key={id} className="kernel-row">
 							<div className="setup-line">
@@ -180,7 +179,7 @@ export function PiSetupGuide() {
 											? t("kernel.downloading")
 											: t("kernel.missing")}
 								</span>
-								{!outdated && canAdd && (
+								{!outdated && (
 									<button
 										type="button"
 										className="primary setup-retry"

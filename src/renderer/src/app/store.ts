@@ -132,6 +132,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 		gitStatus: null,
 		gitUnavailable: false,
 		gitCommits: [],
+		gitCommitsHasMore: false,
 		gitCommitting: false,
 		gitEpoch: 0,
 

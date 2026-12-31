@@ -32,8 +32,12 @@ async function release(id: KernelId, cliPath?: string) {
 			windowsHide: true,
 			maxBuffer: 1024 * 1024,
 		});
-		const data = JSON.parse(stdout) as { latestVersion?: unknown };
-		const version = data.latestVersion;
+		const data = JSON.parse(stdout) as {
+			latestVersion?: unknown;
+			currentVersion?: unknown;
+			updateAvailable?: unknown;
+		};
+		const version = data.latestVersion ?? (data.updateAvailable === false ? data.currentVersion : undefined);
 		if (typeof version !== "string" || !/^v?\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) {
 			throw new Error("Invalid kernel version");
 		}
@@ -97,7 +101,8 @@ export async function addKernel(inputs: KernelInputs, id: KernelId) {
 export async function verifyAddition(inputs: KernelInputs, id: KernelId) {
 	const { row, runtime } = await local(inputs, id);
 	if (runtime?.nodeTooOld) return { reason: "node" };
-	if (!row.path || !row.current || row.method !== "npm") return { reason: "verify" };
+	const expectedMethod = id === "grok" ? "grok" : "npm";
+	if (!row.path || !row.current || row.method !== expectedMethod) return { reason: "verify" };
 	if (id === "pi") {
 		const probed = await resolvePiRuntime(inputs.cwd);
 		if (probed.nodeTooOld) return { reason: "node" };

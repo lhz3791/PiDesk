@@ -41,6 +41,7 @@ function flat(
 	| "gitStatus"
 	| "gitUnavailable"
 	| "gitCommits"
+	| "gitCommitsHasMore"
 	| "blankSessionPath"
 > {
 	return {
@@ -52,6 +53,7 @@ function flat(
 		gitStatus: { root: cwd, branch: "main", changes: [] },
 		gitUnavailable: false,
 		gitCommits: [],
+		gitCommitsHasMore: false,
 		blankSessionPath: `${cwd}/blank.jsonl`,
 	};
 }

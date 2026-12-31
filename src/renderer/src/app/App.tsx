@@ -193,6 +193,14 @@ export default function App() {
 					void usePiStore.getState().focusWorkspace(key);
 				}
 			}
+			if (meta && !event.shiftKey && !event.altKey && (event.key === "\\" || event.code === "Backslash")) {
+				event.preventDefault();
+				setRightbarCollapsed((collapsed) => {
+					const next = !collapsed;
+					if (!next && window.matchMedia(COMPACT_LAYOUT_QUERY).matches) setSidebarCollapsed(true);
+					return next;
+				});
+			}
 			if (meta && event.shiftKey && event.key.toLowerCase() === "backspace") {
 				event.preventDefault();
 				void usePiStore.getState().deleteSelected();

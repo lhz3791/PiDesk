@@ -32,6 +32,7 @@ export interface WorkspaceView {
 	gitStatus: GitStatus | null;
 	gitUnavailable: boolean;
 	gitCommits: GitCommit[];
+	gitCommitsHasMore: boolean;
 }
 
 /** A view for a folder just opened, before anything about it has been read. */
@@ -52,6 +53,7 @@ export function emptyWorkspaceView(
 		gitStatus: null,
 		gitUnavailable: false,
 		gitCommits: [],
+		gitCommitsHasMore: false,
 	};
 }
 

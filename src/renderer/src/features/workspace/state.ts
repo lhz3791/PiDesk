@@ -4,26 +4,16 @@ import { errorMessage } from "@shared/domain/errors";
 import type { GitChange, GitCommit, LiveSession } from "@shared/protocol/types";
 import { beginPreviewRead } from "../../app/preview-sequence";
 import { harnessOfSession } from "@shared/domain/harness";
-import { canQuickCommit, unavailable } from "../../app/session-harness";
+import { unavailable } from "../../app/session-harness";
 import { adoptOfflineWorkspace } from "../../app/store-lifecycle";
 import { t } from "../../i18n";
+import { createGitActions } from "./git-actions";
 import { moveWorkspaceOrder, type WorkspaceView } from "./model";
 import { mergeWorkspaceList } from "./lib/views";
 import { orderedGitChanges } from "./lib/git-tree";
 
-let gitSequence = 0;
 let commitFilesSequence = 0;
 let reorderSequence = 0;
-
-// A bridge call can fail before it returns a promise. Isolate the two reads
-// so a missing log never discards a usable working tree.
-async function readGit<T>(read: () => Promise<T>): Promise<T | null> {
-	try {
-		return await read();
-	} catch {
-		return null;
-	}
-}
 
 /**
  * The columns share one main area, so opening any viewer starts from this: the
@@ -54,7 +44,13 @@ export function createWorkspaceActions({
 	| "openCommitFile"
 	| "closeCommitFile"
 	| "refreshGit"
-	| "quickCommit"
+	| "loadMoreCommits"
+	| "commitChanges"
+	| "pushChanges"
+	| "stageChange"
+	| "unstageChange"
+	| "discardChange"
+	| "notifyFileSaved"
 	| "branchSwitched"
 	| "openWorkspace"
 	| "focusWorkspace"
@@ -132,71 +128,7 @@ export function createWorkspaceActions({
 			set({ commitFile: null });
 		},
 
-		async refreshGit() {
-			// The project strip mounts before bootstrap has opened a workspace.
-			if (!get().cwd) return;
-			const request = ++gitSequence;
-			const cwd = get().cwd;
-			const current = () => request === gitSequence && cwd === get().cwd;
-			// Start both reads together, but never hold the change list behind a slow log.
-			const history = readGit(() => window.pi.gitLog(cwd));
-			const status = await readGit(() => window.pi.gitStatus(cwd));
-			if (!current()) return;
-			if (!status) {
-				set({ gitStatus: null, gitUnavailable: true, gitCommits: [] });
-				return;
-			}
-			set({ gitStatus: status, gitUnavailable: false });
-			const commits = await history;
-			if (current()) set({ gitCommits: commits ?? [] });
-		},
-
-		async quickCommit() {
-			const state = get();
-			if (state.gitCommitting || !state.activeSessionKey || !canQuickCommit(state)) return;
-			set({ gitCommitting: true });
-			let refresh = false;
-			try {
-				const result = await window.pi.gitQuickCommit(state.cwd, state.activeSessionKey);
-				if (result.ok) {
-					// The commit landed even when the push did not, so the panel always
-					// re-reads the tree; the notice says which half happened.
-					refresh = true;
-					if (result.push.kind === "pushed") get().pushNotice("success", t("git.commitPushed"), result.message);
-					else if (result.push.kind === "skipped") {
-						get().pushNotice("success", t("git.commitNoRemote"), result.message);
-					} else {
-						get().pushNotice("warning", t("git.commitPushFailed"), result.push.error);
-					}
-					return;
-				}
-				switch (result.reason) {
-					case "notARepository":
-						get().pushNotice("error", t("git.noRepository"));
-						break;
-					case "noChanges":
-						get().pushNotice("info", t("git.commitNoChanges"));
-						refresh = true;
-						break;
-					case "conflicted":
-						get().pushNotice("warning", t("git.commitConflicted"));
-						break;
-					case "summaryFailed":
-						get().pushNotice("error", t("git.commitSummaryFailed"), result.error);
-						break;
-					case "commitFailed":
-						get().pushNotice("error", t("git.commitFailed"), result.error);
-						refresh = true;
-						break;
-				}
-			} catch (error) {
-				get().pushNotice("error", t("git.commitFailed"), errorMessage(error));
-				refresh = true;
-			} finally {
-				set({ gitCommitting: false });
-				if (refresh) void get().refreshGit();
-			}
-		},
+		...createGitActions({ get, set }),
 
 		branchSwitched() {
 			// The same signal a settled run sends, plus dropping the viewer: the

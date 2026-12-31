@@ -14,13 +14,16 @@ import { describe, expect, it } from "vitest";
 import {
 	ChangeSteps,
 	DiffView,
+	FileConflictBanner,
 	FileEditor,
 	FilePreviewBody,
 } from "../src/renderer/src/features/viewer/components/MainViewer";
+import { isWorkspaceAgentActive, reconcileDiskUpdate } from "../src/renderer/src/features/viewer/lib/file-sync";
 import {
 	buildSplitRows,
 	canCompareSides,
 	classifyDiffLine,
+	createUnifiedDiff,
 	diffSides,
 	parseHunkHeader,
 	parseUnifiedDiff,
@@ -425,5 +428,135 @@ describe("FilePreviewBody", () => {
 			createElement(FilePreviewBody, { preview: { kind: "too-large", path: "/w/huge.png", size: 20 * 1024 * 1024 } }),
 		);
 		expect(tooLarge).toContain("文件超过 20.0 MB");
+	});
+});
+
+describe("createUnifiedDiff", () => {
+	it("returns empty string for identical text and unified hunks for changes", () => {
+		expect(createUnifiedDiff("a\nb\n", "a\r\nb\r\n", "x.ts")).toBe("");
+		const diff = createUnifiedDiff("one\ntwo\nthree\n", "one\nTWO\nthree\n", "x.ts");
+		expect(diff).toContain("--- disk/x.ts");
+		expect(diff).toContain("+++ draft/x.ts");
+		expect(diff).toContain("-two");
+		expect(diff).toContain("+TWO");
+		const parsed = parseUnifiedDiff(diff);
+		expect(parsed.additions).toBe(1);
+		expect(parsed.deletions).toBe(1);
+	});
+
+	it("handles large files via prefix/suffix trim fallback", () => {
+		const before = Array.from({ length: 700 }, (_, i) => `line-${i}`).join("\n");
+		const after = before.replace("line-350", "CHANGED-350");
+		const diff = createUnifiedDiff(before, after, "big.txt");
+		expect(diff).toContain("-line-350");
+		expect(diff).toContain("+CHANGED-350");
+	});
+});
+
+describe("file sync reducer and conflict banner", () => {
+	const v1 = { kind: "text" as const, path: "/w/a.ts", content: "v1", size: 2, truncated: false, rev: "aaa" };
+	const v2 = { kind: "text" as const, path: "/w/a.ts", content: "v2", size: 2, truncated: false, rev: "bbb" };
+	const bin = { kind: "binary" as const, path: "/w/a.ts", size: 4 };
+
+	it("reconciles every viewer and editor state without clobbering dirty drafts", () => {
+		expect(
+			reconcileDiskUpdate({ editing: false, dirty: false, currentPreview: v1, diskPreview: v1, hasConflict: false }),
+		).toEqual({ action: "noop" });
+		expect(
+			reconcileDiskUpdate({ editing: true, dirty: true, currentPreview: v1, diskPreview: v1, hasConflict: true }),
+		).toEqual({ action: "clearConflict" });
+		expect(
+			reconcileDiskUpdate({ editing: false, dirty: false, currentPreview: v1, diskPreview: v2, hasConflict: false }),
+		).toEqual({ action: "updatePreview", preview: v2 });
+		expect(
+			reconcileDiskUpdate({ editing: true, dirty: false, currentPreview: v1, diskPreview: v2, hasConflict: false }),
+		).toEqual({ action: "syncCleanEditor", preview: v2 });
+		expect(
+			reconcileDiskUpdate({ editing: true, dirty: false, currentPreview: v1, diskPreview: bin, hasConflict: false }),
+		).toEqual({ action: "exitCleanEditor", preview: bin });
+		expect(
+			reconcileDiskUpdate({ editing: true, dirty: true, currentPreview: v1, diskPreview: v2, hasConflict: false }),
+		).toEqual({ action: "markConflict", change: { kind: "modified", current: v2 } });
+	});
+
+	it("detects active agents in the current workspace", () => {
+		expect(isWorkspaceAgentActive({ session: null, sessions: [], runningSessions: {} })).toBe(false);
+		expect(
+			isWorkspaceAgentActive({
+				session: {
+					sessionId: "s",
+					thinkingLevel: "off",
+					isStreaming: true,
+					isCompacting: false,
+					autoCompactionEnabled: true,
+					messageCount: 0,
+					pendingMessageCount: 0,
+				},
+				sessions: [],
+				runningSessions: {},
+			}),
+		).toBe(true);
+		expect(
+			isWorkspaceAgentActive({
+				session: null,
+				sessions: [
+					{ path: "/bg.jsonl", id: "bg", cwd: "/w", messageCount: 1, modified: "", created: "", firstMessage: "" },
+				],
+				runningSessions: { "/bg.jsonl": true },
+			}),
+		).toBe(true);
+	});
+
+	it("renders FileConflictBanner states and FileEditor readOnly", () => {
+		const noop = () => undefined;
+		const warn = renderToStaticMarkup(
+			createElement(FileConflictBanner, {
+				externalChange: null,
+				editing: true,
+				agentActive: true,
+				comparing: false,
+				saving: false,
+				onToggleCompare: noop,
+				onReloadDisk: noop,
+				onForceSave: noop,
+			}),
+		);
+		expect(warn).toContain('data-tone="warning"');
+		expect(warn).toContain("Agent 正在当前工作区运行");
+
+		const modified = renderToStaticMarkup(
+			createElement(FileConflictBanner, {
+				externalChange: { kind: "modified", current: v2 },
+				editing: true,
+				agentActive: false,
+				comparing: false,
+				saving: false,
+				onToggleCompare: noop,
+				onReloadDisk: noop,
+				onForceSave: noop,
+			}),
+		);
+		expect(modified).toContain('data-tone="danger"');
+		expect(modified).toContain("对比差异");
+		expect(modified).toContain("采用磁盘版本");
+		expect(modified).toContain("覆盖保存");
+
+		const deleted = renderToStaticMarkup(
+			createElement(FileConflictBanner, {
+				externalChange: { kind: "deleted" },
+				editing: true,
+				agentActive: false,
+				comparing: false,
+				saving: false,
+				onToggleCompare: noop,
+				onReloadDisk: noop,
+				onForceSave: noop,
+			}),
+		);
+		expect(deleted).toContain("重新创建并保存");
+		expect(deleted).not.toContain("采用磁盘版本");
+
+		const ro = renderToStaticMarkup(createElement(FileEditor, { content: "x", readOnly: true, onChange: noop }));
+		expect(ro).toContain('readOnly=""');
 	});
 });

@@ -68,6 +68,7 @@ const REMOTE_ALLOWED_CHANNELS: &[&str] = &[
     "pi:skills-list",
     "pi:skills-read",
     "pi:files-list",
+    "pi:files-search",
     "pi:files-preview",
     "pi:files-save",
     "pi:git-status",
@@ -77,7 +78,11 @@ const REMOTE_ALLOWED_CHANNELS: &[&str] = &[
     "pi:git-commit-files",
     "pi:git-branches",
     "pi:git-checkout",
-    "pi:git-quick-commit",
+    "pi:git-commit",
+    "pi:git-push",
+    "pi:git-stage",
+    "pi:git-unstage",
+    "pi:git-discard",
     "remote:open-session",
     "remote:new-session",
     "remote:history-content",
@@ -178,7 +183,6 @@ impl Service {
             }
             "pi:list-harnesses" => self.list_harnesses(),
             "pi:skills-list" | "pi:skills-read" => self.skills(channel, args),
-            "pi:git-quick-commit" => self.quick_commit(args),
             "pi:rename-session" => {
                 if let Some(path) = args[0].as_str() {
                     let parsed = crate::harness::SessionRef::parse(path)?;
@@ -337,7 +341,11 @@ mod tests {
             "pi:prompt",
             "pi:abort",
             "pi:git-diff",
-            "pi:git-quick-commit",
+            "pi:git-commit",
+            "pi:git-push",
+            "pi:git-stage",
+            "pi:git-unstage",
+            "pi:git-discard",
             "pi:skills-list",
             "pi:skills-read",
             "pi:session-tree",

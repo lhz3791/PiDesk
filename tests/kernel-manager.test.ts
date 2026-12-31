@@ -34,6 +34,16 @@ const rows: KernelUpdate[] = [
 		configDir: "/user/.codex",
 		automatic: false,
 	},
+	{
+		id: "grok",
+		method: "grok",
+		status: "available",
+		current: "2.0.30",
+		latest: "2.0.31",
+		path: "/user/.grok/bin/grok",
+		configDir: "/user/.grok",
+		automatic: true,
+	},
 ];
 
 function fixture() {
@@ -87,7 +97,10 @@ describe("kernel manager", () => {
 		expect(vi.getTimerCount()).toBe(0);
 		await second.idle(true);
 		expect(checkKernelUpdates).toHaveBeenCalledTimes(2);
-		expect(installKernelUpdate.mock.calls).toEqual([["pi", true]]);
+		expect(installKernelUpdate.mock.calls).toEqual([
+			["pi", true],
+			["grok", true],
+		]);
 		await second.check(false);
 		expect(checkKernelUpdates).toHaveBeenCalledTimes(3);
 	});
@@ -111,20 +124,21 @@ describe("kernel manager", () => {
 		await manager.check(false);
 		expect(install).not.toHaveBeenCalled();
 		await manager.install();
-		expect(manager.state.waiting).toEqual(["pi", "codex"]);
+		expect(manager.state.waiting).toEqual(["pi", "codex", "grok"]);
 		await manager.retry();
 		expect(install.mock.calls).toEqual([
 			["pi", false],
 			["pi", false],
 			["codex", false],
+			["grok", false],
 		]);
-		expect(manager.state).toMatchObject({ waiting: [], installed: ["codex"], failed: ["pi"] });
+		expect(manager.state).toMatchObject({ waiting: [], installed: ["codex", "grok"], failed: ["pi"] });
 	});
 	it("allows cancellation of deferred automatic updates without cancelling manual requests", async () => {
 		const { manager, install } = fixture();
 		install.mockResolvedValue({ status: "busy" });
 		await manager.check(true);
-		expect(manager.state.waiting).toEqual(["pi"]);
+		expect(manager.state.waiting).toEqual(["pi", "grok"]);
 		manager.cancel(true);
 		await manager.retry();
 		expect(install.mock.calls).toEqual([["pi", true]]);
@@ -143,7 +157,10 @@ describe("kernel manager", () => {
 		const manual = manager.check(false);
 		await manager.check(true);
 		await manual;
-		expect(install.mock.calls).toEqual([["pi", true]]);
+		expect(install.mock.calls).toEqual([
+			["pi", true],
+			["grok", true],
+		]);
 	});
 	it("offers first installation only on missing rows and immediately shows a verified CLI", async () => {
 		const { manager, install } = fixture();
@@ -153,14 +170,22 @@ describe("kernel manager", () => {
 				createElement(KernelDialog, { updates: { manager, state: manager.state, auto: false }, onClose: vi.fn() }),
 			);
 		manager.added({ id: "codex", method: "external", status: "missing", automatic: false });
+		manager.added({ id: "grok", method: "external", status: "missing", automatic: false });
 		expect(render()).toContain('aria-label="安装 Codex CLI"');
+		expect(render()).toContain('aria-label="安装 Grok Build"');
 		expect(render()).not.toContain('aria-label="打开 Codex CLI 的配置目录"');
+		expect(render()).not.toContain('aria-label="打开 Grok Build 的配置目录"');
 		expect(render()).toMatch(/<input (?=[^>]*disabled="")(?=[^>]*value="codex")[^>]*>/);
+		expect(render()).toMatch(/<input (?=[^>]*disabled="")(?=[^>]*value="grok")[^>]*>/);
 		expect(render()).not.toContain('aria-label="安装 Pi"');
 		manager.added({ id: "codex", method: "npm", status: "current", current: "0.180.0", automatic: true });
+		manager.added({ id: "grok", method: "grok", status: "current", current: "2.0.31", automatic: true });
 		expect(render()).toContain("0.180.0");
+		expect(render()).toContain("2.0.31");
 		expect(render()).toContain('aria-label="打开 Codex CLI 的配置目录"');
+		expect(render()).toContain('aria-label="打开 Grok Build 的配置目录"');
 		expect(render()).not.toContain('aria-label="安装 Codex CLI"');
+		expect(render()).not.toContain('aria-label="安装 Grok Build"');
 		expect(install).not.toHaveBeenCalled();
 	});
 	it("shows configuration directories in folder tooltips and only offers supported actions", async () => {
@@ -178,15 +203,17 @@ describe("kernel manager", () => {
 			'role="group" aria-label="默认内核"',
 			'aria-checked="false"',
 			"更新 Codex CLI",
+			"更新 Grok Build",
 			"更新 Pi",
 		])
 			expect(html).toContain(text);
-		expect(html.match(/type="radio"/g)).toHaveLength(3);
+		expect(html.match(/type="radio"/g)).toHaveLength(4);
 		expect(html.match(/class="kernel-default"/g)).toHaveLength(1);
 		expect(html).toMatch(/<input (?=[^>]*checked="")(?=[^>]*value="pi")[^>]*>/);
 		expect(html).toContain('title="打开 Pi 的配置目录\n/user/.pi/agent"');
 		expect(html).toContain('title="打开 OpenCode 的配置目录\n/user/.config/opencode"');
 		expect(html).toContain('title="打开 Codex CLI 的配置目录\n/user/.codex"');
+		expect(html).toContain('title="打开 Grok Build 的配置目录\n/user/.grok"');
 		expect(html).not.toContain("aria-expanded");
 		expect(html).not.toContain('class="kernel-path"');
 		expect(html).not.toContain("settings-choices");

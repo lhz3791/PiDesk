@@ -278,7 +278,7 @@ fun DevicesScreen(
                 dateText?.let { "发布于 $it" },
                 sizeText,
             ).joinToString(" · ")
-            val notes = update.notes?.trim().takeUnless { it.isNullOrEmpty() } ?: "本次更新未附带详细说明。"
+            val rawNotes = update.notes?.trim().takeUnless { it.isNullOrEmpty() }
 
             AlertDialog(
                 shape = RoundedCornerShape(20.dp),
@@ -300,15 +300,19 @@ fun DevicesScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 260.dp)
+                                    .heightIn(max = 300.dp)
                                     .verticalScroll(rememberScrollState())
                                     .padding(12.dp),
                             ) {
-                                Text(
-                                    notes,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
+                                if (rawNotes != null) {
+                                    ReleaseNotesMarkdown(markdown = rawNotes)
+                                } else {
+                                    Text(
+                                        "本次更新未附带详细说明。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

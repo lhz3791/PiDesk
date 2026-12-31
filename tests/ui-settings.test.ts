@@ -78,7 +78,7 @@ describe("PiDesk updates", () => {
 		expect(render({ busy: "restart" })).toContain(">检查更新</button>");
 	});
 
-	it.each(["pi", "opencode", "codex"] as const)(
+	it.each(["pi", "opencode", "codex", "grok"] as const)(
 		"guards active %s work but allows restart from history",
 		(activeHarness) => {
 			const activePath = activeHarness === "pi" ? "/saved.jsonl" : `acp://${activeHarness}/saved`;

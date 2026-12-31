@@ -4,7 +4,6 @@ mod kernels;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod notifications;
 mod preview;
-mod quick_commit;
 mod remote_api;
 mod startup;
 use crate::{agent::Agents, files, git, remote::RemoteHost, string, tools::Tools};
@@ -280,7 +279,6 @@ impl Service {
             }
             "pi:wake" => Ok(json!(self.agents.wake()?)),
             "pi:restart-agent" => self.agents.restart_agent(string(first)?),
-            "pi:git-quick-commit" => self.quick_commit(args),
             "pi:html-preview" => {
                 crate::html_preview::open(self.app.as_ref(), Path::new(&self.root(first)?), args)
             }

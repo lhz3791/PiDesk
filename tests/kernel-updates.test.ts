@@ -1,7 +1,20 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import {
+	chmodSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readlinkSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { grokInstallerTarget } from "../src/main/features/updates/grok-install";
 
 import { planInstallation, userNpm } from "../src/main/features/updates/kernel-install";
 import {
@@ -189,6 +202,179 @@ describe("kernel update helper", () => {
 			{ id: "grok", status: "missing" },
 		]);
 		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+	it("selects the official Grok installer script and runner per platform", () => {
+		const linux = grokInstallerTarget("linux")!;
+		expect(linux.script).toBe("install.sh");
+		expect(linux.runner).toBe("bash");
+		expect(linux.args("/tmp/install.sh")).toEqual(["/tmp/install.sh"]);
+
+		const macos = grokInstallerTarget("darwin")!;
+		expect(macos.script).toBe("install.sh");
+		expect(macos.runner).toBe("bash");
+		expect(macos.args("/tmp/install.sh")).toEqual(["/tmp/install.sh"]);
+
+		const win = grokInstallerTarget("win32")!;
+		expect(win.script).toBe("install.ps1");
+		expect(win.runner).toBe("powershell.exe");
+		expect(win.args("C:\\tmp\\install.ps1")).toEqual([
+			"-NoProfile",
+			"-NonInteractive",
+			"-ExecutionPolicy",
+			"Bypass",
+			"-File",
+			"C:\\tmp\\install.ps1",
+		]);
+
+		expect(grokInstallerTarget("freebsd")).toBeUndefined();
+	});
+	it("runs the official Grok installer with fallback mirror, verifies discovery, maps errors, and rejects conflicts", async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "grok-add-")));
+		const grokHome = join(root, ".grok");
+		const inputs = { cwd: root, opencode: {}, codex: {}, grok: {} };
+		try {
+			vi.stubEnv("HOME", root);
+			vi.stubEnv("GROK_HOME", grokHome);
+			vi.stubEnv("GROK_CONFIG_PATH", join(grokHome, "config.toml"));
+
+			// Both official script endpoints fail -> network error.
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => new Response("down", { status: 503 })),
+			);
+			expect(await addKernel(inputs, "grok")).toEqual({ reason: "network" });
+
+			// Script exits with binary download failure -> network error.
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => new Response('#!/bin/sh\necho "Error: binary download failed" >&2\nexit 1\n')),
+			);
+			expect(await addKernel(inputs, "grok")).toEqual({ reason: "network" });
+
+			// Script exits with broken binary failure -> verify error.
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => new Response('#!/bin/sh\necho "Error: downloaded grok failed to run" >&2\nexit 1\n')),
+			);
+			expect(await addKernel(inputs, "grok")).toEqual({ reason: "verify" });
+
+			// Primary fails (502) -> fallback serves fixture official install script.
+			const fixtureInstaller = `#!/bin/sh
+set -e
+mkdir -p "$HOME/.grok/downloads" "$HOME/.grok/bin"
+cat > "$HOME/.grok/downloads/grok-test" <<'EOF'
+#!/bin/sh
+echo "grok 2.1.0"
+EOF
+chmod +x "$HOME/.grok/downloads/grok-test"
+ln -sf "../downloads/grok-test" "$HOME/.grok/bin/grok"
+`;
+			const fetchMock = vi.fn(async (url: string) => {
+				if (url === "https://x.ai/cli/install.sh") return new Response("fail", { status: 502 });
+				if (url === "https://storage.googleapis.com/grok-build-public-artifacts/cli/install.sh") {
+					return new Response(fixtureInstaller);
+				}
+				return new Response("not found", { status: 404 });
+			});
+			vi.stubGlobal("fetch", fetchMock);
+			expect(await addKernel(inputs, "grok")).toEqual({});
+
+			const binPath = join(grokHome, "bin", "grok");
+			expect(lstatSync(binPath).isSymbolicLink()).toBe(true);
+			expect(readlinkSync(binPath)).toBe("../downloads/grok-test");
+
+			const verified = await verifyAddition({ ...inputs, grok: { path: binPath, version: "grok 2.1.0" } }, "grok");
+			expect(verified.kernel).toMatchObject({
+				id: "grok",
+				method: "grok",
+				current: "2.1.0",
+				latest: "2.1.0",
+				status: "current",
+				automatic: true,
+			});
+
+			// External Grok binary does not pass verifyAddition.
+			expect(await verifyAddition({ ...inputs, grok: { path: "/bin/sh", version: "grok 2.1.0" } }, "grok")).toEqual({
+				reason: "verify",
+			});
+
+			// Existing binary returns conflict without fetching.
+			fetchMock.mockClear();
+			expect(await addKernel(inputs, "grok")).toEqual({ reason: "conflict" });
+			expect(fetchMock).not.toHaveBeenCalled();
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+	it("checks, updates, and verifies a fixture Grok installation under GROK_HOME", async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "grok-update-")));
+		try {
+			const grokHome = join(root, "grok");
+			const binDir = join(grokHome, "bin");
+			const dlDir = join(grokHome, "downloads");
+			mkdirSync(binDir, { recursive: true });
+			mkdirSync(dlDir, { recursive: true });
+			const versionFile = join(grokHome, "current-version");
+			const calledFile = join(grokHome, "called");
+			writeFileSync(versionFile, "2.0.30");
+			const realBin = join(dlDir, "agent-host-2.0.30-test");
+			writeFileSync(
+				realBin,
+				`#!/bin/sh
+if [ "$1" = "--version" ]; then echo "grok $(cat "${versionFile}")"; exit 0; fi
+if [ "$1" = "update" ] && [ "$2" = "--check" ]; then echo '{"currentVersion":"2.0.30","latestVersion":"2.0.31","updateAvailable":true}'; exit 0; fi
+if [ "$1" = "update" ]; then printf "%s|%s" "$GROK_HOME" "$*" > "${calledFile}"; echo "2.0.31" > "${versionFile}"; exit 0; fi
+exit 1
+`,
+			);
+			chmodSync(realBin, 0o755);
+			const cliPath = join(binDir, "grok");
+			symlinkSync(realBin, cliPath);
+			vi.stubEnv("GROK_HOME", grokHome);
+			vi.stubEnv("GROK_CONFIG_PATH", join(grokHome, "config.toml"));
+			vi.mocked(resolvePiRuntime).mockRejectedValue(new Error("missing"));
+
+			const inputs = { cwd: root, opencode: {}, codex: {}, grok: { path: cliPath, version: "grok 2.0.30" } };
+			const row = (await checkKernels(inputs)).find((r) => r.id === "grok")!;
+			expect(row).toMatchObject({
+				id: "grok",
+				method: "grok",
+				current: "2.0.30",
+				latest: "2.0.31",
+				status: "available",
+				automatic: true,
+				configDir: grokHome,
+				path: cliPath,
+			});
+
+			await expect(installKernel(inputs, { ...row, path: "/other/grok" }, false)).rejects.toThrow("changed");
+			await expect(installKernel(inputs, { ...row, latest: "2.0.29" }, true)).rejects.toThrow("changed");
+			await expect(verifyKernel(inputs, row)).rejects.toThrow("did not advance");
+
+			await installKernel(inputs, row, true);
+			expect(readFileSync(calledFile, "utf8")).toBe(`${grokHome}|update`);
+
+			const updatedInputs = { ...inputs, grok: { path: cliPath, version: "grok 2.0.31" } };
+			expect((await verifyKernel(updatedInputs, row)).kernel).toMatchObject({
+				current: "2.0.31",
+				latest: "2.0.31",
+				status: "current",
+			});
+
+			// Fallback to currentVersion when updateAvailable is false and latestVersion is omitted.
+			writeFileSync(
+				realBin,
+				`#!/bin/sh
+if [ "$1" = "update" ] && [ "$2" = "--check" ]; then echo '{"currentVersion":"2.0.31","updateAvailable":false}'; exit 0; fi
+exit 1
+`,
+			);
+			chmodSync(realBin, 0o755);
+			const upToDate = (await checkKernels(updatedInputs)).find((r) => r.id === "grok")!;
+			expect(upToDate).toMatchObject({ current: "2.0.31", latest: "2.0.31", status: "current" });
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 	it("updates a fixture managed Pi, rechecks eligibility and verifies the new version independently", async () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "kernel test ")));

@@ -56,13 +56,12 @@ pub(super) fn run_version_probe(bin: &Path) -> Option<String> {
     Some(output)
 }
 
-fn common_bin_dirs() -> Vec<PathBuf> {
-    let mut dirs = env::var_os("PATH")
-        .map(|raw| env::split_paths(&raw).collect::<Vec<_>>())
-        .unwrap_or_default();
-    let home = crate::settings::home_dir();
-    for extra in [
-        home.join(".opencode").join("bin"),
+fn append_extra_bin_dirs(dirs: &mut Vec<PathBuf>, home: &Path, grok_home: Option<&str>) {
+    let mut extras = vec![home.join(".opencode").join("bin")];
+    if let Some(custom) = grok_home.map(str::trim).filter(|s| !s.is_empty()) {
+        extras.push(PathBuf::from(custom).join("bin"));
+    }
+    extras.extend([
         home.join(".grok").join("bin"),
         home.join(".local").join("bin"),
         home.join(".cargo").join("bin"),
@@ -71,11 +70,21 @@ fn common_bin_dirs() -> Vec<PathBuf> {
         home.join(".fnm").join("current").join("bin"),
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
-    ] {
+    ]);
+    for extra in extras {
         if !dirs.contains(&extra) {
             dirs.push(extra);
         }
     }
+}
+
+fn common_bin_dirs() -> Vec<PathBuf> {
+    let mut dirs = env::var_os("PATH")
+        .map(|raw| env::split_paths(&raw).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let home = crate::settings::home_dir();
+    let grok_home = env::var("GROK_HOME").ok();
+    append_extra_bin_dirs(&mut dirs, &home, grok_home.as_deref());
     dirs
 }
 
@@ -283,6 +292,30 @@ fn preferred_cli_expires_and_tracks_search_environment() {
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::PermissionsExt};
+
+    #[test]
+    fn custom_grok_home_bin_is_included_without_duplicates() {
+        let mut dirs = vec![PathBuf::from("/usr/bin")];
+        append_extra_bin_dirs(&mut dirs, Path::new("/home/u"), Some(" /custom/grok "));
+        assert!(dirs.contains(&PathBuf::from("/custom/grok/bin")));
+        assert!(dirs.contains(&PathBuf::from("/home/u/.grok/bin")));
+        let custom_pos = dirs
+            .iter()
+            .position(|d| d == Path::new("/custom/grok/bin"))
+            .unwrap();
+        let default_pos = dirs
+            .iter()
+            .position(|d| d == Path::new("/home/u/.grok/bin"))
+            .unwrap();
+        assert!(custom_pos < default_pos);
+        append_extra_bin_dirs(&mut dirs, Path::new("/home/u"), Some("/custom/grok"));
+        assert_eq!(
+            dirs.iter()
+                .filter(|d| *d == Path::new("/custom/grok/bin"))
+                .count(),
+            1
+        );
+    }
 
     #[test]
     fn standalone_opencode_follows_path_without_desktop_fallbacks() {

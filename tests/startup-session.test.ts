@@ -164,31 +164,6 @@ describe("startup session", () => {
 		expect(bridge.start).toHaveBeenCalledExactlyOnceWith({ cwd: "/w", harnessId: id });
 		expect(names).toEqual(new Set([undefined, name]));
 		expect(bridge.getProjectTrust).not.toHaveBeenCalled();
-		const { canQuickCommit } = await import("../src/renderer/src/app/session-harness");
-		const state = usePiStore.getState();
-		expect(canQuickCommit(state)).toBe(false);
-		const ready = {
-			...state,
-			activeCapabilities: { ...state.activeCapabilities, quickCommit: true },
-			session: {
-				...sessionState(undefined),
-				model: {
-					id: "test",
-					provider: "local",
-					name: "Test",
-					api: id,
-					reasoning: false,
-					input: ["text"],
-					contextWindow: 1000,
-					maxTokens: 100,
-				},
-			},
-		};
-		expect(canQuickCommit(ready)).toBe(true);
-		expect(canQuickCommit({ ...ready, runtimeMissing: true })).toBe(false);
-		expect(canQuickCommit({ ...ready, activeCapabilities: { ...ready.activeCapabilities, quickCommit: false } })).toBe(
-			false,
-		);
 		expect(usePiStore.getState()).toMatchObject({ status: "ready", activeHarness: id, runtimeMissing: false });
 	});
 

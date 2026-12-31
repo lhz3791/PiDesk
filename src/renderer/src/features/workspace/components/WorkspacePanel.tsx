@@ -3,7 +3,6 @@ import { useEffect, useId, useMemo, useRef, type KeyboardEvent } from "react";
 import { useT } from "../../../i18n";
 import { CheckIcon, FolderIcon, ForkIcon, RefreshIcon } from "../../../shared/ui";
 import { usePiStore } from "../../../app/store";
-import { canQuickCommit } from "../../../app/session-harness";
 import { BranchChip } from "./BranchChip";
 import { FilesPanel } from "./FilesPanel";
 import { usePanelData } from "./use-panel-data";
@@ -28,8 +27,7 @@ function GitToolbar() {
 	const browsing = usePiStore((state) => state.diffCommit !== null);
 	const refreshGit = usePiStore((state) => state.refreshGit);
 	const committing = usePiStore((state) => state.gitCommitting);
-	const quickCommit = usePiStore((state) => state.quickCommit);
-	const available = usePiStore(canQuickCommit);
+	const commitChanges = usePiStore((state) => state.commitChanges);
 	const hasChanges = Boolean(status?.changes.length);
 	const label = t(committing ? "git.committing" : "git.commitPush");
 
@@ -41,12 +39,10 @@ function GitToolbar() {
 					<button
 						className="link-button icon-button git-quick-commit"
 						aria-label={label}
-						disabled={committing || !hasChanges || !available}
+						disabled={committing || !hasChanges}
 						aria-busy={committing}
-						title={
-							!available ? t("git.commitUnavailable") : !committing && !hasChanges ? t("git.commitNoChanges") : label
-						}
-						onClick={() => void quickCommit()}
+						title={!committing && !hasChanges ? t("git.commitNoChanges") : label}
+						onClick={() => void commitChanges(undefined, true)}
 					>
 						<CheckIcon size={16} />
 					</button>
@@ -72,17 +68,39 @@ export function WorkspacePanel({ tab, onTab, visible = true }: WorkspacePanelPro
 	const gitEpoch = usePiStore((state) => state.gitEpoch);
 	const status = usePiStore((state) => state.gitStatus);
 	const commits = usePiStore((state) => state.gitCommits);
+	const commitsHasMore = usePiStore((state) => state.gitCommitsHasMore);
 	const unavailable = usePiStore((state) => state.gitUnavailable);
 	const refreshGit = usePiStore((state) => state.refreshGit);
+	const lastFocusRefreshRef = useRef(0);
 
 	const git = usePanelData(
-		useMemo(() => ({ status, commits, unavailable }), [status, commits, unavailable]),
+		useMemo(
+			() => ({ status, commits, hasMoreCommits: commitsHasMore, unavailable }),
+			[status, commits, commitsHasMore, unavailable],
+		),
 		indicator,
 	);
 
 	useEffect(() => {
 		void refreshGit();
 	}, [gitEpoch, refreshGit]);
+
+	useEffect(() => {
+		if (!visible) return;
+		const onFocus = () => {
+			if (document.visibilityState === "hidden") return;
+			const now = Date.now();
+			if (now - lastFocusRefreshRef.current < 1500) return;
+			lastFocusRefreshRef.current = now;
+			void refreshGit();
+		};
+		window.addEventListener("focus", onFocus);
+		document.addEventListener("visibilitychange", onFocus);
+		return () => {
+			window.removeEventListener("focus", onFocus);
+			document.removeEventListener("visibilitychange", onFocus);
+		};
+	}, [visible, refreshGit]);
 
 	const moveTab = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
 		const next = {

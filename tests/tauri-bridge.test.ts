@@ -73,14 +73,28 @@ describe("Tauri desktop bridge", () => {
 		expect(select.mock.calls).toEqual([[target], [null]]);
 	});
 
-	it("opens an HTML window independently of ordinary file reads", async () => {
+	it("opens an HTML window independently of ordinary file reads and routes native git actions", async () => {
 		const invoke = vi.fn().mockResolvedValue(null);
 		const { bridge } = connect({ invoke, send: vi.fn() });
 		await bridge.openHtmlPreview("/work", "demo/index.html", "?v=1#intro");
 		await bridge.previewFile("/work", "demo/index.html");
+		await bridge.saveFile("/work", "a.ts", "next", { expectedRev: "abc", force: false });
+		await bridge.searchFiles?.("/work", "foo", 40);
+		await bridge.gitCommit("/work", "chore: save", true);
+		await bridge.gitPush("/work");
+		await bridge.gitStage("/work", "a.ts");
+		await bridge.gitUnstage("/work");
+		await bridge.gitDiscard("/work", "a.ts");
 		expect(invoke.mock.calls).toEqual([
 			["pi:html-preview", ["/work", "demo/index.html", "?v=1#intro"]],
 			["pi:files-preview", ["/work", "demo/index.html"]],
+			["pi:files-save", ["/work", "a.ts", "next", { expectedRev: "abc", force: false }]],
+			["pi:files-search", ["/work", "foo", 40]],
+			["pi:git-commit", ["/work", "chore: save", true]],
+			["pi:git-push", ["/work"]],
+			["pi:git-stage", ["/work", "a.ts"]],
+			["pi:git-unstage", ["/work"]],
+			["pi:git-discard", ["/work", "a.ts"]],
 		]);
 	});
 

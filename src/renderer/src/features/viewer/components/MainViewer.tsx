@@ -3,6 +3,7 @@ import { DiffPane } from "./DiffView";
 import { FilePane } from "./FilePane";
 
 export { ChangeSteps, DiffView } from "./DiffView";
+export { FileConflictBanner } from "./FileConflictBanner";
 export { FileEditor, FilePreviewBody } from "./FilePane";
 
 /**

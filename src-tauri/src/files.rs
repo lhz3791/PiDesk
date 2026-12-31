@@ -5,12 +5,14 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 #[cfg(target_os = "linux")]
 use rustix::fs::{openat2, Mode, OFlags, ResolveFlags};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 #[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 use std::{
     fs::{self, File},
     io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
+    sync::{Mutex, OnceLock},
     time::UNIX_EPOCH,
 };
 
@@ -19,6 +21,138 @@ const IMAGE: u64 = 10 * 1024 * 1024;
 const AUDIO: u64 = 25 * 1024 * 1024;
 // Keep media preview chunks small enough to clear relay frame limits after double base64.
 const PREVIEW_CHUNK: u64 = 512 * 1024;
+const SEARCH_MAX_DEPTH: usize = 12;
+const SEARCH_MAX_VISITED: usize = 20_000;
+const SEARCH_MAX_CANDIDATES: usize = 1000;
+const MAX_SAVE_BYTES: usize = 4 * 1024 * 1024;
+
+static SAVE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+fn is_skipped_search_dir(name: &str) -> bool {
+    matches!(
+        name,
+        ".git" | "node_modules" | "target" | ".next" | ".nuxt" | "__pycache__" | ".venv" | "venv"
+    )
+}
+
+fn search_rank(name_lower: &str, rel_lower: &str, query_lower: &str) -> u8 {
+    if name_lower == query_lower {
+        0
+    } else if name_lower.starts_with(query_lower) {
+        1
+    } else if name_lower.contains(query_lower) {
+        2
+    } else if rel_lower.contains(query_lower) {
+        3
+    } else {
+        4
+    }
+}
+
+fn search(root: &Path, query: &str, limit: usize) -> Result<Value> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return Ok(json!({ "query": "", "entries": [], "truncated": false }));
+    }
+    let query_lower = trimmed.to_lowercase();
+    let tokens: Vec<&str> = query_lower.split_whitespace().collect();
+    let limit = limit.clamp(1, 200);
+    let base = root.canonicalize()?;
+    let mut stack: Vec<(PathBuf, usize)> = vec![(base.clone(), 0)];
+    let mut visited = 0usize;
+    let mut truncated = false;
+    let mut candidates: Vec<(u8, usize, String, Value)> = Vec::new();
+
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(read_dir) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in read_dir {
+            let Ok(item) = item else {
+                continue;
+            };
+            visited += 1;
+            if visited > SEARCH_MAX_VISITED {
+                truncated = true;
+                break;
+            }
+            let Ok(name) = item.file_name().into_string() else {
+                continue;
+            };
+            let full = dir.join(&name);
+            let Ok(mut kind) = item.file_type() else {
+                continue;
+            };
+            if kind.is_symlink() {
+                let Ok(canon) = full.canonicalize() else {
+                    continue;
+                };
+                if !canon.starts_with(&base) {
+                    continue;
+                }
+                let Ok(meta) = fs::metadata(&canon) else {
+                    continue;
+                };
+                kind = meta.file_type();
+            }
+            if kind.is_dir() {
+                if depth < SEARCH_MAX_DEPTH && !is_skipped_search_dir(&name) {
+                    stack.push((full, depth + 1));
+                }
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let Ok(rel_path) = full.strip_prefix(&base) else {
+                continue;
+            };
+            let rel = rel_path.to_string_lossy().replace('\\', "/");
+            let rel_lower = rel.to_lowercase();
+            if !tokens.iter().all(|token| rel_lower.contains(token)) {
+                continue;
+            }
+            let name_lower = name.to_lowercase();
+            let rank = search_rank(&name_lower, &rel_lower, &query_lower);
+            candidates.push((
+                rank,
+                rel.len(),
+                rel_lower,
+                json!({
+                    "name": name,
+                    "path": root.join(rel_path),
+                    "relativePath": rel,
+                    "isDirectory": false,
+                }),
+            ));
+            if candidates.len() >= SEARCH_MAX_CANDIDATES {
+                truncated = true;
+                break;
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
+    if candidates.len() > limit {
+        truncated = true;
+        candidates.truncate(limit);
+    }
+    let entries: Vec<Value> = candidates.into_iter().map(|entry| entry.3).collect();
+    Ok(json!({ "query": trimmed, "entries": entries, "truncated": truncated }))
+}
 
 pub fn inside(root: &Path, name: &str) -> Result<PathBuf> {
     let path = root.join(name);
@@ -253,11 +387,27 @@ fn preview_with_options(root: &Path, path: &Path, chunked: bool) -> Result<Value
             "dataUrl": format!("data:{mime};base64,{}", STANDARD.encode(buf)),
         }));
     }
-    file.take(TEXT).read_to_end(&mut buf)?;
+    let mut size = meta.len();
+    let mut buf = Vec::new();
+    for attempt in 0..2 {
+        let mut handle = open_readonly(root, path)?;
+        let before = handle.metadata()?;
+        size = before.len();
+        buf.clear();
+        Read::by_ref(&mut handle).take(TEXT).read_to_end(&mut buf)?;
+        let after = handle.metadata()?;
+        if attempt == 1 || (before.modified().ok() == after.modified().ok() && before.len() == after.len()) {
+            break;
+        }
+    }
     if buf.contains(&0) {
         return Ok(json!({"kind":"binary","size":size,"path":path}));
     }
-    let mut answer = json!({"kind":"text","path":path,"content":String::from_utf8_lossy(&buf),"size":size,"truncated":size>TEXT});
+    let truncated = size > TEXT;
+    let mut answer = json!({"kind":"text","path":path,"content":String::from_utf8_lossy(&buf),"size":size,"truncated":truncated});
+    if !truncated {
+        answer["rev"] = json!(sha256_hex(&buf));
+    }
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
@@ -345,22 +495,67 @@ pub fn preview_chunk(root: &Path, raw: &str, offset: u64) -> Result<Value> {
     }))
 }
 
-pub fn call(channel: &str, root: &Path, args: &Value) -> Result<Value> {
-    let raw = args[1].as_str().unwrap_or("");
-    if channel == "pi:files-preview" {
-        let chunked = args.get(2).and_then(|v| v["chunked"].as_bool()).unwrap_or(false);
-        let (base, path) = resolve_preview_target(root, raw)?;
-        return preview_with_options(&base, &path, chunked);
-    }
-    let path = inside(root, raw)?;
-    match channel {
-        "pi:files-list" => listing(root, &path),
-        "pi:files-save" => {
-            let text = crate::string(&args[2])?;
-            ensure!(text.len() <= 4 * 1024 * 1024, "file is too large to save");
-            let existing = open_readonly(root, &path)?;
+fn save_file(root: &Path, path: &Path, text: &str, options: Option<&Value>) -> Result<Value> {
+    ensure!(text.len() <= MAX_SAVE_BYTES, "file is too large to save");
+    let expected_rev = options
+        .and_then(|v| v.get("expectedRev"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty());
+    let force = options
+        .and_then(|v| v.get("force"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let create_if_missing = options
+        .and_then(|v| v.get("createIfMissing"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+
+    let _guard = SAVE_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+
+    match open_readonly(root, path) {
+        Err(err) => {
+            let missing = !path.exists() && fs::symlink_metadata(path).is_err();
+            if missing && force && create_if_missing {
+                let base = root.canonicalize()?;
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| anyhow::anyhow!("path has no parent directory"))?
+                    .canonicalize()?;
+                ensure!(parent.starts_with(&base), "path is outside the workspace");
+                let mut tmp = tempfile::NamedTempFile::new_in(&parent)?;
+                tmp.write_all(text.as_bytes())?;
+                tmp.persist(path)?;
+                return preview(root, path);
+            }
+            if missing && expected_rev.is_some() {
+                return Ok(json!({ "kind": "deleted", "path": path }));
+            }
+            Err(err)
+        }
+        Ok(mut existing) => {
             let meta = existing.metadata()?;
             ensure!(meta.is_file(), "not a file");
+            if !force {
+                if let Some(expected) = expected_rev {
+                    let mut current_bytes = Vec::new();
+                    Read::by_ref(&mut existing)
+                        .take(MAX_SAVE_BYTES as u64 + 1)
+                        .read_to_end(&mut current_bytes)?;
+                    let current_rev = sha256_hex(&current_bytes);
+                    if current_rev != expected {
+                        drop(existing);
+                        let current = preview(root, path)?;
+                        return Ok(json!({
+                            "kind": "conflict",
+                            "path": path,
+                            "current": current,
+                        }));
+                    }
+                }
+            }
             // Release the read handle before atomic replace so Windows does not reject the move.
             drop(existing);
             let base = root.canonicalize()?;
@@ -373,8 +568,27 @@ pub fn call(channel: &str, root: &Path, args: &Value) -> Result<Value> {
             tmp.as_file().set_permissions(meta.permissions())?;
             tmp.write_all(text.as_bytes())?;
             tmp.persist(&target)?;
-            preview(root, &path)
+            preview(root, path)
         }
+    }
+}
+
+pub fn call(channel: &str, root: &Path, args: &Value) -> Result<Value> {
+    if channel == "pi:files-search" {
+        let query = args.get(1).and_then(|v| v.as_str()).unwrap_or("");
+        let limit = args.get(2).and_then(|v| v.as_u64()).unwrap_or(80) as usize;
+        return search(root, query, limit);
+    }
+    let raw = args[1].as_str().unwrap_or("");
+    if channel == "pi:files-preview" {
+        let chunked = args.get(2).and_then(|v| v["chunked"].as_bool()).unwrap_or(false);
+        let (base, path) = resolve_preview_target(root, raw)?;
+        return preview_with_options(&base, &path, chunked);
+    }
+    let path = inside(root, raw)?;
+    match channel {
+        "pi:files-list" => listing(root, &path),
+        "pi:files-save" => save_file(root, &path, crate::string(&args[2])?, args.get(3)),
         _ => anyhow::bail!("Unknown file command"),
     }
 }
@@ -470,6 +684,131 @@ mod tests {
         combined.extend(STANDARD.decode(second["data"].as_str().unwrap())?);
         assert_eq!(combined, large_bytes);
         assert!(preview_chunk(root, "big.png", large_bytes.len() as u64 + 1).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn search_ranks_matches_and_skips_ignored_dirs_and_escapes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::create_dir_all(root.join("src/features/panel"))?;
+        fs::create_dir_all(root.join("panel/nested"))?;
+        fs::create_dir_all(root.join(".git"))?;
+        fs::create_dir_all(root.join("node_modules/pkg"))?;
+
+        fs::write(root.join("src/features/panel/index.ts"), "export {}")?;
+        fs::write(root.join("panel/nested/other.ts"), "export {}")?;
+        fs::write(root.join("panel.ts"), "export {}")?;
+        fs::write(root.join("panel-utils.ts"), "export {}")?;
+        fs::write(root.join(".git/panel-config"), "x")?;
+        fs::write(root.join("node_modules/pkg/panel.js"), "x")?;
+
+        #[cfg(unix)]
+        {
+            let outside = tempfile::NamedTempFile::new()?;
+            fs::write(outside.path(), "secret")?;
+            std::os::unix::fs::symlink(outside.path(), root.join("panel-link.ts"))?;
+        }
+
+        let empty = call("pi:files-search", root, &json!([root, "   ", 20]))?;
+        assert_eq!(empty["entries"].as_array().unwrap().len(), 0);
+        assert_eq!(empty["truncated"], false);
+
+        let result = call("pi:files-search", root, &json!([root, "panel", 20]))?;
+        let rels: Vec<&str> = result["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["relativePath"].as_str().unwrap())
+            .collect();
+        assert_eq!(rels[0], "panel.ts");
+        assert_eq!(rels[1], "panel-utils.ts");
+        assert!(rels.contains(&"src/features/panel/index.ts"));
+        assert!(rels.contains(&"panel/nested/other.ts"));
+        assert!(!rels.iter().any(|r| r.contains(".git") || r.contains("node_modules")));
+        assert!(!rels.iter().any(|r| r.contains("panel-link.ts")));
+
+        let multi = call("pi:files-search", root, &json!([root, "features index", 20]))?;
+        let multi_rels: Vec<&str> = multi["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["relativePath"].as_str().unwrap())
+            .collect();
+        assert_eq!(multi_rels, vec!["src/features/panel/index.ts"]);
+        Ok(())
+    }
+
+    #[test]
+    fn save_checks_revision_conflict_force_and_deleted() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let file = root.join("note.txt");
+        fs::write(&file, "v1\n")?;
+
+        let initial = preview(root, &file)?;
+        let rev1 = initial["rev"].as_str().unwrap();
+        assert_eq!(rev1.len(), 64);
+
+        // Save with matching revision succeeds and updates rev.
+        let saved = call(
+            "pi:files-save",
+            root,
+            &json!([root, "note.txt", "v2\n", { "expectedRev": rev1 }]),
+        )?;
+        assert_eq!(saved["kind"], "text");
+        assert_eq!(saved["content"], "v2\n");
+        let rev2 = saved["rev"].as_str().unwrap().to_owned();
+        assert_ne!(rev1, rev2);
+
+        // Concurrent external edit triggers conflict without overwriting disk.
+        fs::write(&file, "agent edit\n")?;
+        let conflict = call(
+            "pi:files-save",
+            root,
+            &json!([root, "note.txt", "user edit\n", { "expectedRev": rev2 }]),
+        )?;
+        assert_eq!(conflict["kind"], "conflict");
+        assert_eq!(conflict["current"]["content"], "agent edit\n");
+        assert_eq!(fs::read_to_string(&file)?, "agent edit\n");
+
+        // Forced save overwrites disk and returns the fresh revision.
+        let forced = call(
+            "pi:files-save",
+            root,
+            &json!([root, "note.txt", "user win\n", { "expectedRev": rev2, "force": true }]),
+        )?;
+        assert_eq!(forced["kind"], "text");
+        assert_eq!(forced["content"], "user win\n");
+        assert_eq!(fs::read_to_string(&file)?, "user win\n");
+        let rev3 = forced["rev"].as_str().unwrap().to_owned();
+
+        // Deleting file on disk reports deleted when expectedRev is supplied.
+        fs::remove_file(&file)?;
+        let deleted = call(
+            "pi:files-save",
+            root,
+            &json!([root, "note.txt", "reborn\n", { "expectedRev": rev3 }]),
+        )?;
+        assert_eq!(deleted["kind"], "deleted");
+        assert!(!file.exists());
+
+        // Forced recreate restores the file safely inside the workspace.
+        let recreated = call(
+            "pi:files-save",
+            root,
+            &json!([root, "note.txt", "reborn\n", { "expectedRev": rev3, "force": true, "createIfMissing": true }]),
+        )?;
+        assert_eq!(recreated["kind"], "text");
+        assert_eq!(fs::read_to_string(&file)?, "reborn\n");
+
+        // Traversal is still blocked even with force + createIfMissing.
+        assert!(call(
+            "pi:files-save",
+            root,
+            &json!([root, "../escape.txt", "x", { "force": true, "createIfMissing": true }]),
+        )
+        .is_err());
         Ok(())
     }
 }

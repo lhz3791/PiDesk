@@ -204,11 +204,13 @@ export function CommitChanges({
 export const GitPanel = memo(function GitPanel({
 	status,
 	commits,
+	hasMoreCommits = false,
 	unavailable,
 }: {
 	status: GitStatus | null;
 	/** Recent commits, newest first; an empty list hides the history section. */
 	commits: GitCommit[];
+	hasMoreCommits?: boolean;
 	unavailable: boolean;
 }) {
 	const t = useT();
@@ -216,6 +218,7 @@ export const GitPanel = memo(function GitPanel({
 	const openCommit = usePiStore((state) => state.openCommit);
 	const closeCommit = usePiStore((state) => state.closeCommit);
 	const openCommitFile = usePiStore((state) => state.openCommitFile);
+	const loadMoreCommits = usePiStore((state) => state.loadMoreCommits);
 	const diffChange = usePiStore((state) => state.diffChange);
 	const diffCommit = usePiStore((state) => state.diffCommit);
 	const commitFile = usePiStore((state) => state.commitFile);
@@ -277,7 +280,13 @@ export const GitPanel = memo(function GitPanel({
 					</div>
 				</>
 			)}
-			<GitHistory commits={commits} openHash={diffCommit?.hash ?? null} onOpen={openCommit} />
+			<GitHistory
+				commits={commits}
+				hasMore={hasMoreCommits}
+				onLoadMore={loadMoreCommits}
+				openHash={diffCommit?.hash ?? null}
+				onOpen={openCommit}
+			/>
 		</>
 	);
 });

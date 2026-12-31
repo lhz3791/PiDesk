@@ -1103,6 +1103,20 @@ export interface FileListing {
 	truncated: boolean;
 }
 
+/** One workspace-wide file search match. */
+export interface FileSearchEntry extends FileEntry {
+	/** Workspace-relative path with forward slashes. */
+	relativePath: string;
+}
+
+/** Ranked file matches for a workspace query. */
+export interface FileSearchResult {
+	query: string;
+	entries: FileSearchEntry[];
+	/** True when either the walk cap or result limit was reached. */
+	truncated: boolean;
+}
+
 /**
  * What the file viewer shows for a requested path.
  *
@@ -1119,11 +1133,24 @@ export type FilePreview =
 			/** Total size in bytes; larger than the returned content means cut off. */
 			size: number;
 			truncated: boolean;
+			/** SHA-256 hex digest of the full file when not truncated. */
+			rev?: string;
 	  }
 	| { kind: "image"; path: string; dataUrl: string; size: number }
 	| { kind: "audio"; path: string; dataUrl: string; size: number }
 	| { kind: "binary"; path: string; size: number }
 	| { kind: "too-large"; path: string; size: number };
+
+/** Optional optimistic-concurrency controls for `pi:files-save`. */
+export interface FileSaveOptions {
+	expectedRev?: string;
+	force?: boolean;
+	createIfMissing?: boolean;
+}
+
+/** Result of saving a file: fresh preview, conflict snapshot, or deleted marker. */
+export type FileSaveResult =
+	FilePreview | { kind: "conflict"; path: string; current: FilePreview } | { kind: "deleted"; path: string };
 
 // ---------------------------------------------------------------------------
 // Git panel
@@ -1159,6 +1186,10 @@ export interface GitStatus {
 	root: string;
 	/** Current branch; absent when HEAD is detached. */
 	branch?: string;
+	/** Commits ahead of the upstream tracking branch, when > 0. */
+	ahead?: number;
+	/** Commits behind the upstream tracking branch, when > 0. */
+	behind?: number;
 	changes: GitChange[];
 }
 
@@ -1217,27 +1248,17 @@ export interface GitBranches {
  */
 export type BranchCheckoutResult = { ok: true } | { ok: false; error: string };
 
-/**
- * How the git panel's one-click commit ended.
- *
- * A push failure does not turn the commit into a failed result: the commit is
- * already recorded, and the panel reports the push separately so the user does
- * not try to commit the same change twice.
- */
-export type QuickCommitResult =
-	| {
-			ok: true;
-			/** The message the model wrote and git recorded. */
-			message: string;
-			/** Push step; `skipped` when the repository has no remote at all. */
-			push: { kind: "pushed" } | { kind: "skipped" } | { kind: "failed"; error: string };
-	  }
-	| {
-			ok: false;
-			reason: "notARepository" | "noChanges" | "conflicted" | "summaryFailed" | "commitFailed";
-			/** Why the step failed (the model's error, git's stderr), when there is one. */
-			error?: string;
-	  };
+/** Outcome of a native stage, unstage, or discard operation. */
+export type GitActionResult = { ok: true } | { ok: false; error: string };
+
+/** Outcome of a native git push operation. */
+export type GitPushResult =
+	{ kind: "pushed" } | { kind: "skipped" } | { kind: "notRequested" } | { kind: "failed"; error: string };
+
+/** Outcome of a native git commit (and optional push) operation. */
+export type GitCommitResult =
+	| { ok: true; message: string; push: GitPushResult }
+	| { ok: false; reason: "notARepository" | "noChanges" | "conflicted" | "commitFailed"; error?: string };
 
 /** Content of an OS notification (title plus one line of body text). */
 export interface SystemNotification {
@@ -1492,12 +1513,14 @@ export interface PiBridge {
 
 	/** Entries of one directory of `cwd` (`undefined` = its root). */
 	listFiles(cwd: string, dir?: string): Promise<FileListing>;
+	/** Workspace-wide file search (optional for older bridges and test stubs). */
+	searchFiles?(cwd: string, query: string, limit?: number): Promise<FileSearchResult>;
 	/** Content of a workspace file, reduced for display. */
 	previewFile(cwd: string, path: string): Promise<FilePreview>;
 	/** Open an assistant HTML link in a separate native WebView. */
 	openHtmlPreview(cwd: string, path: string, suffix: string): Promise<void>;
-	/** Writes an edited text file back and answers its fresh preview. */
-	saveFile(cwd: string, path: string, content: string): Promise<FilePreview>;
+	/** Writes an edited text file back with optional optimistic concurrency checks. */
+	saveFile(cwd: string, path: string, content: string, options?: FileSaveOptions): Promise<FileSaveResult>;
 	/** Repository status of `cwd`; `null` when it is not a worktree. */
 	gitStatus(cwd: string): Promise<GitStatus | null>;
 	/** Unified diff of one changed file, working tree (or index) against HEAD. */
@@ -1512,8 +1535,16 @@ export interface PiBridge {
 	gitBranches(cwd: string): Promise<GitBranches | null>;
 	/** Checks out a local branch; the failure reason travels as data. */
 	gitCheckout(cwd: string, branch: string): Promise<BranchCheckoutResult>;
-	/** AI-summarizes the worktree, commits every change and pushes when a remote exists. */
-	gitQuickCommit(cwd: string, sessionKey: string): Promise<QuickCommitResult>;
+	/** Commits staged (or all) changes natively and optionally pushes. */
+	gitCommit(cwd: string, message?: string, push?: boolean): Promise<GitCommitResult>;
+	/** Pushes the current branch to its remote natively. */
+	gitPush(cwd: string): Promise<GitPushResult>;
+	/** Stages one file or all changes when `path` is omitted. */
+	gitStage(cwd: string, path?: string): Promise<GitActionResult>;
+	/** Unstages one file or all changes when `path` is omitted. */
+	gitUnstage(cwd: string, path?: string): Promise<GitActionResult>;
+	/** Discards working-tree changes for one path. */
+	gitDiscard(cwd: string, path: string): Promise<GitActionResult>;
 
 	/**
 	 * Copies text through the main process.

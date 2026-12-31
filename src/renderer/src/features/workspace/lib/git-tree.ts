@@ -10,7 +10,7 @@ import type { GitChange } from "@shared/protocol/types";
  */
 
 /** One directory. `path` is repository-relative with a trailing slash, "" at the root. */
-interface GitTreeDir {
+export interface GitTreeDir {
 	kind: "dir";
 	path: string;
 	name: string;
@@ -19,7 +19,7 @@ interface GitTreeDir {
 	children: GitTreeNode[];
 }
 
-interface GitTreeFile {
+export interface GitTreeFile {
 	kind: "file";
 	/** The change's new path, which is where a rename lives now. */
 	path: string;
@@ -134,4 +134,44 @@ export function changeTotals(changes: readonly GitChange[]): { additions: number
 		deletions += change.deletions ?? 0;
 	}
 	return { additions, deletions };
+}
+
+/**
+ * Merges single-child directory chains (`a` -> `b` -> `c`) into `a/b/c`
+ * without mutating the input tree. Root is never merged into its child.
+ */
+export function compactGitTree(root: GitTreeDir): GitTreeDir {
+	const compactNode = (node: GitTreeNode): GitTreeNode => {
+		if (node.kind === "file") return node;
+		let current: GitTreeDir = {
+			...node,
+			children: node.children.map(compactNode),
+		};
+		while (current.children.length === 1 && current.children[0]?.kind === "dir") {
+			const child = current.children[0];
+			current = {
+				kind: "dir",
+				path: child.path,
+				name: `${current.name}/${child.name}`,
+				count: child.count,
+				children: child.children,
+			};
+		}
+		return current;
+	};
+	return {
+		...root,
+		children: root.children.map(compactNode),
+	};
+}
+
+/** Multi-token case-insensitive filter across a change's path (and oldPath for renames). */
+export function filterGitChanges(changes: readonly GitChange[], query: string): GitChange[] {
+	const trimmed = query.trim().toLowerCase();
+	if (!trimmed) return [...changes];
+	const tokens = trimmed.split(/\s+/);
+	return changes.filter((change) => {
+		const haystack = change.oldPath ? `${change.oldPath}\n${change.path}`.toLowerCase() : change.path.toLowerCase();
+		return tokens.every((token) => haystack.includes(token));
+	});
 }

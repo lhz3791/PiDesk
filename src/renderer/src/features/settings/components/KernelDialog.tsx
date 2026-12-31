@@ -50,7 +50,6 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 		if (installing) return t("kernel.updating");
 		if (waiting) return t("kernel.waiting");
 		if (row.status === "missing") {
-			if (id === "grok") return <span>{t("kernel.missing")}</span>;
 			return (
 				<button
 					className="text-button"

@@ -72,7 +72,6 @@ impl Tools {
                     | "kernels:install"
                     | "update:check"
                     | "update:prepare"
-                    | "pi:git-quick-commit"
                     | "pi:model-provider-catalog"
             )
         );

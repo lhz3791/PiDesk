@@ -58,18 +58,6 @@ export function canArchive(state: PiStore, path: string): boolean {
 	return harnessCapabilities(id, state.harnesses).archive;
 }
 
-export function canQuickCommit(state: PiStore): boolean {
-	return Boolean(
-		state.activeSessionKey &&
-		state.status === "ready" &&
-		!state.opening &&
-		!state.runtimeMissing &&
-		state.activeCapabilities.quickCommit &&
-		state.session?.model?.id &&
-		state.session.model.provider,
-	);
-}
-
 /** A reload can reuse the existing native view without switching the shared agent. */
 function startupTarget(bootstrap: BootstrapPayload): PiStatusPayload | StartupSession | undefined {
 	const { activeView, startupSession, runningSessions } = bootstrap;

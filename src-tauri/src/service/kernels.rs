@@ -28,7 +28,6 @@ impl Updates {
                 | "pi:follow-up"
                 | "pi:compact"
                 | "pi:resume-interrupted"
-                | "pi:git-quick-commit"
                 | "pi:app-update-install"
                 | "pi:app-update-restart"
                 | "pi:restart-agent"
@@ -357,6 +356,14 @@ mod tests {
             target(&json!(["opencode", true])).unwrap(),
             (HarnessId::OpenCode, true)
         );
+        assert_eq!(
+            target(&json!(["grok", true])).unwrap(),
+            (HarnessId::Grok, true)
+        );
+        assert_eq!(
+            target(&json!(["grok", false])).unwrap(),
+            (HarnessId::Grok, false)
+        );
     }
 
     #[test]
@@ -394,12 +401,28 @@ mod tests {
             host.call("pi:kernel-add", &json!(["opencode"]))?["reason"],
             "busy"
         );
+        assert_eq!(
+            host.call("pi:kernel-add", &json!(["grok"]))?["reason"],
+            "busy"
+        );
+        host.kernels.checked.lock().unwrap().insert(
+            HarnessId::Grok,
+            json!({"id":"grok","status":"available","automatic":true,"method":"grok"}),
+        );
+        assert_eq!(
+            host.call("pi:kernel-install", &json!(["grok", true]))?["status"],
+            "cancelled"
+        );
         host.call("pi:set-ui-settings", &json!([{"autoUpdateKernels":true}]))?;
         host.call(
             "pi:set-ui-settings",
             &json!([{"theme":"dark","autoUpdateKernels":"false"}]),
         )?;
         assert_eq!(call(true)?["status"], "busy");
+        assert_eq!(
+            host.call("pi:kernel-install", &json!(["grok", true]))?["status"],
+            "busy"
+        );
         host.shutdown();
         Ok(())
     }

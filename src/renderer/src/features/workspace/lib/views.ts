@@ -22,6 +22,7 @@ type WorkspaceFields = Pick<
 	| "gitStatus"
 	| "gitUnavailable"
 	| "gitCommits"
+	| "gitCommitsHasMore"
 	| "blankSessionPath"
 >;
 
@@ -36,6 +37,7 @@ function viewFields(state: PiStore): WorkspaceFields {
 		gitStatus: state.gitStatus,
 		gitUnavailable: state.gitUnavailable,
 		gitCommits: state.gitCommits,
+		gitCommitsHasMore: state.gitCommitsHasMore,
 		blankSessionPath: state.blankSessionPath,
 	};
 }
@@ -51,6 +53,7 @@ export function fieldsOf(view: WorkspaceView): WorkspaceFields {
 		gitStatus: view.gitStatus,
 		gitUnavailable: view.gitUnavailable,
 		gitCommits: view.gitCommits,
+		gitCommitsHasMore: view.gitCommitsHasMore,
 		blankSessionPath: view.blankSessionPath,
 	};
 }

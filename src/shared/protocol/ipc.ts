@@ -24,6 +24,9 @@ import type {
 	ExtensionUiResponse,
 	FileListing,
 	FilePreview,
+	FileSaveOptions,
+	FileSaveResult,
+	FileSearchResult,
 	ForkMessage,
 	ForkOutcome,
 	RevertOutcome,
@@ -60,7 +63,9 @@ import type {
 	TranscriptPage,
 	WorkspaceBrowse,
 	WorkspaceResolution,
-	QuickCommitResult,
+	GitActionResult,
+	GitCommitResult,
+	GitPushResult,
 	RemoteConfigPatch,
 	RemotePairingInfo,
 	RemoteStatus,
@@ -171,9 +176,13 @@ export interface PiInvokeMap {
 	"pi:session-usage": { args: [path?: string]; result: unknown[] };
 
 	"pi:files-list": { args: [cwd: string, dir?: string]; result: FileListing };
+	"pi:files-search": { args: [cwd: string, query: string, limit?: number]; result: FileSearchResult };
 	"pi:files-preview": { args: [cwd: string, path: string]; result: FilePreview };
 	"pi:html-preview": { args: [cwd: string, path: string, suffix: string]; result: void };
-	"pi:files-save": { args: [cwd: string, path: string, content: string]; result: FilePreview };
+	"pi:files-save": {
+		args: [cwd: string, path: string, content: string, options?: FileSaveOptions];
+		result: FileSaveResult;
+	};
 	"pi:git-status": { args: [cwd: string]; result: GitStatus | null };
 	"pi:git-diff": { args: [cwd: string, path: string]; result: GitDiff };
 	"pi:git-log": { args: [cwd: string, search?: GitLogSearch]; result: GitCommit[] | null };
@@ -181,7 +190,11 @@ export interface PiInvokeMap {
 	"pi:git-commit-files": { args: [cwd: string, hash: string]; result: GitChange[] | null };
 	"pi:git-branches": { args: [cwd: string]; result: GitBranches | null };
 	"pi:git-checkout": { args: [cwd: string, branch: string]; result: BranchCheckoutResult };
-	"pi:git-quick-commit": { args: [cwd: string, sessionKey: string]; result: QuickCommitResult };
+	"pi:git-commit": { args: [cwd: string, message?: string, push?: boolean]; result: GitCommitResult };
+	"pi:git-push": { args: [cwd: string]; result: GitPushResult };
+	"pi:git-stage": { args: [cwd: string, path?: string]; result: GitActionResult };
+	"pi:git-unstage": { args: [cwd: string, path?: string]; result: GitActionResult };
+	"pi:git-discard": { args: [cwd: string, path: string]; result: GitActionResult };
 
 	/** Puts text on the desktop clipboard; the renderer has no other way to do it. */
 	"app:copy-text": { args: [text: string]; result: void };

@@ -26,9 +26,10 @@ const savedSession = {
 };
 
 describe("missing pi onboarding UI", () => {
-	it("offers three in-app CLI installs without a terminal step", () => {
+	it("offers four in-app CLI installs without a terminal step", () => {
 		const initial = renderToStaticMarkup(createElement(PiSetupGuide));
-		for (const name of ["Pi", "OpenCode", "Codex CLI"]) expect(initial).toContain('aria-label="安装 ' + name + '"');
+		for (const name of ["Pi", "OpenCode", "Codex CLI", "Grok Build"])
+			expect(initial).toContain('aria-label="安装 ' + name + '"');
 		expect(initial).toContain("重新检测");
 		expect(initial).not.toContain("终端");
 	});
@@ -40,7 +41,8 @@ describe("missing pi onboarding UI", () => {
 			expect(html).toContain("Node.js LTS");
 			expect(html).not.toContain('aria-label="安装 Pi"');
 			expect(html).not.toContain('aria-label="使用 Pi"');
-			for (const name of ["OpenCode", "Codex CLI"]) expect(html).toContain('aria-label="安装 ' + name + '"');
+			for (const name of ["OpenCode", "Codex CLI", "Grok Build"])
+				expect(html).toContain('aria-label="安装 ' + name + '"');
 		} finally {
 			harnesses.length = 0;
 		}

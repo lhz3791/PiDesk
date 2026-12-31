@@ -88,6 +88,7 @@ beforeEach(() => {
 		gitEpoch: 0,
 		gitStatus: null,
 		gitCommits: [],
+		gitCommitsHasMore: false,
 		gitUnavailable: false,
 		previewPath: null,
 		diffChange: null,
@@ -318,6 +319,38 @@ describe("git status", () => {
 		await usePiStore.getState().refreshGit();
 
 		expect(usePiStore.getState().gitCommits).toEqual(commits);
+		expect(usePiStore.getState().gitCommitsHasMore).toBe(false);
+		expect(bridge.gitLog).toHaveBeenCalledWith("/w", { query: "", offset: 0, limit: 51 });
+	});
+
+	it("pages commit history past 50 commits and preserves loaded pages on same-HEAD refresh", async () => {
+		const makeCommit = (index: number) => ({
+			hash: `hash-${index}`,
+			shortHash: `h${index}`,
+			subject: `commit ${index}`,
+			author: "Test",
+			date: "2024-05-01T10:00:00+08:00",
+		});
+		const page1 = Array.from({ length: 51 }, (_, index) => makeCommit(index));
+		const page2 = [makeCommit(49), makeCommit(50), makeCommit(51)];
+		bridge.gitStatus.mockResolvedValue({ root: "/w", branch: "main", changes: [] });
+		bridge.gitLog.mockResolvedValueOnce(page1);
+
+		await usePiStore.getState().refreshGit();
+		expect(usePiStore.getState().gitCommits).toHaveLength(50);
+		expect(usePiStore.getState().gitCommitsHasMore).toBe(true);
+
+		bridge.gitLog.mockResolvedValueOnce(page2);
+		const ok = await usePiStore.getState().loadMoreCommits();
+		expect(ok).toBe(true);
+		expect(bridge.gitLog).toHaveBeenLastCalledWith("/w", { query: "", offset: 50, limit: 51 });
+		expect(usePiStore.getState().gitCommits).toHaveLength(52);
+		expect(usePiStore.getState().gitCommits[50]?.hash).toBe("hash-50");
+		expect(usePiStore.getState().gitCommitsHasMore).toBe(false);
+
+		bridge.gitLog.mockResolvedValueOnce(page1);
+		await usePiStore.getState().refreshGit();
+		expect(usePiStore.getState().gitCommits).toHaveLength(52);
 	});
 
 	it("shows changes before a slow history read and ignores it after switching workspaces", async () => {
@@ -513,6 +546,16 @@ describe("panel rendering", () => {
 		expect(html).toContain('aria-expanded="false"');
 		expect(html).toContain(">2</span>");
 		expect(html).not.toContain("second");
+
+		const pagedHtml = renderToStaticMarkup(
+			createElement(GitPanel, {
+				status: { root: "/w", changes: [] },
+				commits,
+				hasMoreCommits: true,
+				unavailable: false,
+			}),
+		);
+		expect(pagedHtml).toContain(">2+</span>");
 	});
 
 	it("leaves the history section out of a repository with no commits", () => {
