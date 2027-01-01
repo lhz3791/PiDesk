@@ -29,8 +29,8 @@ android {
         applicationId = "dev.pidesk.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.5.9"
+        versionCode = 12
+        versionName = "0.5.10"
         buildConfigField("String", "UPDATE_ENDPOINT", "\"$defaultUpdateEndpoint\"")
         buildConfigField("String", "UPDATE_PUBLIC_KEY", "\"$defaultUpdatePublicKey\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
