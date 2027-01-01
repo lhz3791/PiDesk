@@ -60,6 +60,7 @@ fn reasoning_text(item: &Value) -> String {
 pub struct CodexProjector {
     pub models: Vec<CodexModelSpec>,
     pub model_provider: String,
+    pub login_required: bool,
     pub current_model: String,
     pub current_effort: String,
     fast_mode: bool,
@@ -125,6 +126,7 @@ impl CodexProjector {
         Self {
             models: Vec::new(),
             model_provider: "openai".to_owned(),
+            login_required: false,
             current_model: String::new(),
             current_effort: "medium".to_owned(),
             fast_mode: false,

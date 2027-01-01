@@ -38,6 +38,24 @@ pub(crate) fn is_writer_lock_error(err: &anyhow::Error) -> bool {
         .contains("already has an active writer")
 }
 
+pub(super) const AUTH_REQUIRED: &str = "Authentication required";
+
+fn needs_login(rpc: &AcpRpc, opened: &Value) -> bool {
+    // A custom provider can work without an OpenAI account. Older servers may
+    // omit account/read or individual fields, so require an explicit negative.
+    if opened["modelProvider"] != "openai" {
+        return false;
+    }
+    rpc.request(
+        "account/read",
+        json!({"refreshToken": false}),
+        Some(Duration::from_millis(1500)),
+    )
+    .is_ok_and(|reply| {
+        reply["requiresOpenaiAuth"] == true && reply.get("account") == Some(&Value::Null)
+    })
+}
+
 pub(super) fn open(
     rpc: &AcpRpc,
     projector: &Mutex<CodexProjector>,
@@ -65,8 +83,22 @@ pub(super) fn open(
         }
     })?;
 
+    // Codex accepts thread/start without credentials and retries the first
+    // turn on 401. Keep history readable, but send new sessions to setup.
+    let login_required = needs_login(rpc, &opened);
+    if login_required && existing_thread_id.is_none() {
+        if let Some(id) = opened["thread"]["id"].as_str().filter(|s| !s.is_empty()) {
+            let _ = rpc.request(
+                "thread/delete",
+                json!({"threadId": id}),
+                Some(Duration::from_secs(1)),
+            );
+        }
+        anyhow::bail!(AUTH_REQUIRED);
+    }
     {
         let mut p = projector.lock().unwrap();
+        p.login_required = login_required;
         p.apply_thread_settings(&opened);
         p.history_mode = opened["thread"]["historyMode"].as_str().map(str::to_owned);
     }

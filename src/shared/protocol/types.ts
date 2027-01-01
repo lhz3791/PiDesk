@@ -85,6 +85,8 @@ export interface ModelSummary {
 }
 
 export interface SessionState {
+	/** A saved Codex thread can be read before its provider is connected. */
+	loginRequired?: boolean;
 	model?: ModelSummary;
 	thinkingLevel: ThinkingLevel;
 	isStreaming: boolean;

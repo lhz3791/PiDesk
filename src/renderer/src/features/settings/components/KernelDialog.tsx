@@ -5,7 +5,7 @@ import { usePiStore } from "../../../app/store";
 import { useUiStore } from "../../../app/settings-store";
 import { useT } from "../../../i18n";
 import { useEscapeToClose } from "../../../shared/lib/use-dismiss";
-import { CheckIcon, DialogBackdrop, FolderIcon, RefreshIcon } from "../../../shared/ui";
+import { CheckIcon, DialogBackdrop, FolderIcon, KernelLogin, RefreshIcon } from "../../../shared/ui";
 import { DefaultKernel, formatHarnessVersion } from "./DefaultKernel";
 import { KernelIcon } from "./icons";
 import { canInstall } from "../lib/kernel-updates";
@@ -15,6 +15,7 @@ type Updates = ReturnType<typeof useKernelUpdates>;
 
 function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates; busy: boolean }) {
 	const t = useT();
+	const [added, setAdded] = useState(false);
 	const [folder, setFolder] = useState<"idle" | "opening" | "failed">("idle");
 	const { id } = row;
 	const name = usePiStore((s) => harnessDisplayName(id, s.harnesses));
@@ -41,7 +42,10 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 	};
 	const install = async () => {
 		const kernel = await add(id);
-		if (kernel) manager.added(kernel);
+		if (kernel) {
+			manager.added(kernel);
+			setAdded(true);
+		}
 	};
 	function action() {
 		if (outdated) return null;
@@ -76,7 +80,7 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 			return (
 				<span className="kernel-current">
 					<CheckIcon />
-					{t(updated ? "kernel.installed" : "kernel.current")}
+					{t(updated ? "kernel.installed" : added ? "kernel.added" : "kernel.current")}
 				</span>
 			);
 		if (available) return t("kernel.external");
@@ -100,6 +104,12 @@ function KernelRow({ row, updates, busy }: { row: KernelUpdate; updates: Updates
 				) : null}
 				<div className="kernel-action">{action()}</div>
 			</div>
+			{added && row.status !== "missing" ? (
+				<div className="kernel-hint" role="status">
+					{t("setup.installed", { name })}
+					<KernelLogin id={id} />
+				</div>
+			) : null}
 			{problem ? (
 				<div className="workspace-error" role="alert">
 					{t(`kernel.add.${problem}`)}

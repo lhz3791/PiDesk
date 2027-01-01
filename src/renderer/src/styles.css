@@ -3070,6 +3070,37 @@ button.split-pane-title:hover .split-pane-name {
 	gap: 12px;
 }
 
+.dialog-backdrop > .setup-guide {
+	width: min(520px, 92vw);
+	max-height: 90vh;
+	margin: 0;
+	overflow-y: auto;
+}
+
+.setup-login {
+	display: grid;
+	gap: 6px;
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--bg);
+	font-size: var(--font-ui);
+}
+
+.setup-custom {
+	border-top: 1px solid var(--border);
+	padding-top: 12px;
+	font-size: var(--font-ui);
+}
+
+.setup-custom > summary {
+	cursor: pointer;
+	color: var(--accent);
+}
+
+.setup-custom[open] > summary {
+	margin-bottom: 12px;
+}
+
 .setup-header {
 	display: flex;
 	flex-direction: column;

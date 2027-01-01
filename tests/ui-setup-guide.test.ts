@@ -6,12 +6,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+const state = vi.hoisted(() => ({}) as { kernelAuth?: { id: string; sessionKey?: string }; activeSessionKey?: string });
 const harnesses = vi.hoisted(() => [] as unknown[]);
 vi.mock("../src/renderer/src/app/store", () => ({
-	usePiStore: (select: (state: { harnesses: unknown[] }) => unknown) => select({ harnesses }),
+	usePiStore: (select: (state: { harnesses: unknown[] }) => unknown) => select({ harnesses, ...state }),
 }));
 
-import { PiSetupGuide, SetupModel } from "../src/renderer/src/features/chat/components/PiSetupGuide";
+import { KernelAuthDialog, PiSetupGuide, SetupModel } from "../src/renderer/src/features/chat/components/PiSetupGuide";
 import { SessionPreviewHeader } from "../src/renderer/src/features/sessions/components/SessionPreviewView";
 
 const savedSession = {
@@ -49,6 +50,9 @@ describe("missing pi onboarding UI", () => {
 	});
 	it.each(["pi", "opencode", "codex", "grok"] as const)("can set up a model or reuse settings for %s", (id) => {
 		const form = renderToStaticMarkup(createElement(SetupModel, { id, onBack: () => undefined }));
+		const login = { pi: "/login", codex: "codex login", opencode: "opencode auth login", grok: "grok login" };
+		expect(form).toContain(login[id]);
+		expect(form).toContain("复制命令");
 		expect(form).toContain('type="password"');
 		expect(form).toContain('type="url"');
 		expect(form).toContain("沿用已有配置并开始");
@@ -56,6 +60,48 @@ describe("missing pi onboarding UI", () => {
 		expect(form).toContain("openai-responses");
 		expect(form.includes("openai-completions")).toBe(id !== "codex");
 		expect(form.includes("google-generative-ai")).toBe(id !== "codex" && id !== "grok");
+	});
+
+	it.each([
+		["grok", "Grok Build"],
+		["codex", "Codex CLI"],
+	])(
+		"shows %s sign-in and model choices inline on first run and in a dismissible dialog over a session",
+		(id, name) => {
+			state.kernelAuth = { id };
+			try {
+				const inline = renderToStaticMarkup(createElement(PiSetupGuide));
+				expect(inline).toContain(name + " 已安装");
+				expect(inline).toContain(id + " login");
+				expect(inline).toContain("换一个内核");
+				expect(inline).toContain("已登录，重试");
+				expect(inline).toContain("配置自定义模型");
+				expect(inline).not.toContain("Authentication required");
+				expect(renderToStaticMarkup(createElement(KernelAuthDialog))).toBe("");
+				state.activeSessionKey = "live";
+				const dialog = renderToStaticMarkup(createElement(KernelAuthDialog));
+				expect(dialog).toContain('role="dialog"');
+				expect(dialog).toContain("关闭");
+				expect(dialog).toContain(id + " login");
+			} finally {
+				delete state.kernelAuth;
+				delete state.activeSessionKey;
+			}
+		},
+	);
+
+	it("only offers sign-in for an existing OpenAI thread in Codex", () => {
+		state.activeSessionKey = "reader";
+		state.kernelAuth = { id: "codex", sessionKey: "reader" };
+		try {
+			const dialog = renderToStaticMarkup(createElement(KernelAuthDialog));
+			expect(dialog).toContain("codex login");
+			expect(dialog).toContain("草稿会保留");
+			expect(dialog).not.toContain("配置自定义模型");
+		} finally {
+			delete state.kernelAuth;
+			delete state.activeSessionKey;
+		}
 	});
 
 	it("marks offline live-session previews as read-only without a restore action", () => {

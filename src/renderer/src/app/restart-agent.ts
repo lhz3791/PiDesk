@@ -34,7 +34,7 @@ export async function restartAgent({ get, set }: StoreApi): Promise<void> {
 		const answer = await window.pi.restartAgent(activeSessionKey);
 		if (!current()) return;
 		get().handleStatus(answer);
-		if (answer.status !== "ready") return;
+		if (answer.status !== "ready" || answer.state?.loginRequired) return;
 		if (before.activePath === before.blankSessionPath && answer.state?.messageCount === 0) {
 			set({ blankSessionPath: answer.state.sessionFile });
 		}

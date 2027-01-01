@@ -55,7 +55,15 @@ function missingCli(text: string, harness?: HarnessId): PresentedError {
 	};
 }
 
+/** Only an explicit sign-in requirement should interrupt a session open. */
+export function requiresLogin(message?: string): boolean {
+	return /^(?:(?:ACP|JSON-RPC) (?:error|request failed)(?: -32000)?:\s*)?(?:authentication|login|sign[- ]in) (?:is )?required[.!]?$/i.test(
+		sanitize(message) ?? "",
+	);
+}
+
 function classifyKnownError(text: string, harness?: HarnessId): PresentedError | null {
+	if (requiresLogin(text)) return { message: t("setup.loginRequired"), detail: t("setup.loginHint") };
 	if (/kernel update in progress/i.test(text)) return { message: t("kernel.busy") };
 	if (text === "Codex thread retained by PiDesk") {
 		return { message: t("error.codexThreadRetained"), detail: t("error.codexThreadRetainedHint") };

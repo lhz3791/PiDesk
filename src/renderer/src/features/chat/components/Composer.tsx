@@ -84,6 +84,8 @@ export const Composer = memo(function Composer() {
 	const status = usePiStore((state) => state.status);
 	const runtimeMissing = usePiStore((state) => state.runtimeMissing);
 	const harnessName = usePiStore(visibleHarnessName);
+	const loginRequired = usePiStore((s) => s.activeHarness === "codex" && s.session?.loginRequired);
+	const showCodexLogin = usePiStore((s) => s.showCodexLogin);
 	const canSteer = usePiStore((state) => supportsSteering(state.activeCapabilities));
 	// The visible target can change before its process is ready. Hold send
 	// until activation, while leaving the draft editable.
@@ -241,6 +243,7 @@ export const Composer = memo(function Composer() {
 	 */
 	const submit = async () => {
 		if (!canSend) return;
+		if (loginRequired) return showCodexLogin();
 		cancelPaste?.();
 		const value = text;
 		const submittedImages = images;
@@ -284,6 +287,14 @@ export const Composer = memo(function Composer() {
 	return (
 		<div className="composer">
 			<div className="composer-inner">
+				{loginRequired && !opening ? (
+					<div className="auto-continue-strip">
+						<span>{t("setup.codexHistory")}</span>
+						<button type="button" className="text-button" onClick={showCodexLogin}>
+							{t("setup.codexSignIn")}
+						</button>
+					</div>
+				) : null}
 				{pendingAutoContinue ? (
 					<div className="auto-continue-strip" role="status">
 						<span>

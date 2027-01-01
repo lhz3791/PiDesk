@@ -47,6 +47,13 @@ describe("presentError", () => {
 		expect(presentErrorText("executable missing", id)).toContain(name);
 	});
 
+	it("localizes sign-in requests without confusing rejected credentials or proxy failures", () => {
+		expect(presentErrorText("Authentication required", "grok")).toContain("登录或连接模型");
+		expect(presentError("JSON-RPC error -32000: Authentication required")?.message).toBe("登录或连接模型");
+		expect(presentError("Invalid API key")?.message).toBe("身份认证失败");
+		expect(presentError("Proxy authentication required")?.message).not.toBe("登录或连接模型");
+	});
+
 	it("does not guess Pi when no kernel can be identified", () => {
 		expect(presentError("executable missing")?.message).toBe("命令行工具未安装或无法启动");
 		expect(presentError("Could not start ACP harness /home/pi/bin/opencode")?.message).toContain("OpenCode");

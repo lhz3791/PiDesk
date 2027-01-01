@@ -15,6 +15,7 @@ import { createSessionActions, runningSessionsFrom } from "../features/sessions/
 import { createSplitActions } from "../features/split/state";
 import { tauriCore } from "./bridge-tauri";
 import type { StoreApi } from "./store-api";
+import { missingRuntimePatch, reportOpenFailure } from "./session-failure";
 import { openWorkspaceSession, switchSavedSession } from "./session-switch";
 import { restartAgent } from "./restart-agent";
 import { DEFAULT_CHARS_PER_TOKEN } from "../features/chat/model";
@@ -29,10 +30,7 @@ import {
 	attachBridgeListeners,
 	commitOpen,
 	focusSetupGuide,
-	handleStartFailure,
 	isCodexBlank,
-	missingRuntimePatch,
-	reportOpenFailure,
 	statusFields,
 	wakeDormantSession,
 	workspaceBlank,
@@ -183,7 +181,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 				}
 
 				// Reserve a native blank without booting Pi, including after a stale live open.
-				if (!get().activeSessionKey && !get().opening && get().bootstrap === bootstrap) {
+				if (!get().activeSessionKey && !get().opening && !get().kernelAuth && get().bootstrap === bootstrap) {
 					const id = bootstrap.defaultHarness ?? defaultHarness();
 					if (id !== get().activeHarness)
 						set({ activeHarness: id, activeCapabilities: harnessCapabilities(id, get().harnesses) });
@@ -236,11 +234,10 @@ export const usePiStore = create<PiStore>((set, get) => {
 			const trust = harnessCapabilities(harnessId, get().harnesses).projectTrust
 				? window.pi.getProjectTrust(cwd).catch(() => null)
 				: undefined;
-			// Show the destination while switching workspaces. A restart stays on
-			// the same view, with a fresh MCP report from the replacement process.
+			// While switching, opening identifies the target. Keep the live status until it takes over.
 			if (options?.restart) invalidateDetailsCache(harnessId, cwd);
 			set({
-				...statusFields({ status: "starting" }),
+				...(get().activeSessionKey && !options?.restart ? {} : statusFields({ status: "starting" })),
 				dormant: false,
 				opening: options?.sessionPath && !options.restart ? { path: options.sessionPath } : { harnessId },
 				openingPreview: null,
@@ -257,9 +254,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 					...(!options?.sessionPath && (options?.harnessId || harnessId !== "pi") ? { harnessId } : {}),
 				});
 			} catch (error) {
-				if (request !== activationSequence) return;
-				handleStartFailure(api, error);
-				return;
+				answer = { status: "error", harnessId, message: errorMessage(error) };
 			}
 			if (request !== activationSequence) return;
 			await commitOpen(api, answer, {
@@ -348,7 +343,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 						: await window.pi.newSession(cwd, requestedHarness);
 			} catch (error) {
 				if (request !== activationSequence) return;
-				reportOpenFailure(api, errorMessage(error));
+				reportOpenFailure(api, cwd, { message: errorMessage(error), harnessId: requestedHarness });
 				return;
 			}
 			if (request !== activationSequence) return;

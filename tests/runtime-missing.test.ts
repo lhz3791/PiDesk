@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isPiMissingError, PI_CLI_MISSING_MESSAGE } from "../src/shared/domain/runtime";
 
+import { sessionState } from "./helpers/session";
+
 const savedSession = {
 	path: "/w-a/s1.jsonl",
 	id: "s1",
@@ -87,7 +89,7 @@ async function freshStore() {
 }
 
 describe("kernel discovery from the session switcher", () => {
-	const ids = ["pi", "opencode", "codex"] as const;
+	const ids = ["pi", "opencode", "codex", "grok"] as const;
 
 	it.each(ids)(
 		"detects a new %s CLI without disturbing the live session and supports reopening history",
@@ -217,20 +219,20 @@ describe("missing pi CLI onboarding and offline degradation", () => {
 		expect(store.getState().notices.at(-1)?.level).toBe("success");
 	});
 
-	it("adds a CLI once and waits for explicit model setup before starting", async () => {
+	it.each(["pi", "opencode", "codex", "grok"] as const)("installs %s once and waits for explicit setup", async (id) => {
 		const store = await freshStore();
 		await store.getState().initialize();
-		const harness = { id: "pi", available: true, version: "1.2.3" };
+		const harness = { id, available: true, version: "1.2.3" };
 		const addKernel = vi
 			.fn()
 			.mockResolvedValueOnce({ status: "failed", reason: "network" })
-			.mockResolvedValueOnce({ status: "added", harness, kernel: { id: "pi", current: "1.2.3" } });
-		Object.assign(bridge, { addKernel });
+			.mockResolvedValueOnce({ status: "added", harness, kernel: { id, current: "1.2.3" } });
+		Object.assign(bridge, { addKernel, setUiSettings: vi.fn(async () => ({ defaultHarness: id })) });
 		const actions = store.getState();
-		await actions.addKernel("pi");
-		expect(store.getState().kernelAddError).toEqual({ id: "pi", reason: "network" });
-		const adding = actions.addKernel("pi");
-		expect(store.getState().addingKernel).toBe("pi");
+		await actions.addKernel(id);
+		expect(store.getState().kernelAddError).toEqual({ id, reason: "network" });
+		const adding = actions.addKernel(id);
+		expect(store.getState().addingKernel).toBe(id);
 		await actions.addKernel("codex");
 		await adding;
 		expect(addKernel).toHaveBeenCalledTimes(2);
@@ -241,9 +243,9 @@ describe("missing pi CLI onboarding and offline degradation", () => {
 			addingKernel: undefined,
 		});
 		expect(bridge.start).not.toHaveBeenCalled();
-		bridge.start.mockResolvedValueOnce({ status: "ready", cwd: "/w-a", sessionKey: "added", harnessId: "pi" });
-		expect(await actions.startKernel("pi")).toBe(true);
-		expect(bridge.start).toHaveBeenCalledWith(expect.objectContaining({ harnessId: "pi", cwd: "/w-a" }));
+		bridge.start.mockResolvedValueOnce({ status: "ready", cwd: "/w-a", sessionKey: "added", harnessId: id });
+		expect(await actions.startKernel(id)).toBe(true);
+		expect(bridge.start).toHaveBeenCalledWith(expect.objectContaining({ harnessId: id, cwd: "/w-a" }));
 		expect(store.getState().runtimeMissing).toBe(false);
 	});
 	it("keeps setup available on start failure even for a missing non-Pi default", async () => {
@@ -289,7 +291,7 @@ describe("missing pi CLI onboarding and offline degradation", () => {
 		expect(bridge.closeWorkspace).toHaveBeenCalledWith("/w-a");
 	});
 
-	it.each(["codex", "opencode"] as const)("keeps %s usable when only Pi is missing", async (id) => {
+	it.each(["codex", "opencode", "grok"] as const)("keeps %s usable when only Pi is missing", async (id) => {
 		const store = await freshStore();
 		await store.getState().initialize();
 		store.setState({ activeHarness: id, status: "ready", runtimeMissing: false, activeSessionKey: "other" });
@@ -299,7 +301,7 @@ describe("missing pi CLI onboarding and offline degradation", () => {
 		expect(store.getState().activeHarness).toBe(id);
 	});
 
-	it.each(["codex", "opencode"] as const)("keeps %s offline operations out of Pi", async (id) => {
+	it.each(["codex", "opencode", "grok"] as const)("keeps %s offline operations out of Pi", async (id) => {
 		const store = await freshStore();
 		await store.getState().initialize();
 		const path = "acp://" + id + "/saved";
@@ -330,5 +332,154 @@ describe("missing pi CLI onboarding and offline degradation", () => {
 		store.getState().pushNotice("error", "same error", "same detail");
 		store.getState().pushNotice("error", "same error", "same detail");
 		expect(store.getState().notices.filter((n) => n.message === "same error")).toHaveLength(1);
+	});
+});
+
+describe("sign-in during session open", () => {
+	const authError = { status: "error", harnessId: "grok", message: "Authentication required" };
+	const ready = { status: "ready", cwd: "/w-a", sessionKey: "new", harnessId: "grok" };
+
+	it.each(["grok", "codex"] as const)("keeps %s installed across repeated login requests and retries", async (id) => {
+		const store = await freshStore();
+		const harness = { id, available: true };
+		const addKernel = vi.fn(async () => ({ status: "added", harness, kernel: { id } }));
+		const setUiSettings = vi.fn(async () => ({ defaultHarness: id }));
+		Object.assign(bridge, { addKernel, setUiSettings });
+		await store.getState().initialize();
+		const actions = store.getState();
+		await actions.addKernel(id);
+		bridge.start
+			.mockResolvedValueOnce({ ...authError, harnessId: id })
+			.mockRejectedValueOnce(new Error("Authentication required"))
+			.mockResolvedValueOnce({ ...ready, harnessId: id });
+		for (let attempt = 0; attempt < 2; attempt++) {
+			expect(await actions.startKernel(id)).toBe(false);
+			expect(store.getState()).toMatchObject({
+				kernelAuth: { id, cwd: "/w-a" },
+				runtimeMissing: true,
+				opening: null,
+				notices: [],
+				harnesses: [harness],
+				addingKernel: undefined,
+			});
+			expect(setUiSettings).not.toHaveBeenCalled();
+		}
+		expect(await actions.startKernel(id)).toBe(true);
+		expect(store.getState()).toMatchObject({ runtimeMissing: false, kernelAuth: undefined, status: "ready" });
+		expect(addKernel).toHaveBeenCalledOnce();
+		expect(setUiSettings).toHaveBeenCalledOnce();
+	});
+
+	it("keeps signed-out Codex history on the same session and retries without sending the draft", async () => {
+		const store = await freshStore();
+		await store.getState().initialize();
+		const path = "acp://codex/saved";
+		const state = sessionState(path, { messageCount: 2, loginRequired: true });
+		store.setState({
+			activeSessionKey: "reader",
+			activePath: path,
+			status: "ready",
+			runtimeMissing: false,
+			session: state,
+			activeHarness: "codex",
+		});
+		const prompt = vi.fn();
+		const reply = { status: "ready", sessionKey: "reader", harnessId: "codex", state };
+		const restartAgent = vi
+			.fn()
+			.mockResolvedValueOnce(reply)
+			.mockResolvedValueOnce({ ...reply, state: sessionState(path, { messageCount: 2 }) });
+		Object.assign(bridge, { restartAgent, prompt });
+		const actions = store.getState();
+		expect(await actions.sendPrompt("draft")).toBe(false);
+		expect(store.getState().kernelAuth).toMatchObject({ sessionKey: "reader", id: "codex" });
+		expect(store.getState().items).toBe(actions.items);
+		expect(await actions.startKernel("codex")).toBe(false);
+		expect(store.getState().kernelAuth?.sessionKey).toBe("reader");
+		expect(await actions.startKernel("codex")).toBe(true);
+		expect(store.getState()).toMatchObject({ activeSessionKey: "reader", activePath: path, kernelAuth: undefined });
+		expect(restartAgent.mock.calls).toEqual([["reader"], ["reader"]]);
+		expect(prompt).not.toHaveBeenCalled();
+	});
+
+	it("allows changing kernels when the installed default requires login", async () => {
+		const store = await freshStore();
+		const bootstrap = await bridge.getBootstrap();
+		const harnesses = ["pi", "grok"].map((id) => ({ id, available: true }));
+		bridge.getBootstrap.mockResolvedValueOnce({
+			...bootstrap,
+			...{ harnesses, defaultHarness: "grok", runtimeMissing: false },
+		});
+		bridge.start.mockResolvedValueOnce(authError).mockResolvedValueOnce({ ...ready, harnessId: "pi" });
+		await store.getState().initialize();
+		expect(store.getState()).toMatchObject({ runtimeMissing: true, kernelAuth: { id: "grok" }, notices: [] });
+		store.getState().dismissKernelAuth();
+		expect(store.getState().kernelAuth).toBeUndefined();
+		expect(await store.getState().startKernel("pi")).toBe(true);
+		expect(store.getState().activeHarness).toBe("pi");
+	});
+
+	it("keeps the original workspace ready if the user closes the sign-in dialog", async () => {
+		const store = await freshStore();
+		await store.getState().initialize();
+		store.setState({
+			runtimeMissing: false,
+			status: "ready",
+			activeHarness: "pi",
+			activeSessionKey: "live",
+			activePath: savedSession.path,
+		});
+		bridge.start.mockResolvedValueOnce(authError);
+		const path = "acp://grok/saved";
+		await store.getState().start({ cwd: "/w-b", sessionPath: path });
+		expect(store.getState().kernelAuth).toEqual({ id: "grok", path, cwd: "/w-b" });
+		store.getState().dismissKernelAuth();
+		expect(store.getState()).toMatchObject({
+			activeSessionKey: "live",
+			cwd: "/w-a",
+			activeHarness: "pi",
+			status: "ready",
+			opening: null,
+			notices: [],
+			kernelAuth: undefined,
+		});
+	});
+
+	it.each(["new", "saved"])("preserves the live Pi session and retries the %s Grok target", async (kind) => {
+		const store = await freshStore();
+		await store.getState().initialize();
+		store.setState({
+			runtimeMissing: false,
+			status: "ready",
+			activeHarness: "pi",
+			activeSessionKey: "live",
+			activePath: savedSession.path,
+		});
+		const path = "acp://grok/saved";
+		const setUiSettings = vi.fn();
+		const newSession = vi.fn().mockResolvedValueOnce(authError).mockResolvedValueOnce(ready);
+		const switchSession = vi
+			.fn()
+			.mockRejectedValueOnce(new Error(authError.message))
+			.mockResolvedValueOnce({ ...ready, sessionPath: path });
+		Object.assign(bridge, { newSession, switchSession, setUiSettings });
+		const actions = store.getState();
+		if (kind === "saved") await actions.switchSession(path, { cwd: "/w-b" });
+		else await actions.newSession({ harnessId: "grok" });
+		expect(store.getState()).toMatchObject({
+			activeSessionKey: "live",
+			activeHarness: "pi",
+			activePath: savedSession.path,
+			status: "ready",
+			runtimeMissing: false,
+			opening: null,
+			notices: [],
+			kernelAuth: { id: "grok" },
+		});
+		expect(await actions.startKernel("grok")).toBe(true);
+		if (kind === "saved") expect(switchSession).toHaveBeenNthCalledWith(2, path, "/w-b");
+		else expect(newSession).toHaveBeenNthCalledWith(2, "/w-a", "grok");
+		expect(setUiSettings).not.toHaveBeenCalled();
+		expect(store.getState()).toMatchObject({ activeSessionKey: "new", kernelAuth: undefined });
 	});
 });

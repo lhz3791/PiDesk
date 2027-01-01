@@ -319,6 +319,9 @@ impl CodexBackend {
             "pendingMessageCount": 0,
             "configOptions": p.build_config_options(),
         });
+        if p.login_required {
+            state["loginRequired"] = json!(true);
+        }
         if let Some(model) = p.current_model() {
             state["model"] = model;
         }
@@ -344,6 +347,10 @@ impl SessionBackend for CodexBackend {
     }
 
     fn prompt(&self, cmd: Value) -> Result<Value> {
+        ensure!(
+            !self.projector.lock().unwrap().login_required,
+            threads::AUTH_REQUIRED
+        );
         self.blank_id.lock().unwrap().take();
         self.start_turn(cmd)
     }
@@ -472,7 +479,15 @@ impl SessionBackend for CodexBackend {
     }
 
     fn switch_session(&self, existing_id: Option<&str>) -> Result<Option<SwitchedSession>> {
-        threads::switch_thread(self, existing_id).map(Some)
+        // Keep an unauthenticated history reader alive while a fresh child
+        // picks up a terminal login or a newly configured provider.
+        if existing_id.is_none() && self.projector.lock().unwrap().login_required {
+            return Ok(None);
+        }
+        match threads::switch_thread(self, existing_id) {
+            Err(e) if e.to_string() == threads::AUTH_REQUIRED => Ok(None),
+            result => result.map(Some),
+        }
     }
 
     fn holds_session_lock(&self, session_ref: &str) -> bool {

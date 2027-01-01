@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 
 import { errorMessage } from "@shared/domain/errors";
 
-import { Composer, TranscriptView, watchHiddenWindow } from "../features/chat";
+import { Composer, KernelAuthDialog, TranscriptView, watchHiddenWindow } from "../features/chat";
 import { Notices } from "../features/notifications";
 import {
 	SessionHeaderActions,
@@ -287,6 +287,7 @@ export default function App() {
 					</Suspense>
 				) : null}
 				<WorkspaceDialog />
+				<KernelAuthDialog />
 			</main>
 			<Rightbar collapsed={rightbarCollapsed} onNavigate={closeRightbarDrawer} />
 		</div>

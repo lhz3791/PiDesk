@@ -217,6 +217,11 @@ export function createChatActions(
 			const trimmed = text.trim();
 			if (get().session?.isCompacting || (!trimmed && !images?.length)) return false;
 
+			if (get().activeHarness === "codex" && get().session?.loginRequired) {
+				get().showCodexLogin();
+				return false;
+			}
+
 			if (get().session?.isStreaming) {
 				if (!supportsSteering(get().activeCapabilities)) {
 					get().pushNotice("info", t("composer.waitToSend"));

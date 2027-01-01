@@ -4,15 +4,21 @@ import type { KernelId, ModelApi } from "@shared/protocol/types";
 import { usePiStore } from "../../../app/store";
 import { useT } from "../../../i18n";
 import { presentErrorText } from "../../../shared/lib/error-display";
-import { HarnessLogo, RefreshIcon } from "../../../shared/ui";
+import { useEscapeToClose } from "../../../shared/lib/use-dismiss";
+import { DialogBackdrop, HarnessLogo, KernelLogin, RefreshIcon } from "../../../shared/ui";
 
-export function SetupModel({ id, onBack }: { id: KernelId; onBack: () => void }) {
+export function SetupModel({ id, onBack, modal = false }: { id: KernelId; onBack: () => void; modal?: boolean }) {
 	const t = useT();
 	const start = usePiStore((s) => s.startKernel);
 	const harnesses = usePiStore((s) => s.harnesses);
 	const name = harnessDisplayName(id, harnesses);
 	const version = harnesses.find((h) => h.id === id)?.version;
 	const [busy, setBusy] = useState(false);
+	const auth = usePiStore((s) => (s.kernelAuth?.id === id ? s.kernelAuth : undefined));
+	const close = () => {
+		if (!busy) onBack();
+	};
+	useEscapeToClose(close, { enabled: modal });
 	const [error, setError] = useState("");
 	const [saved, setSaved] = useState<string>();
 	const [provider, setProvider] = useState("custom");
@@ -49,102 +55,134 @@ export function SetupModel({ id, onBack }: { id: KernelId; onBack: () => void })
 				setKey("");
 				await window.pi.setDefaultModel({ provider: name, id: modelId }, id);
 			}
-			if (!(await start(id))) setError(t("setup.startFailed"));
+			if (!(await start(id))) {
+				const next = usePiStore.getState().kernelAuth;
+				const pending = next?.id === id && next !== auth;
+				setError(t(pending ? (next.sessionKey ? "setup.codexPending" : "setup.loginPending") : "setup.startFailed"));
+			}
 		} catch (e) {
 			setError(presentErrorText(e, id));
 		} finally {
 			setBusy(false);
 		}
 	}
-	return (
-		<section className="setup-guide" aria-label={t("setup.configure")}>
+	const title = t(auth?.sessionKey ? "setup.codexSignIn" : auth ? "setup.loginRequired" : "setup.configure");
+	const content = (
+		<section
+			className="setup-guide"
+			role={modal ? "dialog" : undefined}
+			aria-modal={modal || undefined}
+			aria-label={title}
+		>
 			<div className="setup-line">
 				<HarnessLogo harness={id} size={19} />
 				<strong>{name}</strong>
 				<span className="kernel-version">{version}</span>
 				<button className="text-button" disabled={busy} onClick={onBack}>
-					{t("setup.back")}
+					{t(modal ? "mcp.close" : "setup.back")}
 				</button>
 			</div>
 			<div className="setup-header">
-				<h2>{t("setup.configure")}</h2>
-				<p className="setup-lead">{t("setup.default", { name })}</p>
+				<h2>{title}</h2>
+				<p className="setup-lead">
+					{t(auth?.sessionKey ? "setup.codexDraft" : auth ? "setup.installed" : "setup.default", { name })}
+				</p>
 			</div>
-			<form
-				onSubmit={(event) => {
-					event.preventDefault();
-					void begin(true);
-				}}
-			>
-				<fieldset className="setup-fields" disabled={busy}>
-					<label>
-						{t("provider.id")}
-						<input required value={provider} onChange={(e) => setProvider(e.target.value)} />
-					</label>
-					<label>
-						{t("provider.api")}
-						<select value={api} disabled={id === "codex"} onChange={(e) => setApi(e.target.value as ModelApi)}>
-							{id !== "codex" ? <option value="openai-completions">{t("provider.apiOpenaiCompletions")}</option> : null}
-							<option value="openai-responses">{t("provider.apiOpenaiResponses")}</option>
-							{id !== "codex" ? (
-								<>
-									<option value="anthropic-messages">{t("provider.apiAnthropic")}</option>
-									{id !== "grok" ? <option value="google-generative-ai">{t("provider.apiGoogle")}</option> : null}
-								</>
-							) : null}
-						</select>
-					</label>
-					<label className="setup-url">
-						{t("provider.baseUrl")}
-						<input
-							type="url"
-							required
-							placeholder={t("provider.baseUrlPlaceholder")}
-							value={url}
-							onChange={(e) => setUrl(e.target.value)}
-						/>
-					</label>
-					<label>
-						{t("provider.apiKey")}
-						<input
-							type="password"
-							autoComplete="off"
-							placeholder={t(saved ? "provider.key" : "provider.apiKeyPlaceholder")}
-							value={key}
-							onChange={(e) => setKey(e.target.value)}
-						/>
-					</label>
-					<label>
-						{t("provider.modelId")}
-						<input
-							required
-							placeholder={t("provider.modelIdPlaceholder")}
-							value={model}
-							onChange={(e) => setModel(e.target.value)}
-						/>
-					</label>
-				</fieldset>
-				{error ? (
-					<p className="setup-feedback" role="alert">
-						{error}
-					</p>
-				) : null}
-				<div className="setup-line">
-					<button type="button" className="text-button" disabled={busy} onClick={() => void begin(false)}>
-						{t("setup.existing")}
-					</button>
-					<button type="submit" className="primary setup-retry" disabled={busy}>
-						{t(busy ? "setup.starting" : "setup.save")}
-					</button>
-				</div>
-			</form>
+			<KernelLogin id={id} />
+			<div className="setup-line">
+				<button type="button" className="primary setup-retry" disabled={busy} onClick={() => void begin(false)}>
+					{t(busy ? "setup.starting" : auth ? "setup.loginRetry" : "setup.existing")}
+				</button>
+			</div>
+			{error ? (
+				<p className="setup-feedback" role="alert">
+					{error}
+				</p>
+			) : null}
+			{auth?.sessionKey ? null : (
+				<details className="setup-custom" open={id !== "grok" && id !== "codex"}>
+					<summary>{t("setup.custom")}</summary>
+					<form
+						onSubmit={(event) => {
+							event.preventDefault();
+							void begin(true);
+						}}
+					>
+						<fieldset className="setup-fields" disabled={busy}>
+							<label>
+								{t("provider.id")}
+								<input required value={provider} onChange={(e) => setProvider(e.target.value)} />
+							</label>
+							<label>
+								{t("provider.api")}
+								<select value={api} disabled={id === "codex"} onChange={(e) => setApi(e.target.value as ModelApi)}>
+									{id !== "codex" ? (
+										<option value="openai-completions">{t("provider.apiOpenaiCompletions")}</option>
+									) : null}
+									<option value="openai-responses">{t("provider.apiOpenaiResponses")}</option>
+									{id !== "codex" ? (
+										<>
+											<option value="anthropic-messages">{t("provider.apiAnthropic")}</option>
+											{id !== "grok" ? <option value="google-generative-ai">{t("provider.apiGoogle")}</option> : null}
+										</>
+									) : null}
+								</select>
+							</label>
+							<label className="setup-url">
+								{t("provider.baseUrl")}
+								<input
+									type="url"
+									required
+									placeholder={t("provider.baseUrlPlaceholder")}
+									value={url}
+									onChange={(e) => setUrl(e.target.value)}
+								/>
+							</label>
+							<label>
+								{t("provider.apiKey")}
+								<input
+									type="password"
+									autoComplete="off"
+									placeholder={t(saved ? "provider.key" : "provider.apiKeyPlaceholder")}
+									value={key}
+									onChange={(e) => setKey(e.target.value)}
+								/>
+							</label>
+							<label>
+								{t("provider.modelId")}
+								<input
+									required
+									placeholder={t("provider.modelIdPlaceholder")}
+									value={model}
+									onChange={(e) => setModel(e.target.value)}
+								/>
+							</label>
+						</fieldset>
+						<div className="setup-line">
+							<button type="submit" className="primary setup-retry" disabled={busy}>
+								{t(busy ? "setup.starting" : "setup.save")}
+							</button>
+						</div>
+					</form>
+				</details>
+			)}
 		</section>
 	);
+	return modal ? <DialogBackdrop onDismiss={close}>{content}</DialogBackdrop> : content;
+}
+
+export function KernelAuthDialog() {
+	const id = usePiStore((s) => (s.activeSessionKey ? s.kernelAuth?.id : undefined));
+	const dismiss = usePiStore((s) => s.dismissKernelAuth);
+	return id ? <SetupModel key={id} id={id} onBack={dismiss} modal /> : null;
 }
 
 export function PiSetupGuide() {
 	const t = useT();
-	const [selected, select] = useState<KernelId>();
+	const [choice, select] = useState<KernelId>();
+	const auth = usePiStore((s) => s.kernelAuth);
+	const dismiss = usePiStore((s) => s.dismissKernelAuth);
+	const selected = auth?.id ?? choice;
 	const harnesses = usePiStore((s) => s.harnesses);
 	const checking = usePiStore((s) => s.checkingRuntime);
 	const checkFailed = usePiStore((s) => s.runtimeCheckFailed);
@@ -152,8 +190,17 @@ export function PiSetupGuide() {
 	const adding = usePiStore((s) => s.addingKernel);
 	const error = usePiStore((s) => s.kernelAddError);
 	const add = usePiStore((s) => s.addKernel);
-	if (selected && harnesses.some((h) => h.id === selected && h.available))
-		return <SetupModel id={selected} onBack={() => select(undefined)} />;
+	if (selected && (auth || harnesses.some((h) => h.id === selected && h.available)))
+		return (
+			<SetupModel
+				key={selected}
+				id={selected}
+				onBack={() => {
+					dismiss();
+					select(undefined);
+				}}
+			/>
+		);
 	return (
 		<section className="setup-guide" aria-label={t("setup.title")}>
 			<div className="setup-header">

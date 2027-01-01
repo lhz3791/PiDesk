@@ -104,9 +104,41 @@ export function createKernelSetupActions({ get, set }: StoreApi) {
 				set({ checkingRuntime: false });
 			}
 		},
+		showCodexLogin() {
+			const { activeHarness, activeSessionKey, cwd, session, opening } = get();
+			if (opening || activeHarness !== "codex" || !activeSessionKey || !session?.loginRequired) return;
+			set({ kernelAuth: { id: "codex", cwd, sessionKey: activeSessionKey } });
+		},
+		dismissKernelAuth() {
+			set({ kernelAuth: undefined });
+		},
 		async startKernel(id: KernelId) {
 			if (!get().cwd || get().addingKernel || get().checkingRuntime) return false;
-			await get().start({ cwd: get().cwd, harnessId: id });
+			const { kernelAuth, activeSessionKey } = get();
+			// Reload only the history reader that requested login. Its draft stays
+			// mounted, and a retry never submits the user's message automatically.
+			if (kernelAuth?.id === id && kernelAuth.sessionKey) {
+				if (activeSessionKey !== kernelAuth.sessionKey) return false;
+				await get().restartAgent();
+				const state = get();
+				if (state.kernelAuth !== kernelAuth || state.activeSessionKey !== activeSessionKey || state.status !== "ready")
+					return false;
+				if (state.session?.loginRequired) {
+					set({ kernelAuth: { ...kernelAuth } });
+					return false;
+				}
+				set({ kernelAuth: undefined });
+				return true;
+			}
+			// Retrying a switch must not change the user's preferred CLI or discard the requested history.
+			if (kernelAuth?.id === id && (activeSessionKey || kernelAuth.path)) {
+				const { cwd, path } = kernelAuth;
+				if (path && path === get().activePath) await get().start({ cwd, sessionPath: path });
+				else if (path) await get().switchSession(path, { cwd });
+				else await get().newSession({ cwd, force: true, harnessId: id });
+				return !get().kernelAuth && get().activeHarness === id && get().status === "ready";
+			}
+			await get().start({ cwd: kernelAuth?.id === id ? kernelAuth.cwd : get().cwd, harnessId: id });
 			if (get().status === "error" || get().runtimeMissing || get().activeHarness !== id) return false;
 			const ui = useUiStore.getState();
 			if (ui.defaultHarness !== id)

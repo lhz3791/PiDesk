@@ -269,6 +269,9 @@ export interface PiStore {
 	wake(): Promise<void>;
 	restartAgent(): Promise<void>;
 	addingKernel?: KernelId;
+	kernelAuth?: { id: KernelId; cwd: string; path?: string; sessionKey?: string };
+	showCodexLogin(): void;
+	dismissKernelAuth(): void;
 	kernelAddError?: { id: KernelId; reason: KernelAddProblem };
 	addKernel(id: KernelId): Promise<KernelUpdate | undefined>;
 	startKernel(id: KernelId): Promise<boolean>;

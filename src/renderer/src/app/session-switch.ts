@@ -6,7 +6,8 @@ import { getPathSnapshot } from "../features/chat/buffers";
 import { t } from "../i18n";
 import type { StoreApi } from "./store-api";
 import { harnessCapabilities, unavailable } from "./session-harness";
-import { commitOpen, reportOpenFailure } from "./store-lifecycle";
+import { reportOpenFailure } from "./session-failure";
+import { commitOpen } from "./store-lifecycle";
 import type { PiStore } from "./store-types";
 
 export async function openWorkspaceSession({ get }: StoreApi, key: string, path: string): Promise<void> {
@@ -111,7 +112,7 @@ export async function switchSavedSession(
 		const preview = previewLocked(api, path, cwd, errorMessage(error));
 		if (preview) return preview;
 		// A click that fails silently looks like a dead UI, so always surface it.
-		reportOpenFailure(api, t("store.openFailed"), errorMessage(error));
+		reportOpenFailure(api, cwd, { message: t("store.openFailed"), stderr: errorMessage(error) }, path);
 		return;
 	} finally {
 		settled = true;

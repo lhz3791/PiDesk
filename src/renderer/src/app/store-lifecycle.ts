@@ -22,6 +22,7 @@ import type { StoreApi } from "./store-api";
 import type { PiStore } from "./store-types";
 import { emptyWorkspaceView, keyForCwd } from "../features/workspace/model";
 import { captureView, fieldsOf, viewsOf } from "../features/workspace/lib/views";
+import { missingRuntimePatch, reportOpenFailure, requestLogin } from "./session-failure";
 import { presentError } from "../shared/lib/error-display";
 import { lastPathSegment } from "../shared/lib/path";
 import { runningSessionsFrom, withoutFinished } from "../features/sessions/state";
@@ -40,22 +41,6 @@ import {
 /** The status fields of a payload, as a store patch. */
 export function statusFields(payload: PiStatusPayload): Pick<PiStore, "status" | "statusMessage" | "statusStderr"> {
 	return { status: payload.status, statusMessage: payload.message, statusStderr: payload.stderr };
-}
-
-/** Store patch for a missing default CLI. */
-export function missingRuntimePatch(checked = false): Partial<PiStore> {
-	return {
-		status: "error",
-		statusMessage: undefined,
-		statusStderr: undefined,
-		runtimeMissing: true,
-		checkingRuntime: false,
-		runtimeCheckFailed: checked,
-		dormant: false,
-		opening: null,
-		openingPreview: null,
-		trustNotice: null,
-	};
 }
 
 const CLOSED_PREVIEW: Pick<
@@ -104,28 +89,6 @@ export async function focusSetupGuide(api: StoreApi, cwd?: string): Promise<void
 	}
 	beginPreviewRead();
 	set(CLOSED_PREVIEW);
-}
-
-/** Handles a rejected `pi:start` call, routing missing-CLI errors to onboarding instead of raw toasts. */
-export function handleStartFailure(api: StoreApi, error: unknown): void {
-	const raw = errorMessage(error);
-	if (missingCli(raw, targetHarness(api.get()))) {
-		api.set(missingRuntimePatch(api.get().checkingRuntime));
-		return;
-	}
-	const presented = presentError(raw, undefined, targetHarness(api.get()));
-	if (!presented) {
-		api.set({ opening: null, openingPreview: null });
-		return;
-	}
-	api.set({
-		...statusFields({ status: "error", message: presented.message, stderr: presented.detail }),
-		checkingRuntime: false,
-		runtimeCheckFailed: false,
-		opening: null,
-		openingPreview: null,
-	});
-	api.get().pushNotice("error", presented.message, presented.detail, "sessionOpen");
 }
 
 /** Boots the pi process behind a dormant resume; a no-op once one is booting. */
@@ -217,6 +180,7 @@ export async function adoptBootstrap(
 		statusMessage: undefined,
 		statusStderr: undefined,
 		runtimeMissing: false,
+		kernelAuth: undefined,
 		checkingRuntime: false,
 		runtimeCheckFailed: false,
 		dormant: false,
@@ -239,7 +203,7 @@ export async function adoptBootstrap(
 		cwd: bootstrap.cwd,
 		...(resume ? { sessionPath: resume, defer: true } : {}),
 	});
-	if (resume && get().status === "error") {
+	if (resume && get().status === "error" && !get().kernelAuth) {
 		await get().start({ cwd: bootstrap.cwd });
 	} else if (resume && get().status !== "ready" && get().activeSessionKey) {
 		onDeferredResume({ key: get().activeSessionKey!, cwd: bootstrap.cwd });
@@ -261,23 +225,7 @@ export async function commitOpen(
 	const { get, set } = api;
 	const store = get();
 	if (answer.status === "error") {
-		if (missingCli(answer.message, sessionHarness(answer, targetHarness(store)))) {
-			set(missingRuntimePatch(store.checkingRuntime));
-			return;
-		}
-		const presented = presentError(answer.message, answer.stderr, sessionHarness(answer, targetHarness(store)));
-		if (!presented) {
-			set({ opening: null, openingPreview: null });
-			return;
-		}
-		set({
-			...statusFields({ ...answer, message: presented.message, stderr: presented.detail }),
-			checkingRuntime: false,
-			runtimeCheckFailed: false,
-			opening: null,
-			openingPreview: null,
-		});
-		store.pushNotice("error", presented.message, presented.detail, "sessionOpen");
+		reportOpenFailure(api, options.cwd, answer, options.requestedPath);
 		return;
 	}
 	const promoted = store.extraPanes.find((pane) => pane.path === answer.sessionPath && ownsSession(pane, answer));
@@ -293,6 +241,7 @@ export async function commitOpen(
 		...statusFields(answer),
 		notices: store.notices.filter((notice) => notice.scope !== "sessionOpen"),
 		runtimeMissing: false,
+		kernelAuth: undefined,
 		checkingRuntime: false,
 		runtimeCheckFailed: false,
 		dormant: answer.dormant === true,
@@ -354,13 +303,6 @@ export async function commitOpen(
 			!get().sessions.some((entry) => entry.path === answer.sessionPath);
 		await Promise.all([get().refreshDetails(), ...(needsSessions ? [get().refreshSessions()] : [])]);
 	}
-}
-
-/** A rejected open: nothing moved, so only the banner presents it. */
-export function reportOpenFailure(api: StoreApi, message: string, detail?: string): void {
-	const presented = presentError(message, detail, targetHarness(api.get()));
-	if (presented) api.get().pushNotice("error", presented.message, presented.detail, "sessionOpen");
-	api.set({ opening: null, openingPreview: null });
 }
 
 /** Attaches window.pi bridge listeners once per renderer lifecycle. */
@@ -443,6 +385,12 @@ export function applyStatusUpdate(api: StoreApi, payload: PiStatusPayload, start
 		set({ ...missingRuntimePatch(get().checkingRuntime), autoContinue: null });
 		return;
 	}
+	if (
+		payload.status === "error" &&
+		!get().activeSessionKey &&
+		requestLogin(api, payload.cwd ?? get().cwd, payload, target)
+	)
+		return;
 	const presentedError =
 		payload.status === "error"
 			? presentError(payload.message, payload.stderr, sessionHarness(payload, get().activeHarness))

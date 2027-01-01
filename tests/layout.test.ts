@@ -1785,6 +1785,11 @@ describe("soft surface transitions", () => {
 	});
 
 	it("styles the missing-pi onboarding guide and interactive warning pill with theme tokens", () => {
+		const login = rule(".dialog-backdrop > .setup-guide");
+		expect(login).toContain("max-height: 90vh");
+		expect(login).toContain("overflow-y: auto");
+		expect(rule(".setup-login")).toContain("background: var(--bg)");
+		expect(rule(".setup-custom > summary")).toContain("cursor: pointer");
 		const guide = rule(".setup-guide");
 		expect(guide).toContain("max-width: 520px");
 		expect(guide).toContain("background: var(--bg-elevated)");

@@ -66,6 +66,8 @@ rl.on("line", (line) => {
     send({ id: msg.id, result: { data: [
       { id: "gpt-test", model: "gpt-test", displayName: "GPT Test", serviceTiers: [{ id: "priority" }], defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }] }
     ] } });
+  } else if (msg.method === "account/read") {
+    send({ id: msg.id, result: { requiresOpenaiAuth: true, account: { type: "apiKey" } } });
   } else if (msg.method === "thread/start") {
     send({ id: msg.id, result: { thread: { id: "thr_1", cwd, preview: "" }, model: "gpt-test", modelProvider: "openai", reasoningEffort: "high", approvalPolicy: "on-request", sandbox: { type: "workspaceWrite" } } });
   } else if (msg.method === "thread/resume") {
@@ -396,5 +398,75 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
         .revert(points[0]["entryId"].as_str().unwrap())
         .is_err());
     legacy.stop();
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn checks_login_before_sending_but_keeps_history_readable() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir()?;
+    let cwd = dir.path().to_str().unwrap();
+    let cli = dir.path().join("codex");
+    fs::write(
+        &cli,
+        r#"#!/usr/bin/env node
+const fs = require("node:fs");
+const mode = fs.readFileSync("mode", "utf8");
+require("node:readline").createInterface({input: process.stdin}).on("line", line => {
+  const {id, method, params} = JSON.parse(line);
+  if (id == null) return;
+  let result = {};
+  if (method === "thread/start" || method === "thread/resume") {
+    const turns = params.threadId ?
+      [{status:"completed",items:[{type:"agentMessage",text:"saved reply"}]}] : [];
+    result = {thread:{id:params.threadId || "blank",turns}, model:"test",
+      modelProvider:mode === "custom" ? "custom" : "openai"};
+  } else if (method === "account/read") {
+    fs.appendFileSync("checks", mode + ":" + params.refreshToken + "\n");
+    if (mode === "unsupported")
+      return console.log(JSON.stringify({id,error:{code:-32601,message:"Unknown method"}}));
+    result = {requiresOpenaiAuth:mode !== "optional",account:null};
+    if (mode === "partial") delete result.account;
+    if (mode === "signed-in") result.account = {type:"apiKey"};
+  } else if (method === "thread/delete") {
+    fs.appendFileSync("deleted", params.threadId + "\n");
+  } else if (method === "turn/start") {
+    fs.writeFileSync("sent", "yes");
+  }
+  console.log(JSON.stringify({id,result}));
+});
+"#,
+    )?;
+    fs::set_permissions(&cli, fs::Permissions::from_mode(0o755))?;
+    let index = Arc::new(SessionIndex::load(dir.path().join("index.json")));
+    let spawn = |mode, id| {
+        fs::write(dir.path().join("mode"), mode)?;
+        CodexBackend::spawn(&cli, cwd, id, index.clone())
+    };
+    let Err(err) = spawn("missing", None) else {
+        panic!("a signed-out OpenAI session should go to setup");
+    };
+    assert_eq!(err.to_string(), threads::AUTH_REQUIRED);
+    let (reader, _events) = spawn("missing", Some("saved"))?;
+    assert_eq!(reader.state()?["loginRequired"], true);
+    assert_eq!(reader.state()?["messageCount"], 1);
+    assert!(reader.prompt(json!({"message": "draft"})).is_err());
+    assert_eq!(reader.state()?["messageCount"], 1);
+    assert!(reader.switch_session(None)?.is_none());
+    reader.stop();
+    assert!(!dir.path().join("sent").exists());
+    assert_eq!(fs::read_to_string(dir.path().join("deleted"))?, "blank\n");
+
+    for mode in ["custom", "signed-in", "optional", "partial", "unsupported"] {
+        let (backend, _events) = spawn(mode, None)?;
+        assert!(backend.state()?.get("loginRequired").is_none(), "{mode}");
+        backend.stop();
+    }
+    assert_eq!(
+        fs::read_to_string(dir.path().join("checks"))?,
+        "missing:false\nmissing:false\nsigned-in:false\noptional:false\npartial:false\nunsupported:false\n"
+    );
     Ok(())
 }
