@@ -8,10 +8,14 @@
  *   release/update/pidesk-desktop_<version>_<arch>.deb
  *
  * Usage:
- *   node scripts/release-desktop.mjs [version] [--skip-build] [--skip-deploy] [--notes "text"]
+ *   node scripts/release-desktop.mjs [version] [--skip-build] [--skip-deploy]
+ *     [--notes "text" | --notes-file <path>] [--changelog <path>]
  *     [--rpm <path>] [--win-installer <path>] [--win-arch x86_64]
  *     [--mac-tar <path> | --mac-app <path/to/PiDesk.app>] [--mac-arch aarch64]
  *     [--mac-x64-tar <path>] [--extra-asset <path> ...]
+ *
+ * Release notes are mandatory and default to the matching `## [<version>]` section in
+ * CHANGELOG.md unless overridden via --notes or --notes-file.
  *
  * Set endpoint in src/shared/update-config.json (or PIDESK_UPDATE_ENDPOINT) to
  * the URL where latest.json will live; package URLs are resolved beside it (or
@@ -27,6 +31,8 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { resolveReleaseNotes } from "./release-notes.mjs";
+
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 process.chdir(root);
 
@@ -35,6 +41,8 @@ const skipBuild = argv.includes("--skip-build");
 const skipDeploy = argv.includes("--skip-deploy");
 const valueFlags = new Set([
 	"--notes",
+	"--notes-file",
+	"--changelog",
 	"--rpm",
 	"--win-installer",
 	"--win-arch",
@@ -60,6 +68,8 @@ for (let index = 0; index < argv.length; index++) {
 	if (!arg.startsWith("--")) positional.push(arg);
 }
 const notesArg = flagValues.get("--notes");
+const notesFileArg = flagValues.get("--notes-file");
+const changelogArg = flagValues.get("--changelog");
 const rpmArg = flagValues.get("--rpm");
 const winInstallerArg = flagValues.get("--win-installer");
 const winArchArg = flagValues.get("--win-arch") || "x86_64";
@@ -86,6 +96,13 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const conf = JSON.parse(readFileSync(join(root, CONF), "utf8"));
 const version = positional[0] ?? conf.version;
 if (!SEMVER.test(version)) throw new Error(`Invalid version: ${version}`);
+
+const releaseNotes = resolveReleaseNotes({
+	version,
+	notesArg,
+	notesFileArg: notesFileArg ? resolve(root, notesFileArg) : undefined,
+	changelogPath: changelogArg ? resolve(root, changelogArg) : join(root, "CHANGELOG.md"),
+});
 
 function replaceVersion(path, pattern, replacement) {
 	const before = readFileSync(join(root, path), "utf8");
@@ -273,7 +290,7 @@ for (const extraArg of extraAssetArgs) {
 const manifest = {
 	version,
 	publishedAt: new Date().toISOString(),
-	...(notesArg ? { notes: notesArg } : {}),
+	notes: releaseNotes,
 	assets,
 };
 const manifestBytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
@@ -342,9 +359,7 @@ if (GITHUB_REPO && !DEPLOY_HOST) {
 	}
 	if (exists) {
 		run("gh", ["release", "upload", tag, ...assetPaths, "--clobber", "--repo", GITHUB_REPO]);
-		const editArgs = ["release", "edit", tag, "--draft=false", "--latest", "--repo", GITHUB_REPO];
-		if (notesArg) editArgs.push("--notes", notesArg);
-		run("gh", editArgs);
+		run("gh", ["release", "edit", tag, "--draft=false", "--latest", "--notes", releaseNotes, "--repo", GITHUB_REPO]);
 	} else {
 		// Create as a draft with every asset attached, then flip to published so
 		// clients polling /releases/latest/download/ never see a partial upload.
@@ -357,7 +372,7 @@ if (GITHUB_REPO && !DEPLOY_HOST) {
 			"--title",
 			`PiDesk ${tag}`,
 			"--notes",
-			notesArg || `PiDesk ${tag}`,
+			releaseNotes,
 			"--repo",
 			GITHUB_REPO,
 		]);
@@ -412,6 +427,9 @@ if (!verify(null, publishedManifest, publicKey, Buffer.from(publishedSignature, 
 const published = JSON.parse(publishedManifest.toString("utf8"));
 if (published.version !== version) {
 	throw new Error("Published manifest version does not match this release (cache or upload mismatch)");
+}
+if (published.notes !== releaseNotes) {
+	throw new Error("Published manifest release notes do not match this release");
 }
 for (const [assetKey, expectedAsset] of Object.entries(manifest.assets)) {
 	const publishedAsset = published.assets?.[assetKey];

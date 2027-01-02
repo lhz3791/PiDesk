@@ -82,12 +82,20 @@ principles before extending them.
 
 ## Releasing
 
-Publish only when requested. Set `version` and optional `notes` for the release
-and run the release script from the repository root.
+Publish only when requested. Release notes are mandatory and sourced from
+`CHANGELOG.md` (add a `## [<version>] - YYYY-MM-DD` section using `###`
+subheadings before bumping or tagging). Empty or placeholder notes fail both
+locally and in CI. Set `version` and run the release script from the repository root:
 
 ```bash
-npm run release:linux -- "${version:?Set version}" --notes "${notes:-}"
+npm run release:linux -- "${version:?Set version}"
 ```
+
+Pass `--notes` or `--notes-file` only when intentionally overriding `CHANGELOG.md`.
+
+- `scripts/release-notes.mjs` extracts and validates release notes from `CHANGELOG.md`
+  and is enforced by `scripts/release-desktop.mjs`, `scripts/merge-release-assets.mjs`,
+  and `.github/workflows/release.yml` (`prepare` fails fast before building).
 
 - `scripts/release-desktop.mjs` updates version files, builds the Tauri deb and signs
   the manifest. For a GitHub Releases feed (`https://github.com/<owner>/<repo>/releases/latest/download/latest.json`),

@@ -28,6 +28,8 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { validateReleaseNotes } from "./release-notes.mjs";
+
 const PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 const SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -146,11 +148,12 @@ export function mergeReleaseManifest({
 	if (!existing.assets || typeof existing.assets !== "object" || Array.isArray(existing.assets)) {
 		throw new Error("Existing release manifest is missing an assets map");
 	}
+	const notes = validateReleaseNotes(existing.notes, expectedVersion);
 
 	const merged = {
 		version: existing.version,
 		publishedAt: existing.publishedAt || new Date().toISOString(),
-		...(existing.notes ? { notes: existing.notes } : {}),
+		notes,
 		assets: {
 			...existing.assets,
 			...newAssets,
@@ -345,6 +348,9 @@ export async function runMergeReleaseAssets(argv = process.argv.slice(2)) {
 	const published = JSON.parse(publishedManifest.toString("utf8"));
 	if (published.version !== version) {
 		throw new Error(`Published manifest version (${published.version}) does not match ${version}`);
+	}
+	if (published.notes !== manifest.notes) {
+		throw new Error("Published manifest release notes do not match merged release");
 	}
 	for (const [assetKey, expectedAsset] of Object.entries(manifest.assets)) {
 		const publishedAsset = published.assets?.[assetKey];

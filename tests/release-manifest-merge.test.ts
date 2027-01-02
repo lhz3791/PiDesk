@@ -240,4 +240,43 @@ describe("merge-release-assets", () => {
 			),
 		).toThrow();
 	});
+
+	it("refuses to merge onto a signed manifest with missing or blank release notes", () => {
+		const fixture = setupFixture();
+		const manifest = JSON.parse(readFileSync(fixture.manifestFile, "utf8")) as Record<string, unknown>;
+
+		for (const badNotes of [undefined, "", "   "]) {
+			const updated = { ...manifest };
+			if (badNotes === undefined) delete updated.notes;
+			else updated.notes = badNotes;
+			const bytes = Buffer.from(`${JSON.stringify(updated, null, 2)}\n`);
+			writeFileSync(fixture.manifestFile, bytes);
+			writeFileSync(fixture.sigFile, `${fixture.keys.sign(bytes)}\n`);
+
+			expect(() =>
+				execFileSync(
+					"node",
+					[
+						MERGE_SCRIPT,
+						"v0.5.7",
+						"--mac-tar",
+						fixture.armTar,
+						"--manifest",
+						fixture.manifestFile,
+						"--signature",
+						fixture.sigFile,
+						"--config",
+						fixture.configFile,
+						"--out-dir",
+						fixture.outDir,
+						"--skip-deploy",
+					],
+					{
+						env: { ...process.env, PIDESK_UPDATE_PRIVATE_KEY: fixture.keyFile },
+						stdio: "pipe",
+					},
+				),
+			).toThrow();
+		}
+	});
 });
