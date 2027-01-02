@@ -7,6 +7,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useUiStore } from "../src/renderer/src/app/settings-store";
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
 import type { AgentEvent } from "@shared/protocol/types";
 
 import { formatRunClock, formatSeconds, runElapsedMs } from "../src/renderer/src/features/chat/lib/throughput";
@@ -33,11 +35,9 @@ beforeEach(() => {
 });
 
 async function freshStore() {
-	vi.resetModules();
-	const mod = await import("../src/renderer/src/app/store");
-	const { useUiStore } = await import("../src/renderer/src/app/settings-store");
+	resetPiStore();
 	useUiStore.setState({ locale: "en" });
-	const store = mod.usePiStore;
+	const store = usePiStore;
 	store.setState({ activeSessionKey: "k-a", activePath: "/a.jsonl", cwd: "/w", status: "ready" });
 	return store;
 }

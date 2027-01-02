@@ -66,6 +66,8 @@ rl.on("line", (line) => {
     send({ id: msg.id, result: { data: [
       { id: "gpt-test", model: "gpt-test", displayName: "GPT Test", serviceTiers: [{ id: "priority" }], defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }] }
     ] } });
+  } else if (msg.method === "accountSession/list") {
+    send({ id: msg.id, result: {} });
   } else if (msg.method === "account/read") {
     send({ id: msg.id, result: { requiresOpenaiAuth: true, account: { type: "apiKey" } } });
   } else if (msg.method === "thread/start") {

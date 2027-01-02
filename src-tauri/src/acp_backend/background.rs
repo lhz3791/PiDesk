@@ -355,9 +355,9 @@ fn poll_config() -> PollConfig {
 #[cfg(test)]
 fn poll_config() -> PollConfig {
     PollConfig {
-        quiet_before_poll_ms: 150,
-        min_poll: Duration::from_millis(80),
-        max_poll: Duration::from_millis(200),
-        sleep_step: Duration::from_millis(25),
+        quiet_before_poll_ms: 80,
+        min_poll: Duration::from_millis(40),
+        max_poll: Duration::from_millis(100),
+        sleep_step: Duration::from_millis(15),
     }
 }

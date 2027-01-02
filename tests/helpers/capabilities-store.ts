@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, vi } from "vitest";
+import { useUiStore } from "../../src/renderer/src/app/settings-store";
+import { resetPiStore, usePiStore } from "../../src/renderer/src/app/store";
 import { sessionState } from "./session";
 
 export const bridge = {
@@ -48,11 +50,9 @@ afterEach(() => {
 });
 
 export async function freshStore(streaming: boolean) {
-	vi.resetModules();
-	const mod = await import("../../src/renderer/src/app/store");
-	const { useUiStore } = await import("../../src/renderer/src/app/settings-store");
+	resetPiStore();
 	useUiStore.setState({ locale: "en" });
-	const store = mod.usePiStore;
+	const store = usePiStore;
 	bridge.getState.mockResolvedValue(sessionState("/a.jsonl", { isStreaming: streaming }));
 	store.setState({
 		status: "ready",

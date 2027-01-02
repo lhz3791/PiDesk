@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
+import { forgetSessionKey, forgetSessionPath } from "../src/renderer/src/features/chat/buffers";
 import type {
 	ModelSummary,
 	PiStatusPayload,
@@ -75,7 +77,7 @@ const bridge = {
 };
 
 beforeEach(() => {
-	vi.resetModules();
+	resetPiStore();
 	for (const fn of Object.values(bridge)) fn.mockClear();
 	bridge.getMessages.mockResolvedValue(history("live"));
 	bridge.getAvailableModels.mockResolvedValue(modelList);
@@ -88,7 +90,6 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 async function freshStore() {
-	const { usePiStore } = await import("../src/renderer/src/app/store");
 	usePiStore.setState({
 		cwd: "/w",
 		activeWorkspaceKey: "/w",
@@ -106,7 +107,6 @@ async function freshStore() {
 describe("session switch performance optimizations", () => {
 	it("preserves path-keyed preview across sessionKey rotation and clears it on failure or forget", async () => {
 		const store = await freshStore();
-		const { forgetSessionKey, forgetSessionPath } = await import("../src/renderer/src/features/chat/buffers");
 
 		bridge.switchSession.mockResolvedValueOnce(ready("k-b", "/w/b.jsonl", { transcript: history("from B") }));
 		await store.getState().switchSession("/w/b.jsonl");
@@ -197,6 +197,7 @@ describe("session switch performance optimizations", () => {
 			paint = callback;
 			return 1;
 		});
+		vi.stubGlobal("cancelAnimationFrame", () => {});
 		bridge.switchSession.mockResolvedValueOnce(ready("k-b", sessionB.path, { transcript: history("B") }));
 		const switching = store.getState().switchSession(sessionB.path);
 		expect(bridge.switchSession).toHaveBeenCalledWith(sessionB.path, "/w");

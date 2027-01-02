@@ -67,22 +67,26 @@ describe("resolvePiRuntime", () => {
 	 */
 	it("probes the CLI version once per path, however many folders it is used in", async () => {
 		const root = mkdtempSync(join(tmpdir(), "pidesk-runtime-"));
-		const probes = join(root, "probes.log");
-		const cli = join(root, "cli.js");
-		writeFileSync(cli, `require("node:fs").appendFileSync(${JSON.stringify(probes)}, "x"); console.log("pi 9.9.9");`);
+		try {
+			const probes = join(root, "probes.log");
+			const cli = join(root, "cli.js");
+			writeFileSync(cli, `require("node:fs").appendFileSync(${JSON.stringify(probes)}, "x"); console.log("pi 9.9.9");`);
 
-		const first = await resolvePiRuntime(root, cli);
-		const second = await resolvePiRuntime(join(root, "other"), cli);
+			const first = await resolvePiRuntime(root, cli);
+			const second = await resolvePiRuntime(join(root, "other"), cli);
 
-		expect(first.version).toBe("9.9.9");
-		expect(second.version).toBe("9.9.9");
-		expect(readFileSync(probes, "utf8")).toHaveLength(1);
+			expect(first.version).toBe("9.9.9");
+			expect(second.version).toBe("9.9.9");
+			expect(readFileSync(probes, "utf8")).toHaveLength(1);
 
-		// `pi update` can replace what a stable path points at, so an explicit
-		// refresh has to ask again.
-		forgetPiVersions();
-		await resolvePiRuntime(root, cli);
-		expect(readFileSync(probes, "utf8")).toHaveLength(2);
+			// `pi update` can replace what a stable path points at, so an explicit
+			// refresh has to ask again.
+			forgetPiVersions();
+			await resolvePiRuntime(root, cli);
+			expect(readFileSync(probes, "utf8")).toHaveLength(2);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 
 	it("discovers pi installed in a Windows-style global npm prefix on PATH", async () => {

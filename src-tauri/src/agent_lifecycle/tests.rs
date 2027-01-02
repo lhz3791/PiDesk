@@ -88,7 +88,7 @@ fn superseded_open_cleans_up_child_without_hijacking_active() -> Result<()> {
 require("node:readline").createInterface({input: process.stdin}).on("line", line => {
   const {id, method, params} = JSON.parse(line);
   if (!id) return;
-  const delay = method === "thread/resume" && params.threadId === "slow" ? 250 : 0;
+  const delay = method === "thread/resume" && params.threadId === "slow" ? 80 : 0;
   setTimeout(() => {
     const result = method === "initialize" ? {agentCapabilities: {}} :
       method === "thread/resume" ? {thread: {id: params.threadId, turns: []}} : {};
@@ -301,7 +301,7 @@ require("node:readline").createInterface({{input: process.stdin}}).on("line", li
     let gate = agents.detach_for_stop_locked(&holder);
     let agents_bg = agents.clone();
     let stopper = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(150));
+        thread::sleep(Duration::from_millis(50));
         agents_bg.finish_detached_stop(&holder, &gate);
     });
     let reopened = agents.open_with(

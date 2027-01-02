@@ -462,6 +462,12 @@ rl.on("line", (line) => {
     send({ id: msg.id, result: { codexHome: cwd } });
   } else if (msg.method === "model/list") {
     send({ id: msg.id, result: { data: [] } });
+  } else if (msg.method === "accountSession/list") {
+    send({ id: msg.id, result: { activeSessionId: "s1", sessions: [{ sessionId: "s1", isActive: true }] } });
+  } else if (msg.method === "account/read") {
+    send({ id: msg.id, result: { requiresOpenaiAuth: false, account: null } });
+  } else if (msg.method === "thread/delete" || msg.method === "thread/unsubscribe") {
+    send({ id: msg.id, result: {} });
   } else if (msg.method === "thread/start") {
     send({ id: msg.id, result: { thread: { id: `thr_fresh_${++seq}`, cwd, preview: "" }, model: "gpt-test", modelProvider: "openai" } });
   } else if (msg.method === "thread/resume") {

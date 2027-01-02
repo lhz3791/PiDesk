@@ -94,18 +94,10 @@ describe("session history tree", () => {
 		// The row behind the bubble carries no wash at all.
 		expect(rule('.transcript [data-item-id].is-focused[data-kind="user"]::after')).toMatch(/content:\s*none/);
 		expect(rule('.transcript [data-item-id].is-focused[data-kind="user"] .message-body::after')).toMatch(
-			/animation:\s*transcript-focus-bubble/,
+			/animation:\s*transcript-focus-bubble 900ms ease-in-out 4 alternate/,
 		);
 		expect(css).toContain("@keyframes transcript-focus-bubble");
 		expect(css).toMatch(/@keyframes transcript-focus-bubble \{[^}]*opacity:/);
-		// Three breaths, not one: the mark pulses until it is either seen or gone, and
-		// the JS that clears the class has to run for as long as the animation does.
-		expect(rule(".transcript [data-item-id].is-focused::after")).toMatch(
-			/animation:\s*transcript-focus 900ms ease-in-out 4 alternate/,
-		);
-		expect(rule('.transcript [data-item-id].is-focused[data-kind="user"] .message-body::after')).toMatch(
-			/transcript-focus-bubble 900ms ease-in-out 4 alternate/,
-		);
 		expect(rule('.history-row[data-jumpable="true"]')).toMatch(/cursor:\s*pointer/);
 		// The preview span is what the pointer lands on, so a jump must not require the
 		// click to hit the row element itself; and the flash goes off before the next

@@ -87,16 +87,12 @@ fn is_live_activity_filters_metadata_and_orphan_terminal_tools() {
 }
 
 #[cfg(unix)]
+#[cfg(test)]
 mod e2e {
     use super::*;
-    use crate::{
-        agent::{Agent, Agents},
-        backend::SessionBackend,
-        tools::Tools,
-    };
     use std::{fs, process::Command};
 
-    fn make_mock(dir: &Path, script: &str) -> Result<(PathBuf, Arc<Agents>, Arc<Agent>)> {
+    fn make_mock(dir: &Path, script: &str) -> Result<()> {
         let node = Command::new("node")
             .args(["-p", "process.execPath"])
             .output()?;
@@ -113,23 +109,7 @@ mod e2e {
             format!("exec \"{}\" mock.cjs acp", node_bin.display()),
         )?;
         fs::write(dir.join("mock.cjs"), script)?;
-        let agents = Agents::new(
-            Default::default(),
-            Arc::new(Tools::new(dir.into(), cli.clone())?),
-        );
-        let agent = Agent::for_test(
-            "oc".into(),
-            HarnessId::OpenCode,
-            dir.to_str().unwrap().into(),
-            json!({"executable": cli}),
-            None,
-        );
-        {
-            let mut book = agents.book.lock().unwrap();
-            book.active = agent.key();
-            book.list.insert(agent.key(), agent.clone());
-        }
-        Ok((cli, agents, agent))
+        Ok(())
     }
 
     fn wait_for(deadline_secs: u64, mut cond: impl FnMut() -> bool, msg: &str) -> Result<()> {
@@ -173,23 +153,28 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
     _meta:{steering:{supported:true}}
   }});
   if (method === "session/new") return send({id, result:{sessionId}});
+  if (method === "session/close") return send({id, result:{}});
   if (method === "session/prompt") {
     update({sessionUpdate:"agent_message_chunk", messageId:"m1", content:{type:"text", text:"waiting"}});
     send({id, result:{stopReason:"end_turn"}});
-    setTimeout(() => {
+    const sendMeta = setInterval(() => {
+      if (!fs.existsSync("send_meta")) return;
+      clearInterval(sendMeta);
       update({sessionUpdate:"usage_update", used:50, size:1000});
       fs.writeFileSync("meta_sent", "");
-    }, 60);
-    setTimeout(() => {
+    }, 10);
+    const sendBg = setInterval(() => {
+      if (!fs.existsSync("send_bg")) return;
+      clearInterval(sendBg);
       update({sessionUpdate:"agent_thought_chunk", messageId:"m2:reasoning:0", content:{type:"text", text:"thinking"}});
       update({sessionUpdate:"tool_call", toolCallId:"t1", name:"shell", rawInput:{cmd:"sleep 10"}});
       update({sessionUpdate:"agent_message_chunk", messageId:"m2", content:{type:"text", text:"still working"}});
       fs.writeFileSync("bg_sent", "");
-    }, 180);
+    }, 10);
   }
 });
 "#;
-        let (_cli, _agents, _agent) = make_mock(dir.path(), script)?;
+        make_mock(dir.path(), script)?;
         let index = Arc::new(SessionIndex::load(dir.path().join("idx.json")));
         let (backend, rx) = AcpBackend::spawn(
             HarnessId::OpenCode,
@@ -221,14 +206,21 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
             },
             "foreground prompt did not settle",
         )?;
-        assert_eq!(backend.state()?["isStreaming"], false);
+        // `agent_settled` is enqueued right before `streaming` flips to false.
+        wait_for(
+            5,
+            || backend.state().is_ok_and(|s| s["isStreaming"] == false),
+            "foreground prompt isStreaming stayed true",
+        )?;
 
         // Metadata-only update must not re-enter streaming.
+        fs::write(dir.path().join("send_meta"), "")?;
         wait_for(5, || dir.path().join("meta_sent").exists(), "meta not sent")?;
-        thread::sleep(Duration::from_millis(40));
+        thread::sleep(Duration::from_millis(25));
         assert_eq!(backend.state()?["isStreaming"], false);
 
         // Unsolicited background updates must emit agent_start + turn_start and keep isStreaming true.
+        fs::write(dir.path().join("send_bg"), "")?;
         wait_for(5, || dir.path().join("bg_sent").exists(), "bg not sent")?;
         wait_for(
             5,
@@ -254,7 +246,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
         }
 
         // While session.get reports busy, isStreaming must remain true past poll ticks.
-        thread::sleep(Duration::from_millis(400));
+        thread::sleep(Duration::from_millis(160));
         assert_eq!(backend.state()?["isStreaming"], true);
 
         // Once session.get reports idle + succeeded, background turn settles and persists messages.
@@ -334,7 +326,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
   }
 });
 "#;
-        let (_cli, _agents, _agent) = make_mock(dir.path(), script)?;
+        make_mock(dir.path(), script)?;
         let index = Arc::new(SessionIndex::load(dir.path().join("idx.json")));
         let (backend, rx) = AcpBackend::spawn(
             HarnessId::OpenCode,
@@ -430,13 +422,14 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
     }
     return send({id, result:{outcome:"promptRequired", reason:"noRunningTurn"}});
   }
+  if (method === "session/close") return send({id, result:{}});
   if (method === "session/prompt") {
     update({sessionUpdate:"agent_message_chunk", messageId:"fg", content:{type:"text", text:"started fresh"}});
     return send({id, result:{stopReason:"end_turn"}});
   }
 });
 "#;
-        let (_cli, _agents, _agent) = make_mock(dir.path(), script)?;
+        make_mock(dir.path(), script)?;
         let index = Arc::new(SessionIndex::load(dir.path().join("idx.json")));
         let (backend, rx) = AcpBackend::spawn(
             HarnessId::OpenCode,

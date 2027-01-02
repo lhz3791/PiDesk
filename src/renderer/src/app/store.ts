@@ -16,14 +16,23 @@ import { createSplitActions } from "../features/split/state";
 import { tauriCore } from "./bridge-tauri";
 import type { StoreApi } from "./store-api";
 import { missingRuntimePatch, reportOpenFailure } from "./session-failure";
-import { openWorkspaceSession, switchSavedSession } from "./session-switch";
+import { clearInFlightSwitches, openWorkspaceSession, switchSavedSession } from "./session-switch";
 import { restartAgent } from "./restart-agent";
 import { DEFAULT_CHARS_PER_TOKEN } from "../features/chat/model";
 import { createKernelSetupActions } from "../features/settings/state";
 import { createChatActions } from "../features/chat/state";
+import { resetChatThrottles } from "../features/chat/events";
 import { createExtensionActions } from "../features/dialogs/state";
-import { forgetSessionPath, markSessionUsed, restoredPane, savePane } from "../features/chat/buffers";
-import { invalidateDetailsCache, refreshSessionDetails, setCachedDetails } from "./details-cache";
+import {
+	forgetAllSessions,
+	forgetSessionPath,
+	markSessionUsed,
+	restoredPane,
+	savePane,
+} from "../features/chat/buffers";
+import { clearDetailsCache, invalidateDetailsCache, refreshSessionDetails, setCachedDetails } from "./details-cache";
+import { beginPreviewRead } from "./preview-sequence";
+import { resetUiStore } from "./settings-store";
 import {
 	adoptBootstrap,
 	applyStatusUpdate,
@@ -37,16 +46,11 @@ import {
 	type StartupResumeRef,
 } from "./store-lifecycle";
 
-/**
- * Startup is idempotent: React StrictMode mounts effects twice in development,
- * and subscribing twice would deliver every event (and append every transcript
- * item) twice.
- */
+/** Startup is idempotent so React StrictMode double-mounts never subscribe twice. */
 let initializePromise: Promise<void> | undefined;
 let bridgeListenersAttached = false;
 /** The deferred resume of an adopted connection whose later boot failure should fall back once. */
 const startupRef: StartupResumeRef = { resume: undefined, fallbackUsed: false };
-
 /** Incremented per activation so an out-of-order start cannot steal the UI. */
 let activationSequence = 0;
 let stateReadSequence = 0;
@@ -168,8 +172,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 					// view that no longer exists.
 					runningSessions: runningSessionsFrom(bootstrap.runningSessions),
 				});
-				// The background folders are not on screen, but their switcher rows
-				// need a listing to say whether a run is waiting there.
+				// The background folders still need a listing to show waiting runs.
 				for (const entry of list) {
 					if (entry.key !== activeWorkspaceKey) void get().refreshWorkspaceSessions(entry.key);
 				}
@@ -271,25 +274,18 @@ export const usePiStore = create<PiStore>((set, get) => {
 		},
 
 		async handleSessionOpen(payload) {
-			// A status for the view already on screen needs no second activation; its
-			// own status/event handlers keep it current.
-			if (!payload.sessionKey || payload.status === "error") return;
-			if (payload.sessionKey === get().activeSessionKey) return;
-			// This view is now following a peer, so any local open still in flight is
-			// stale and must not take the screen back when its answer arrives.
+			if (!payload.sessionKey || payload.status === "error" || payload.sessionKey === get().activeSessionKey) return;
+			// Following a peer supersedes any local open still in flight.
 			startupRef.resume = undefined;
 			activationSequence += 1;
 			const cwd = payload.cwd ?? get().cwd;
 			const workspaceChanged = cwd !== get().cwd;
 			await commitOpen(api, payload, { cwd, workspaceChanged, requestedPath: payload.sessionPath });
 			if (payload.dormant && payload.sessionKey && payload.sessionPath) {
-				// Adopting a dormant view makes this window the one that can wake it, so a
-				// boot failure has to fall back to a fresh session here.
 				startupRef.resume = { key: payload.sessionKey, cwd };
 				startupRef.fallbackUsed = false;
 			}
-			// A `starting` answer skips commitOpen's refresh, yet a workspace change
-			// already dropped the old listing; the new one is needed now.
+			// A `starting` answer skips commitOpen's refresh, yet a workspace change already cleared the list.
 			if (workspaceChanged) void get().refreshSessions();
 		},
 
@@ -353,17 +349,13 @@ export const usePiStore = create<PiStore>((set, get) => {
 		openWorkspaceSession: (key, path) => openWorkspaceSession(api, key, path),
 
 		async switchSession(path, options) {
-			// A pane of another project opens in that project; a row of the open
-			// folder keeps the current cwd.
 			const cwd = options?.cwd ?? get().cwd;
-			// Clicking a session that a pane already shows is a focus request: the
-			// pane swaps with the main column instead of opening a duplicate view.
+			// Clicking a session already shown in a split pane focuses that pane instead.
 			if (!options?.fromSplit && get().extraPanes.some((pane) => pane.path === path)) {
 				await get().focusSplitPane(path);
 				return;
 			}
 			startupRef.resume = undefined;
-			// Ignore a double click or a request to reopen the session already on screen.
 			if (path === (get().opening?.path ?? get().activePath)) {
 				if (!get().opening && get().sessionPreview?.locked) get().closeSessionPreview();
 				return;
@@ -376,9 +368,7 @@ export const usePiStore = create<PiStore>((set, get) => {
 		},
 
 		async refreshState() {
-			// An RPC answer describes the session that was active when it was sent. A
-			// switch started while it was in flight must not let the old state overwrite
-			// the session the user is now looking at (see refreshDetails/refreshStats).
+			// Guard against stale RPC replies overwriting a newer session or state event.
 			const request = activationSequence;
 			const read = ++stateReadSequence;
 			const { activeSessionKey: key, session: before } = get();
@@ -392,8 +382,6 @@ export const usePiStore = create<PiStore>((set, get) => {
 				]);
 				if (!current()) return;
 				setCachedDetails(get().activeHarness, get().cwd, { model: session.model, models, thinkingLevels });
-				// A lifecycle event may have overtaken get_state while the model list
-				// was loading. Never let the older answer hide the stop button.
 				set((state) => ({
 					...(state.session === before
 						? {
@@ -494,3 +482,19 @@ export const usePiStore = create<PiStore>((set, get) => {
 		},
 	};
 });
+
+// Reset module-level and Zustand state between tests without reloading modules.
+export function resetPiStore(): void {
+	initializePromise = undefined;
+	bridgeListenersAttached = false;
+	startupRef.resume = undefined;
+	startupRef.fallbackUsed = false;
+	activationSequence = stateReadSequence = statsReadSequence = 0;
+	forgetAllSessions();
+	resetChatThrottles();
+	clearDetailsCache();
+	beginPreviewRead();
+	clearInFlightSwitches();
+	resetUiStore();
+	usePiStore.setState(usePiStore.getInitialState(), true);
+}

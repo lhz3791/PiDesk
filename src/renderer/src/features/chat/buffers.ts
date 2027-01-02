@@ -5,7 +5,7 @@ import {
 	forgetBackgroundSampler,
 	measureBackgroundRate as sampleBackgroundRate,
 } from "./lib/background-rate";
-import { forgetQueueSession } from "./lib/queue";
+import { clearQueueImages, forgetQueueSession } from "./lib/queue";
 import {
 	clearPathSnapshots,
 	deletePathSnapshot,
@@ -373,14 +373,15 @@ export function forgetSessionKey(key: string): void {
 /** Drops every buffered view; used when the workspace bootstrap changes wholesale. */
 export function forgetAllSessions(): void {
 	stopReplay();
-	clearPathSnapshots();
 	replayedThrough.clear();
 	const keys = new Set([...sessionSnapshots.keys(), ...sessionBuffers.keys()]);
 	for (const key of keys) forgetSessionKey(key);
 	sessionSnapshots.clear();
 	sessionBuffers.clear();
 	overflowingSessions.clear();
+	clearPathSnapshots();
 	clearBackgroundSamplers();
+	clearQueueImages();
 }
 
 export function measureBackgroundRate(event: AgentEvent, now: number): void {

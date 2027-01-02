@@ -185,3 +185,8 @@ async function persist(
 		// The optimistic value stays on screen; the next launch uses the old one.
 	}
 }
+
+export function resetUiStore(): void {
+	appearanceListenerAttached = false;
+	useUiStore.setState(useUiStore.getInitialState(), true);
+}

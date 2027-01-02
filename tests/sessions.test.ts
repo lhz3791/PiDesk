@@ -1,13 +1,43 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Keep session deletion tests fast and out of the user's real OS Trash.
+let trashFallback = false;
+vi.mock("node:child_process", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:child_process")>();
+	return {
+		...actual,
+		execFile(file: string, args: readonly string[], optionsOrCb: unknown, maybeCb?: unknown) {
+			const cb = (typeof optionsOrCb === "function" ? optionsOrCb : maybeCb) as (
+				error: Error | null,
+				stdout?: string,
+				stderr?: string,
+			) => void;
+			if (file === "trash") {
+				const target = args.at(-1);
+				if (trashFallback || !target) {
+					cb(Object.assign(new Error("trash unavailable"), { code: "ENOENT" }));
+					return {} as ReturnType<typeof actual.execFile>;
+				}
+				const trashDir = join(process.env.PI_AGENT_DIR!, ".test-trash");
+				mkdirSync(trashDir, { recursive: true });
+				renameSync(target, join(trashDir, `${Date.now()}-${Math.random().toString(36).slice(2)}-${basename(target)}`));
+				cb(null, "", "");
+				return {} as ReturnType<typeof actual.execFile>;
+			}
+			return actual.execFile(file, args, optionsOrCb as never, maybeCb as never);
+		},
+	};
+});
+
+import * as sessionsModule from "../src/main/features/sessions/sessions";
 
 // The sessions module reads PI_AGENT_DIR lazily, so the env var can point each
-// test at its own sandbox before anything is imported.
+// test at its own sandbox.
 let agentDir: string;
-let sessionsModule: typeof import("../src/main/features/sessions/sessions");
 
 function writeSession(dirName: string, fileName: string, lines: string[]): string {
 	const dir = join(agentDir, "sessions", dirName);
@@ -38,10 +68,10 @@ function userMessage(text: string): string {
 	});
 }
 
-beforeEach(async () => {
+beforeEach(() => {
+	trashFallback = false;
 	agentDir = mkdtempSync(join(tmpdir(), "pidesk-sessions-"));
 	process.env.PI_AGENT_DIR = agentDir;
-	sessionsModule = await import("../src/main/features/sessions/sessions");
 });
 
 afterEach(() => {
@@ -270,7 +300,15 @@ describe("deletePiSessions", () => {
 		const result = await sessionsModule.deletePiSessions([path, path]);
 
 		expect(result.deleted).toEqual([path]);
-		expect(result.movedToTrash + result.permanentlyDeleted).toBe(1);
+		expect(result.movedToTrash).toBe(1);
+		expect(result.permanentlyDeleted).toBe(0);
+
+		const fallback = writeSession(dir, "fallback.jsonl", [header("/work/demo")]);
+		trashFallback = true;
+		const permanent = await sessionsModule.deletePiSessions([fallback]);
+		expect(permanent.deleted).toEqual([fallback]);
+		expect(permanent.movedToTrash).toBe(0);
+		expect(permanent.permanentlyDeleted).toBe(1);
 	});
 
 	it("continues the batch when one path fails validation", async () => {

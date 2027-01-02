@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
+import { translate } from "../src/renderer/src/i18n/messages";
 import type { BootstrapPayload, PiStatusPayload, SessionSummary, StartOptions } from "../src/shared/protocol/types";
 
 const newest: SessionSummary = {
@@ -95,7 +97,7 @@ const adoptedHost: BootstrapPayload = {
 };
 
 beforeEach(() => {
-	vi.resetModules();
+	resetPiStore();
 	for (const fn of Object.values(bridge)) fn.mockReset();
 	bridge.onStatus.mockReturnValue(() => () => {});
 	bridge.onEvent.mockReturnValue(() => () => {});
@@ -117,7 +119,6 @@ beforeEach(() => {
 /** Launches the app into a blank chat, then moves it to another agent host. */
 async function adoptHost() {
 	bridge.getBootstrap.mockResolvedValue({ cwd: "/w", sessions: [], platform: "linux" });
-	const { usePiStore } = await import("../src/renderer/src/app/store");
 	await usePiStore.getState().initialize();
 	// The launch itself opened a blank session of its own.
 	expect(bridge.start).toHaveBeenLastCalledWith({ cwd: "/w" });
@@ -162,8 +163,7 @@ describe("deferred resume", () => {
 		expect(state.session?.sessionFile).toBe(newest.path);
 	});
 
-	it("wakes on the first pointer or key press, not on scrolling", async () => {
-		await adoptHost();
+	it("wakes on the first pointer or key press, not on scrolling", () => {
 		// The wiring is a source rule: App listens for pointerdown and keydown
 		// while dormant — wheel events (reading the transcript) are deliberately
 		// absent, or merely scrolling would cost a pi process.
@@ -174,8 +174,7 @@ describe("deferred resume", () => {
 		expect(effect).not.toContain('addEventListener("wheel"');
 	});
 
-	it("lets a first press on new session replace the resume instead of waking it", async () => {
-		await adoptHost();
+	it("lets a first press on new session replace the resume instead of waking it", () => {
 		const app = readFileSync("src/renderer/src/app/App.tsx", "utf8");
 		const group = readFileSync("src/renderer/src/features/sessions/components/ProjectGroup.tsx", "utf8");
 		// The press starts a session of its own, so the wake must stand aside: booting
@@ -188,8 +187,7 @@ describe("deferred resume", () => {
 		expect(group).toContain('data-new-session="true"');
 	});
 
-	it("labels the dormant pill in both languages", async () => {
-		const { translate } = await import("../src/renderer/src/i18n/messages");
+	it("labels the dormant pill in both languages", () => {
 		expect(translate("zh", "status.dormant")).toBe("待命");
 		expect(translate("en", "status.dormant")).toBe("standby");
 	});

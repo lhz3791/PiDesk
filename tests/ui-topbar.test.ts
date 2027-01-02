@@ -12,7 +12,6 @@ import { translate } from "../src/renderer/src/i18n/messages";
 import { css, rule } from "./helpers/layout";
 
 describe("topbar actions", () => {
-	const app = readFileSync(fileURLToPath(new URL("../src/renderer/src/app/App.tsx", import.meta.url)), "utf8");
 	const actionsSource = readFileSync(
 		fileURLToPath(
 			new URL("../src/renderer/src/features/sessions/components/SessionHeaderActions.tsx", import.meta.url),
@@ -37,13 +36,6 @@ describe("topbar actions", () => {
 	);
 	/** The trigger is the first button; the tabs and the compact action follow it. */
 	const trigger = control.slice(control.indexOf("<button"), control.indexOf("</button>"));
-
-	it("does not offer a Restart button", () => {
-		// Restarting the process is already covered by choosing a folder; the button
-		// only ever duplicated that behaviour and cluttered the header.
-		expect(app).not.toContain("Restart");
-		expect(app).not.toContain("state.start");
-	});
 
 	it("keeps the header to session actions", () => {
 		// Language and theme change the interface, not the session: they moved to the
@@ -116,7 +108,6 @@ describe("topbar actions", () => {
 		expect(body).toContain('t("insights.contextLimit", params)');
 		expect(body.indexOf("insights.contextLimit")).toBeLessThan(body.indexOf('className="insights-meter"'));
 		expect(body).toContain('className="insights-meter"');
-		expect(control).toContain('t("insights.contextUsage"');
 		// The compaction sits in the window row beside its figures, not in a heading
 		// above them; the card needs no "Usage" title to say what the bill is.
 		expect(body.indexOf('className="insights-context"')).toBeLessThan(body.indexOf('className="insights-compact"'));

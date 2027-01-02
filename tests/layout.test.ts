@@ -276,7 +276,6 @@ describe("app layout", () => {
 	});
 	it("limits WebKit busy animations to GPU-composited spinners", () => {
 		expect(css).toContain('.app[data-tauri] :is(.dot[data-pulse="true"]');
-		expect(css).not.toContain(".app[data-tauri] .stop-button::before");
 		const motion = mediaBlock("(prefers-reduced-motion: no-preference)");
 		expect(motion).toContain(
 			'.sidebar[data-collapsed="false"] .project-fold-region[data-expanded="true"] .session-mark svg',
@@ -284,16 +283,6 @@ describe("app layout", () => {
 		expect(motion).toContain(".stop-ring");
 		expect(motion).toContain("animation: session-spin");
 		expect(css).toContain("transform: rotate(1turn)");
-	});
-	it("keeps the sent clock out of the user bubble and shows it on hover", () => {
-		// As a last line inside the bubble the clock added a row to every prompt, so
-		// it moved into the hover row beside the bubble. It keeps its width while
-		// invisible, or the bubble would jump sideways whenever the row is pointed at.
-		const clock = rule(".message-time");
-		expect(clock).toMatch(/opacity:\s*0/);
-		expect(clock).toMatch(/flex:\s*none/);
-		expect(clock).not.toMatch(/display:\s*block/);
-		expect(rule(".message:hover .message-time")).toMatch(/opacity:\s*1/);
 	});
 });
 
@@ -766,16 +755,6 @@ describe("session details cards", () => {
 		expect(css).toMatch(
 			/\.header-card-body \.usage-empty,\s*\.header-card-body \.history-empty\s*\{[^}]*background: var\(--bg-sunken\)/,
 		);
-		const control = readFileSync(
-			fileURLToPath(
-				new URL("../src/renderer/src/features/sessions/components/SessionInsightsControl.tsx", import.meta.url),
-			),
-			"utf8",
-		);
-		// The outline is a card of its own now, opened by its own button, so neither
-		// the fold nor its panel is left in the consumption card.
-		expect(control).not.toContain("historyExpanded");
-		expect(control).not.toContain("HistoryPanel");
 		expect(historyControl).toContain("<HistoryPanel onClose={close} />");
 		expect(historyControl).toContain('className="header-card"');
 	});

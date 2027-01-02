@@ -6,10 +6,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@shared/protocol/types", async () => {
-	const actual = await vi.importActual<typeof import("../src/shared/protocol/types")>("@shared/protocol/types");
-	return actual;
-});
+import { useUiStore } from "../src/renderer/src/app/settings-store";
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
 
 const sessions = [
 	{
@@ -127,12 +125,10 @@ beforeEach(() => {
 });
 
 async function freshStore() {
-	vi.resetModules();
-	const mod = await import("../src/renderer/src/app/store");
+	resetPiStore();
 	// Notices are translated; pin the language so the copy is deterministic.
-	const { useUiStore } = await import("../src/renderer/src/app/settings-store");
 	useUiStore.setState({ locale: "en" });
-	const store = mod.usePiStore;
+	const store = usePiStore;
 	store.setState({
 		sessions,
 		archivedSessions: [],

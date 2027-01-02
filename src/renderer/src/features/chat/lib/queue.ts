@@ -56,3 +56,7 @@ export function alignQueueKind(
 export function forgetQueueSession(sessionKey: string): void {
 	pending = pending.filter((entry) => entry.sessionKey !== sessionKey);
 }
+
+export function clearQueueImages(): void {
+	pending = [];
+}

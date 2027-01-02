@@ -21,6 +21,8 @@ import {
 	mergeRecentWorkspaces,
 	resolveWorkspacePath,
 } from "../src/main/features/workspace/workspace";
+import { useUiStore } from "../src/renderer/src/app/settings-store";
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
 import type { OpenWorkspace, PiStatusPayload, SessionSummary } from "../src/shared/protocol/types";
 import { sessionState } from "./helpers/session";
 import { emptyWorkspaceView } from "../src/renderer/src/features/workspace/model";
@@ -251,11 +253,9 @@ beforeEach(() => {
 });
 
 async function freshStore() {
-	vi.resetModules();
-	const mod = await import("../src/renderer/src/app/store");
-	const { useUiStore } = await import("../src/renderer/src/app/settings-store");
+	resetPiStore();
 	useUiStore.setState({ locale: "en" });
-	const store = mod.usePiStore;
+	const store = usePiStore;
 	store.setState({
 		cwd: "/w-a",
 		activeSessionKey: "k-a",
@@ -281,7 +281,6 @@ describe("openWorkspace", () => {
 
 	it("inherits the active harness in a new folder even when the startup default differs", async () => {
 		const store = await freshStore();
-		const { useUiStore } = await import("../src/renderer/src/app/settings-store");
 		useUiStore.setState({ loaded: true, defaultHarness: "pi" });
 		store.setState({ activeHarness: "codex", activePath: "acp://codex/active" });
 		bridge.start.mockResolvedValue({ ...ready("/w-b", "k-b", "acp://codex/new"), harnessId: "codex" });
@@ -335,11 +334,9 @@ describe("openWorkspace", () => {
 
 /** A store that already has two folders open, with A on screen. */
 async function multiStore() {
-	vi.resetModules();
-	const mod = await import("../src/renderer/src/app/store");
-	const { useUiStore } = await import("../src/renderer/src/app/settings-store");
+	resetPiStore();
 	useUiStore.setState({ locale: "en" });
-	const store = mod.usePiStore;
+	const store = usePiStore;
 	const a1 = summary("/w-a", "/w-a/s1.jsonl");
 	const b1 = summary("/w-b", "/w-b/s1.jsonl");
 	store.setState({

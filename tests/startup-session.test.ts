@@ -1,6 +1,8 @@
 /** Startup follows work in progress and otherwise leaves saved history in the rail. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { visibleHarnessName } from "../src/renderer/src/app/session-harness";
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
 import type {
 	AgentEvent,
 	PiStatusPayload,
@@ -129,8 +131,7 @@ beforeEach(() => {
 async function initializeWith(sessions: SessionSummary[]) {
 	bridge.getBootstrap.mockResolvedValue({ cwd: "/w", sessions, platform: "linux" });
 	bridge.listSessions.mockResolvedValue(sessions);
-	vi.resetModules();
-	const { usePiStore } = await import("../src/renderer/src/app/store");
+	resetPiStore();
 	await usePiStore.getState().initialize();
 	return usePiStore;
 }
@@ -149,9 +150,7 @@ describe("startup session", () => {
 			runtimeMissing: true,
 		});
 		bridge.listSessions.mockResolvedValue([]);
-		vi.resetModules();
-		const { usePiStore } = await import("../src/renderer/src/app/store");
-		const { visibleHarnessName } = await import("../src/renderer/src/app/session-harness");
+		resetPiStore();
 		const names = new Set([visibleHarnessName(usePiStore.getState())]);
 		expect(names).toEqual(new Set([undefined]));
 		const stop = usePiStore.subscribe((state) => names.add(visibleHarnessName(state)));
@@ -217,8 +216,7 @@ describe("startup session", () => {
 			activeView,
 		});
 		bridge.listSessions.mockResolvedValue([]);
-		vi.resetModules();
-		const { usePiStore } = await import("../src/renderer/src/app/store");
+		resetPiStore();
 		const names = new Set<string>();
 		const stop = usePiStore.subscribe((state) => names.add(state.activeHarness));
 		await usePiStore.getState().initialize();
@@ -284,8 +282,7 @@ describe("startup session", () => {
 		};
 		bridge.getBootstrap.mockResolvedValue({ cwd: "/w", sessions: [newest, older], platform: "linux", activeView });
 		bridge.listSessions.mockResolvedValue([newest, older]);
-		vi.resetModules();
-		const { usePiStore } = await import("../src/renderer/src/app/store");
+		resetPiStore();
 
 		await usePiStore.getState().initialize();
 
@@ -308,8 +305,7 @@ describe("startup session", () => {
 			runningSessions: [older.path],
 		});
 		bridge.listSessions.mockResolvedValue([newest, older]);
-		vi.resetModules();
-		const { usePiStore } = await import("../src/renderer/src/app/store");
+		resetPiStore();
 
 		await usePiStore.getState().initialize();
 
@@ -380,8 +376,7 @@ describe.each([
 			...options,
 		});
 		bridge.listSessions.mockResolvedValue([]);
-		vi.resetModules();
-		const { usePiStore } = await import("../src/renderer/src/app/store");
+		resetPiStore();
 		await usePiStore.getState().initialize();
 		return usePiStore;
 	}

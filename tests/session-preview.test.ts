@@ -4,6 +4,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useUiStore } from "../src/renderer/src/app/settings-store";
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
+
 const summary = {
 	path: "/s/archived.jsonl",
 	id: "archived",
@@ -60,12 +63,10 @@ beforeEach(() => {
 });
 
 async function freshStore() {
-	vi.resetModules();
-	const mod = await import("../src/renderer/src/app/store");
+	resetPiStore();
 	// Notices are translated; pin the language so the copy is deterministic.
-	const { useUiStore } = await import("../src/renderer/src/app/settings-store");
 	useUiStore.setState({ locale: "en" });
-	const store = mod.usePiStore;
+	const store = usePiStore;
 	store.setState({
 		cwd: "",
 		items: [],

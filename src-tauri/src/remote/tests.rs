@@ -139,7 +139,14 @@ fn remote_pairing_handshake_and_ping_over_relay() {
         .spawn()
         .expect("spawn pidesk-relay");
     let relay_url = format!("ws://127.0.0.1:{port}");
-    thread::sleep(Duration::from_millis(200));
+    let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+    let ready = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < ready {
+        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(50)).is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
 
     let dir = tempfile::tempdir().unwrap();
     let host = RemoteHost::load(dir.path().to_path_buf(), Events::default()).unwrap();
@@ -155,7 +162,7 @@ fn remote_pairing_handshake_and_ping_over_relay() {
 
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline && host.status()["relayState"] != "connected" {
-        thread::sleep(Duration::from_millis(50));
+        thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(host.status()["relayState"], "connected");
 

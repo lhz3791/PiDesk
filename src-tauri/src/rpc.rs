@@ -374,7 +374,11 @@ impl Rpc {
         Ok(())
     }
     pub fn probe(&self) -> Result<Value> {
-        self.timed_request(json!({"type":"get_state"}), Duration::from_secs(2))
+        #[cfg(not(test))]
+        const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+        #[cfg(test)]
+        const PROBE_TIMEOUT: Duration = Duration::from_millis(250);
+        self.timed_request(json!({"type":"get_state"}), PROBE_TIMEOUT)
     }
     // A saved report can fall back to the JSONL if the response exceeds
     // the frame budget (the on-disk byte count is only an estimate).

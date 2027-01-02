@@ -3,6 +3,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useUiStore } from "../src/renderer/src/app/settings-store";
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
 import { isPiMissingError, PI_CLI_MISSING_MESSAGE } from "../src/shared/domain/runtime";
 
 import { sessionState } from "./helpers/session";
@@ -79,11 +81,7 @@ beforeEach(() => {
 });
 
 async function freshStore() {
-	vi.resetModules();
-	const [{ usePiStore }, { useUiStore }] = await Promise.all([
-		import("../src/renderer/src/app/store"),
-		import("../src/renderer/src/app/settings-store"),
-	]);
+	resetPiStore();
 	useUiStore.setState({ locale: "zh" });
 	return usePiStore;
 }

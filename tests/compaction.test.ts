@@ -10,6 +10,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useUiStore } from "../src/renderer/src/app/settings-store";
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
 import { classifyCompactionFailure } from "../src/shared/domain/compaction";
 import type { AgentEvent, SessionState } from "../src/shared/protocol/types";
 
@@ -49,11 +51,9 @@ afterEach(() => {
 });
 
 async function freshStore() {
-	vi.resetModules();
-	const mod = await import("../src/renderer/src/app/store");
-	const { useUiStore } = await import("../src/renderer/src/app/settings-store");
+	resetPiStore();
 	useUiStore.setState({ locale: "en" });
-	const store = mod.usePiStore;
+	const store = usePiStore;
 	store.setState({
 		cwd: "/w",
 		activeSessionKey: "k-a",

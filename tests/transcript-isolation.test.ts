@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
 import type { PiStatusPayload, TranscriptMessage } from "../src/shared/protocol/types";
 import { sessionState } from "./helpers/session";
 
@@ -34,7 +35,7 @@ function ready(path: string): PiStatusPayload {
 const getMessages = vi.fn<(key: string) => Promise<TranscriptMessage[]>>();
 
 beforeEach(() => {
-	vi.resetModules();
+	resetPiStore();
 	getMessages.mockReset();
 	const empty = async () => [];
 	vi.stubGlobal("window", {
@@ -54,7 +55,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 async function openWithPendingRead() {
-	const { usePiStore: store } = await import("../src/renderer/src/app/store");
+	const store = usePiStore;
 	store.setState({ cwd: "/w" });
 	let resolve!: (messages: TranscriptMessage[]) => void;
 	const pending = new Promise<TranscriptMessage[]>((done) => {

@@ -393,7 +393,7 @@ mod tests {
             "test",
             "",
             &AtomicBool::new(false),
-            Duration::from_millis(250),
+            Duration::from_millis(80),
         );
         server.join().unwrap();
         assert_eq!(result.unwrap_err().to_string(), "Relay heartbeat timed out");

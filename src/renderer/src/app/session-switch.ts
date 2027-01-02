@@ -75,6 +75,10 @@ function previewLocked(api: StoreApi, path: string, cwd: string, message?: strin
 
 const inFlight = new Set<Promise<PiStatusPayload>>();
 
+export function clearInFlightSwitches(): void {
+	inFlight.clear();
+}
+
 export async function switchSavedSession(
 	api: StoreApi,
 	path: string,

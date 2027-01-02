@@ -7,6 +7,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useUiStore } from "../src/renderer/src/app/settings-store";
+import { resetPiStore, usePiStore } from "../src/renderer/src/app/store";
 import type { AgentEvent, PiStatusPayload, SessionSummary } from "../src/shared/protocol/types";
 import { emptyWorkspaceView } from "../src/renderer/src/features/workspace/model";
 import { sessionState } from "./helpers/session";
@@ -74,11 +76,9 @@ beforeEach(() => {
 });
 
 async function freshStore() {
-	vi.resetModules();
-	const mod = await import("../src/renderer/src/app/store");
-	const { useUiStore } = await import("../src/renderer/src/app/settings-store");
+	resetPiStore();
 	useUiStore.setState({ locale: "en" });
-	const store = mod.usePiStore;
+	const store = usePiStore;
 	bridge.getState.mockImplementation(async () =>
 		sessionState(store.getState().activeSessionKey === "k-new" ? "/s/new.jsonl" : "/s/a.jsonl"),
 	);
@@ -98,7 +98,6 @@ async function freshStore() {
 describe("new session limit", () => {
 	it("keeps the composer's harness across new chats without changing the global default", async () => {
 		const store = await freshStore();
-		const { useUiStore } = await import("../src/renderer/src/app/settings-store");
 		const path = "acp://opencode/first";
 		bridge.newSession.mockResolvedValueOnce({ ...ready("oc", path), harnessId: "opencode" });
 		const switching = store.getState().newSession({ harnessId: "opencode" });

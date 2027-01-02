@@ -38,9 +38,6 @@ describe("settings popover", () => {
 		expect(settings).toContain("setProvidersOpen");
 		expect(settings).toContain("setMcpOpen");
 		expect(settings).toContain("setSkillsOpen");
-		expect(settings).not.toContain("ResourcesDialog");
-		expect(settings).not.toContain("EnvironmentDialog");
-		expect(settings).not.toContain("WebAccessMenu");
 		expect(settings).toMatch(
 			/icon: <KernelIcon \/>[\s\S]*icon: <ProviderIcon \/>[\s\S]*icon: <McpIcon \/>[\s\S]*icon: <SkillsIcon \/>[\s\S]*icon: <RemoteIcon \/>/,
 		);

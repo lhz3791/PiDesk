@@ -3,6 +3,11 @@ use crate::acp_backend::{ActiveTurn, BridgeItem};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::Weak;
 
+#[cfg(not(test))]
+const STEP_DEBOUNCE: Duration = Duration::from_millis(250);
+#[cfg(test)]
+const STEP_DEBOUNCE: Duration = Duration::from_millis(50);
+
 const TIMEOUT: Duration = Duration::from_millis(1500);
 
 impl OpenCode {
@@ -62,7 +67,7 @@ impl OpenCode {
             let mut next_read = Instant::now();
             while rx.recv().is_ok() {
                 // Allow OpenCode to persist the tokens after announcing a tool.
-                let until = next_read.max(Instant::now() + Duration::from_millis(250));
+                let until = next_read.max(Instant::now() + STEP_DEBOUNCE);
                 while let Some(wait) = until.checked_duration_since(Instant::now()) {
                     match rx.recv_timeout(wait) {
                         Ok(()) => continue,
@@ -219,6 +224,12 @@ require("node:readline").createInterface({input:process.stdin}).on("line",line=>
     assert_eq!(live, backend.get_stats()?);
     backend.abort()?;
     receive("agent_settled")?;
+    // `agent_settled` is enqueued right before `streaming` flips to false.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while backend.state()?["isStreaming"] == true {
+        anyhow::ensure!(Instant::now() < deadline, "turn did not finish settling");
+        thread::sleep(Duration::from_millis(5));
+    }
     let end = backend.projector.lock().unwrap().build_stats("s", "p");
     assert_eq!(end["tokens"]["total"], 8140);
     assert_eq!(end["contextUsage"]["percent"], 13.0);

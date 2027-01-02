@@ -28,7 +28,7 @@ export function rule(selector: string): string {
 	const matches = [...css.matchAll(new RegExp(pattern, "gm"))];
 	const match =
 		matches.find((entry) => css[entry.index - 1] !== "," && !entry[0].split("{")[0]!.includes(",")) ?? matches[0];
-	expect(match, `missing CSS rule for ${selector}`).not.toBeNull();
+	expect(match, `missing CSS rule for ${selector}`).toBeDefined();
 	return match![2];
 }
 

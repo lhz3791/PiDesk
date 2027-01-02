@@ -166,6 +166,7 @@ describe("transcript spacing", () => {
 		expect(body).toBeGreaterThan(time);
 		const clock = rule(".message-time");
 		expect(clock).toMatch(/opacity:\s*0/);
+		expect(clock).toMatch(/flex:\s*none/);
 		expect(clock).not.toMatch(/display:\s*block/);
 		expect(rule(".message:hover .message-time")).toMatch(/opacity:\s*1/);
 	});

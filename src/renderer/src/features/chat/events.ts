@@ -20,10 +20,24 @@ import { foldTimingEvent } from "./timing";
 import { foldPaneEvent, ownsSession } from "../split/model";
 import { alignQueueKind } from "./lib/queue";
 
+const throttledResets: Array<() => void> = [];
+
+/** Clears throttle windows and pending timers between tests. */
+export function resetChatThrottles(): void {
+	for (const reset of throttledResets) reset();
+}
+
 /** Holds the repeated reads one turn triggers to one per window. */
 function makeThrottledRead(interval: number, read: () => void): () => void {
 	let lastRead = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	throttledResets.push(() => {
+		lastRead = 0;
+		if (timer !== undefined) {
+			clearTimeout(timer);
+			timer = undefined;
+		}
+	});
 	return () => {
 		const wait = interval - (Date.now() - lastRead);
 		if (wait <= 0) {

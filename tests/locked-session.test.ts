@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionSummary, TranscriptMessage } from "@shared/protocol/types";
+import App from "../src/renderer/src/app/App";
 import { emptyPaneView } from "../src/renderer/src/features/split/model";
 import { emptyWorkspaceView } from "../src/renderer/src/features/workspace/model";
 
@@ -80,7 +81,6 @@ describe("writer conflicts when selecting a project session", () => {
 			loading: false,
 			items: [{ text: "saved question" }],
 		});
-		const { default: App } = await import("../src/renderer/src/app/App");
 		const html = renderToStaticMarkup(createElement(App));
 		const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
 		expect(main).toContain('<h1 title="saved question">saved question</h1>');
@@ -112,7 +112,6 @@ describe("writer conflicts when selecting a project session", () => {
 			widgets: { old: ["old widget"] },
 		});
 		await store.getState().switchSession(codex);
-		const { default: App } = await import("../src/renderer/src/app/App");
 		const html = renderToStaticMarkup(createElement(App));
 		expect(html).toContain('class="split-pane-status">只读<');
 		expect(html).toMatch(/transcript-inner.*saved question/s);
@@ -127,7 +126,6 @@ describe("writer conflicts when selecting a project session", () => {
 		"keeps live and reopened %s sessions editable when there is no writer conflict",
 		async (harnessId, path) => {
 			const store = await setup(entry(path));
-			const { default: App } = await import("../src/renderer/src/app/App");
 			bridge.switchSession.mockResolvedValueOnce({
 				status: "ready",
 				sessionPath: path,
