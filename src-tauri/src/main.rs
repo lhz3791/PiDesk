@@ -20,6 +20,7 @@ mod harness;
 mod history;
 mod html_preview;
 mod idle;
+mod kernel;
 #[cfg(test)]
 mod native_tests;
 mod pi_backend;

@@ -2,11 +2,11 @@
 //! (`opencode acp`, `gemini --acp`, `claude-agent-acp`, `codex-acp`).
 mod background;
 mod bridge;
+mod dialect;
 mod grok;
 mod list;
 mod opencode;
 mod prompt;
-mod standby;
 mod switch;
 #[cfg(test)]
 mod tests;
@@ -16,9 +16,10 @@ pub use grok::{
     delete_remote_session as delete_grok_remote_session,
     rename_remote_session as rename_grok_remote_session,
 };
+#[cfg(test)]
 pub use list::sync_remote_sessions;
+pub use list::sync_remote_sessions_with_notify;
 pub use opencode::delete_remote_session;
-pub(crate) use standby::{Reservation, Standby};
 
 use crate::{
     acp_project::{
@@ -58,6 +59,8 @@ struct ActiveTurn {
 
 pub struct AcpBackend {
     harness: HarnessId,
+    dialect: &'static dyn dialect::AcpDialect,
+    from_standby: bool,
     executable: PathBuf,
     cwd: String,
     rpc: Arc<AcpRpc>,
@@ -117,11 +120,14 @@ impl AcpBackend {
         cwd: &str,
         existing_session_id: Option<&str>,
         index: Arc<SessionIndex>,
-        standby: Option<&Standby>,
+        standby: Option<&crate::kernel::Standby>,
     ) -> Result<(Self, mpsc::Receiver<Incoming>)> {
+        let dialect = dialect::dialect_for(harness);
         let initialized = standby
-            .filter(|_| harness == HarnessId::OpenCode)
-            .and_then(|slot| slot.claim(cwd, executable));
+            .filter(|_| crate::kernel::registry().get(harness).policy().supports_standby)
+            .and_then(|slot| slot.claim(harness, cwd, executable, ""))
+            .and_then(|warm| warm.into_any().downcast::<list::AcpWarm>().ok());
+        let from_standby = initialized.is_some();
         let (rpc, acp_rx, init) = if let Some(process) = initialized {
             (process.rpc, process.rx, Some(process.init))
         } else {
@@ -131,7 +137,7 @@ impl AcpBackend {
         };
         let rpc = Arc::new(rpc);
         let (bridge_tx, bridge_rx) = mpsc::sync_channel::<BridgeItem>(256);
-        let ctx = background::TurnContext::new(rpc.clone(), harness, cwd.to_owned(), existing_session_id, index.clone(), bridge_tx.clone());
+        let ctx = background::TurnContext::new(&rpc, harness, cwd.to_owned(), existing_session_id, index.clone(), bridge_tx.clone());
         let (projector, streaming, active_turn, last_activity) =
             (ctx.projector.clone(), ctx.streaming.clone(), ctx.active_turn.clone(), ctx.last_activity.clone());
         let (pending_permissions, session_slot, session_ref_slot, opencode_slot, created_at_slot) =
@@ -141,17 +147,14 @@ impl AcpBackend {
         let init = match init {
             Some(init) => init,
             None => {
-                // A cold open may race a Windows sidebar sync or miss standby.
-                #[cfg(windows)]
-                if harness == HarnessId::OpenCode {
-                    opencode::SchemaProbe::start(executable, cwd, existing_session_id);
-                }
+                // A cold open may race a sidebar sync or miss standby.
+                dialect.on_pre_init(executable, cwd, existing_session_id);
                 initialize(&rpc, INIT_TIMEOUT)?
             }
         };
         let agent_caps = &init["agentCapabilities"];
         let mut capabilities = capabilities_from_init(harness, agent_caps);
-        if prompt::supports_steering(harness, &init, &rpc) {
+        if prompt::supports_steering(dialect, &init, &rpc) {
             capabilities["directSteering"] = json!(true);
         }
         let can_load = agent_caps["loadSession"] == true;
@@ -172,7 +175,7 @@ impl AcpBackend {
         let (session_id, init_result, opencode) = switch::open_session(
             &rpc,
             &projector,
-            harness,
+            dialect,
             executable,
             cwd,
             existing_session_id,
@@ -201,6 +204,8 @@ impl AcpBackend {
         *opencode_slot.lock().unwrap() = opencode.clone();
         let backend = Self {
             harness,
+            dialect,
+            from_standby,
             executable: executable.to_owned(),
             cwd: cwd.to_owned(),
             rpc,
@@ -223,6 +228,7 @@ impl AcpBackend {
             created_at: created_at_slot,
         };
         backend.sync_index(IndexUpdate::Replay);
+        backend.load_session_permissions();
         if existing_session_id.is_some() {
             if let Some(api) = opencode {
                 api.restore_stats_async(projector, bridge_tx, session_id, session_ref);
@@ -231,12 +237,30 @@ impl AcpBackend {
         Ok((backend, out_rx))
     }
 
+    pub fn from_standby(&self) -> bool {
+        self.from_standby
+    }
+
     pub fn session_id(&self) -> String {
         self.session_slot.lock().unwrap().clone()
     }
 
     pub fn session_ref(&self) -> String {
         self.session_ref.lock().unwrap().clone()
+    }
+
+    pub(super) fn commit_config_options(&self, next_options: Value) -> Value {
+        let visible = {
+            let mut p = self.projector.lock().unwrap();
+            p.config_options = next_options;
+            p.sync_model_context_window();
+            p.visible_options()
+        };
+        let _ = self.event_tx.send(BridgeItem::Event(json!({
+            "type": "config_options_changed",
+            "configOptions": visible,
+        })));
+        visible
     }
 
     fn turn_context(&self) -> background::TurnContext {
@@ -311,10 +335,7 @@ impl SessionBackend for AcpBackend {
     }
 
     fn compact(&self, _instructions: Option<&str>) -> Result<Value> {
-        if self.harness == HarnessId::Grok {
-            return grok::compact(&self.rpc, &self.session_id());
-        }
-        anyhow::bail!("Compaction is not supported for this harness")
+        self.dialect.compact(&self.rpc, &self.session_id())
     }
 
     fn get_stats(&self) -> Result<Value> {
@@ -356,16 +377,11 @@ impl SessionBackend for AcpBackend {
     }
 
     fn set_config_option(&self, option_id: &str, value: &str) -> Result<Value> {
-        if self.harness == HarnessId::OpenCode && option_id == opencode::permissions::OPTION {
-            return self.set_session_permissions(value);
-        }
-        if self.harness == HarnessId::Grok && option_id == grok::PERMISSION_OPTION {
-            return grok::set_permission_mode(self, value);
+        if let Some(result) = self.dialect.set_config_option(self, option_id, value) {
+            return result;
         }
         let sid = self.session_id();
-        let next_options = if self.harness == HarnessId::Grok && option_id == "mode" {
-            grok::set_mode(self, value)?
-        } else {
+        let next_options = {
             let result = self.rpc.request(
                 "session/set_config_option",
                 json!({
@@ -407,17 +423,7 @@ impl SessionBackend for AcpBackend {
                 Err(err) => return Err(err),
             }
         };
-        let next_options = {
-            let mut p = self.projector.lock().unwrap();
-            p.config_options = next_options;
-            p.sync_model_context_window();
-            p.visible_options()
-        };
-        let _ = self.event_tx.send(BridgeItem::Event(json!({
-            "type": "config_options_changed",
-            "configOptions": next_options,
-        })));
-        Ok(next_options)
+        Ok(self.commit_config_options(next_options))
     }
 
     fn reply_dialog(&self, response: Value) -> Result<()> {
@@ -461,8 +467,7 @@ impl SessionBackend for AcpBackend {
 
     fn delete_remote(&self) -> Result<()> {
         self.blank_id.lock().unwrap().take();
-        if self.harness == HarnessId::Grok {
-            let _ = grok::delete_remote_session(&self.executable, &self.cwd, &self.session_id());
+        if self.dialect.delete_remote(self)? {
             return Ok(());
         }
         if self.native_delete && !self.rpc.ended() {
@@ -476,11 +481,7 @@ impl SessionBackend for AcpBackend {
     }
 
     fn rename_remote(&self, name: &str) -> Result<()> {
-        if self.harness == HarnessId::Grok && !self.rpc.ended() {
-            grok::rename(&self.rpc, &self.session_id(), name)?;
-            self.projector.lock().unwrap().session_name = Some(name.to_owned());
-        }
-        Ok(())
+        self.dialect.rename_remote(self, name)
     }
 
     fn switch_session(&self, existing_id: Option<&str>) -> Result<Option<SwitchedSession>> {

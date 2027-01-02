@@ -198,7 +198,7 @@ pub struct Agents {
     pub tools: Arc<Tools>,
     pub journal: Journal,
     pub sessions: crate::sessions::Sessions,
-    pub(crate) standby: Arc<crate::acp_backend::Standby>,
+    pub(crate) standby: Arc<crate::kernel::Standby>,
     pub acp_sessions: Arc<crate::session_index::SessionIndex>,
     pub(crate) open_seq: AtomicU64,
     pub draining: AtomicBool,

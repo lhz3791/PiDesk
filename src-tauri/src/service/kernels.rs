@@ -1,6 +1,6 @@
 //! Native discovery and admission control for desktop-managed CLI updates.
 use super::Service;
-use crate::harness::{self, HarnessId, HarnessProtocol};
+use crate::harness::HarnessId;
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
@@ -49,19 +49,11 @@ impl Updates {
     }
 }
 
-fn probe(id: HarnessId) -> Value {
-    let info = harness::probe_one(id, None);
-    if id == HarnessId::Codex && info.protocol != HarnessProtocol::CodexAppServer {
-        return json!({});
-    }
-    json!({"path":info.executable,"version":info.version})
-}
-
 fn kernel_id(args: &Value) -> Result<HarnessId> {
     args[0]
         .as_str()
         .and_then(HarnessId::parse)
-        .filter(|id| HarnessId::VISIBLE.contains(id))
+        .filter(|id| crate::kernel::registry().is_visible(*id))
         .context("Unknown kernel")
 }
 
@@ -119,17 +111,19 @@ impl Service {
             runtimes.remove(&cwd);
         }
         drop(runtimes);
-        Ok(json!(harness::probe_all(runtime.as_ref())))
+        Ok(json!(crate::kernel::registry().probe_all(runtime.as_ref())))
     }
 
     fn kernel_inputs(&self) -> Result<Value> {
         let cwd = self.root(&Value::Null)?;
-        Ok(json!({
-            "cwd": cwd,
-            "codex": probe(HarnessId::Codex),
-            "opencode": probe(HarnessId::OpenCode),
-            "grok": probe(HarnessId::Grok),
-        }))
+        let mut map = serde_json::Map::new();
+        map.insert("cwd".into(), Value::String(cwd));
+        for driver in crate::kernel::registry().visible() {
+            if driver.policy().syncs_remote_sessions {
+                map.insert(driver.id().as_str().to_owned(), driver.cli_update_probe());
+            }
+        }
+        Ok(Value::Object(map))
     }
 
     pub(super) fn check_kernels(&self) -> Result<Value> {
@@ -185,7 +179,7 @@ impl Service {
             return Ok(failure(verified["reason"].as_str().unwrap_or("verify")));
         }
         let runtime = verified.get("runtime").filter(|v| v.is_object());
-        let harness = harness::probe_one(id, runtime);
+        let harness = crate::kernel::registry().get(id).probe(runtime);
         if !harness.available {
             return Ok(failure("verify"));
         }
@@ -247,14 +241,9 @@ impl Service {
         let result = self
             .tools
             .run("kernels:install", json!([inputs, row, automatic]));
-        if id == HarnessId::Pi {
-            self.agents.runtimes.lock().unwrap().clear();
-        } else if let Some(path) = row["path"].as_str() {
-            harness::invalidate_version(Path::new(path));
-            if id == HarnessId::OpenCode {
-                self.agents.standby.invalidate();
-            }
-        }
+        let driver = crate::kernel::registry().get(id);
+        driver.on_invalidate(&self.agents.runtimes, row["path"].as_str().map(Path::new));
+        self.agents.standby.invalidate_harness(id);
         result?;
         let refreshed = self
             .tools

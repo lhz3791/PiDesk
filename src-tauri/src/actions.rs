@@ -136,11 +136,7 @@ impl Agents {
                 };
                 return self.read_view(&key, |a| {
                     ensure!(a.ready.load(SeqCst), "Session is loading");
-                    if a.harness == crate::harness::HarnessId::Pi {
-                        a.ask(json!({"type":"get_session_stats"}))
-                    } else {
-                        a.backend()?.get_stats()
-                    }
+                    a.backend()?.get_stats()
                 });
             }
             "pi:session-usage" | "pi:session-tree" => return self.history(channel, first.as_str()),
@@ -229,14 +225,37 @@ impl Agents {
             "pi:get-thinking-levels" | "pi:set-thinking-level" | "pi:cycle-thinking-level" => {
                 model_controls::thinking(&a, channel, first)?
             }
-            "pi:get-fork-messages" => {
-                if a.harness == crate::harness::HarnessId::Pi {
-                    call("get_fork_messages")?["messages"].take()
+            "pi:get-fork-messages" => a.backend()?.fork_messages()?,
+            "pi:fork" => {
+                if crate::kernel::registry()
+                    .get(a.harness)
+                    .policy()
+                    .dormant_preview
+                {
+                    self.stop_for_branch_action(&a)?;
+                    let _guard = self.switch.lock().unwrap();
+                    ensure!(self.target_ok(&a, targeted) && a.confirmed_idle(), "Session is busy");
+                    let answer = a.backend()?.fork(string(first)?)?;
+                    let _ = a.state();
+                    answer
                 } else {
-                    a.backend()?.fork_messages()?
+                    self.cancel_retry(&a);
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                    while !a.confirmed_idle() && std::time::Instant::now() < deadline {
+                        ensure!(self.target_ok(&a, targeted), "Session changed");
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                    let _guard = self.switch.lock().unwrap();
+                    ensure!(self.target_ok(&a, targeted) && a.confirmed_idle(), "Session is busy");
+                    a.backend()?.fork(string(first)?)?
                 }
             }
-            "pi:fork" | "pi:revert" if a.harness != crate::harness::HarnessId::Pi => {
+            "pi:revert"
+                if !crate::kernel::registry()
+                    .get(a.harness)
+                    .policy()
+                    .dormant_preview =>
+            {
                 self.cancel_retry(&a);
                 // ACP cancellation is asynchronous. Wait for the final batch
                 // without blocking session switches or issuing Pi-only RPCs.
@@ -247,49 +266,28 @@ impl Agents {
                 }
                 let _guard = self.switch.lock().unwrap();
                 ensure!(self.target_ok(&a, targeted) && a.confirmed_idle(), "Session is busy");
-                let backend = a.backend()?;
-                if channel == "pi:fork" {
-                    backend.fork(string(first)?)?
-                } else {
-                    backend.revert(string(first)?)?
-                }
-            }
-            "pi:fork" => {
-                self.stop_for_branch_action(&a)?;
-                let _guard = self.switch.lock().unwrap();
-                ensure!(self.target_ok(&a, targeted) && a.confirmed_idle(), "Session is busy");
-                let answer = a.ask(json!({"type":"fork","entryId":first}))?;
-                let _ = a.state();
-                answer
+                a.backend()?.revert(string(first)?)?
             }
             "pi:revert" => self.revert(&a, string(first)?)?,
             "pi:compact" => {
-                let pi = a.harness == crate::harness::HarnessId::Pi;
+                let backend = a.backend()?;
+                let native_events = backend.emits_compaction_events();
                 {
                     let _guard = self.switch.lock().unwrap();
                     ensure!(self.target_ok(&a, targeted) && a.confirmed_idle(), "Session is busy");
-                    // Pi emits its own lifecycle events. Adapt the other backends
-                    // here so the end event reaches the UI before the IPC reply.
-                    if pi {
+                    // Adapt backends that do not emit native compaction events so
+                    // the end event reaches the UI before the IPC reply.
+                    if native_events {
                         a.run.lock().unwrap().compacting = true;
                     } else {
                         let start = json!({"type":"compaction_start","reason":"manual"});
                         self.batch(&a, vec![start]);
                     }
                 }
-                let answer = if pi {
-                    let mut cmd = json!({"type":"compact"});
-                    if first.is_string() {
-                        cmd["customInstructions"] = first.clone()
-                    }
-                    a.ask(cmd).map(|_| json!({"ok":true}))
-                } else {
-                    a.backend()
-                        .and_then(|backend| backend.compact(first.as_str()))
-                };
-                let outcome =
-                    answer.unwrap_or_else(|e| classify_compaction_failure(&e.to_string()));
-                if pi {
+                let outcome = backend
+                    .compact(first.as_str())
+                    .unwrap_or_else(|e| classify_compaction_failure(&e.to_string()));
+                if native_events {
                     a.run.lock().unwrap().compacting = false;
                 } else {
                     let mut end = json!({"type":"compaction_end","reason":"manual",
@@ -319,45 +317,22 @@ impl Agents {
                     if let Ok(backend) = a.backend() {
                         let _ = backend.rename_remote(name.trim());
                     }
-                } else if parsed.harness == crate::harness::HarnessId::Codex {
-                    if let Some(cwd) = owner_cwd {
-                        let native_id = parsed.native_id;
-                        let new_name = name.trim().to_owned();
-                        std::thread::spawn(move || {
-                            let probed =
-                                crate::harness::probe_one(crate::harness::HarnessId::Codex, None);
-                            if let Some(exe) = probed.executable.filter(|_| {
-                                probed.available
-                                    && probed.protocol
-                                        == crate::harness::HarnessProtocol::CodexAppServer
-                            }) {
-                                let _ = crate::codex_backend::rename_remote_session(
-                                    &exe, &cwd, &native_id, &new_name,
-                                );
-                            }
-                        });
-                    }
-                } else if parsed.harness == crate::harness::HarnessId::Grok {
-                    if let Some(cwd) = owner_cwd {
-                        let native_id = parsed.native_id;
-                        let new_name = name.trim().to_owned();
-                        std::thread::spawn(move || {
-                            let probed =
-                                crate::harness::probe_one(crate::harness::HarnessId::Grok, None);
-                            if let Some(exe) = probed.executable.filter(|_| probed.available) {
-                                let _ = crate::acp_backend::rename_grok_remote_session(
-                                    &exe, &cwd, &native_id, &new_name,
-                                );
-                            }
-                        });
-                    }
+                } else if let Some(cwd) = owner_cwd {
+                    let harness = parsed.harness;
+                    let native_id = parsed.native_id;
+                    let new_name = name.trim().to_owned();
+                    std::thread::spawn(move || {
+                        let _ = crate::kernel::registry()
+                            .get(harness)
+                            .rename_inactive(&cwd, &native_id, &new_name);
+                    });
                 }
                 self.changed();
                 return Ok(Value::Null);
             }
             if let Some(a) = self.find(Some(file)) {
                 if a.ready.load(SeqCst) && a.switch_state()?["sessionFile"] == file {
-                    a.ask(json!({"type":"set_session_name","name":string(&args[1])?.trim()}))?;
+                    a.backend()?.rename_remote(string(&args[1])?.trim())?;
                     self.changed();
                     return Ok(Value::Null);
                 }
@@ -374,7 +349,11 @@ impl Agents {
                     pi_files.push(Value::String(raw.to_owned()));
                 } else {
                     ensure!(
-                        channel == "pi:delete-sessions",
+                        channel == "pi:delete-sessions"
+                            || crate::kernel::registry()
+                                .get(parsed.harness)
+                                .policy()
+                                .supports_archive,
                         "ACP sessions do not support archiving"
                     );
                     acp_refs.push(raw.to_owned());
@@ -414,27 +393,9 @@ impl Agents {
                             let harness = parsed.harness;
                             let native_id = parsed.native_id;
                             std::thread::spawn(move || {
-                                let probed = crate::harness::probe_one(harness, None);
-                                let Some(exe) = probed.executable.filter(|_| probed.available)
-                                else {
-                                    return;
-                                };
-                                if harness == crate::harness::HarnessId::Codex
-                                    && probed.protocol
-                                        == crate::harness::HarnessProtocol::CodexAppServer
-                                {
-                                    let _ = crate::codex_backend::delete_remote_session(
-                                        &exe, &cwd, &native_id,
-                                    );
-                                } else if harness == crate::harness::HarnessId::OpenCode {
-                                    let _ = crate::acp_backend::delete_remote_session(
-                                        &exe, &cwd, &native_id,
-                                    );
-                                } else if harness == crate::harness::HarnessId::Grok {
-                                    let _ = crate::acp_backend::delete_grok_remote_session(
-                                        &exe, &cwd, &native_id,
-                                    );
-                                }
+                                let _ = crate::kernel::registry()
+                                    .get(harness)
+                                    .delete_inactive(&cwd, &native_id);
                             });
                         }
                     }

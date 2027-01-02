@@ -44,65 +44,50 @@ impl Agents {
         }
         let old_key = prev.key();
         let old_path = prev.file();
-        let (state, transcript) = if prev.harness == crate::harness::HarnessId::Pi {
-            let cmd = match file {
-                Some(path) => json!({"type": "switch_session", "sessionPath": path}),
-                None => json!({"type": "new_session"}),
-            };
-            let answer = prev.ask(cmd).ok()?;
-            if answer["cancelled"] == true {
+        let driver = crate::kernel::registry().get(prev.harness);
+        let backend = prev.backend().ok()?;
+        let native_id = match file {
+            Some(raw) => Some(crate::harness::SessionRef::parse(raw).ok()?.native_id),
+            None => None,
+        };
+        let switched = match backend.switch_session(native_id.as_deref()) {
+            Ok(Some(info)) => info,
+            Ok(None) => return None,
+            Err(err) => {
+                if driver.policy().exclusive_session_lock
+                    && crate::codex_backend::is_writer_lock_error(&err)
+                    && file.is_none_or(|f| !self.has_idle_lock_holder(f))
+                {
+                    let mut status = prev.status("error");
+                    status["message"] = json!(format!("{err:#}"));
+                    return Some(Ok(status));
+                }
+                // Other failures may have reset the projector or routing slot.
+                let gate = {
+                    let _switch = self.switch.lock().unwrap();
+                    self.detach_for_stop_locked(prev)
+                };
+                self.finish_detached_stop(prev, &gate);
                 return None;
             }
-            *prev.path.lock().unwrap() = file.map(str::to_owned);
-            *prev.run.lock().unwrap() = Run::default();
-            let (state_res, msgs_res) = thread::scope(|scope| {
-                // A cached Pi view refreshes its live page by the new key after activation.
-                let msgs_handle = (file.is_some() && !has_transcript)
-                    .then(|| scope.spawn(|| self.live_tail(prev)));
-                let state_res = prev.state();
-                let msgs_res = msgs_handle.and_then(|h| h.join().ok()).and_then(Result::ok);
-                (state_res, msgs_res)
-            });
-            let Ok(state) = state_res else {
-                return None;
-            };
-            (state, msgs_res)
-        } else {
-            let backend = prev.backend().ok()?;
-            let native_id = match file {
-                Some(raw) => Some(crate::harness::SessionRef::parse(raw).ok()?.native_id),
-                None => None,
-            };
-            let switched = match backend.switch_session(native_id.as_deref()) {
-                Ok(Some(info)) => info,
-                Ok(None) => return None,
-                Err(err) => {
-                    if prev.harness == crate::harness::HarnessId::Codex
-                        && crate::codex_backend::is_writer_lock_error(&err)
-                        && file.is_none_or(|f| !self.has_idle_lock_holder(f))
-                    {
-                        let mut status = prev.status("error");
-                        status["message"] = json!(format!("{err:#}"));
-                        return Some(Ok(status));
-                    }
-                    // Other failures may have reset the projector or routing slot.
-                    let gate = {
-                        let _switch = self.switch.lock().unwrap();
-                        self.detach_for_stop_locked(prev)
-                    };
-                    self.finish_detached_stop(prev, &gate);
-                    return None;
-                }
-            };
-            *prev.path.lock().unwrap() = Some(switched.session_ref);
-            *prev.capabilities.lock().unwrap() = switched.capabilities;
-            *prev.run.lock().unwrap() = Run::default();
-            let Ok(state) = prev.state() else {
-                return None;
-            };
-            let msgs = file.is_some().then(|| self.live_tail(prev).ok()).flatten();
-            (state, msgs)
         };
+        *prev.path.lock().unwrap() =
+            (!switched.session_ref.is_empty()).then_some(switched.session_ref);
+        *prev.capabilities.lock().unwrap() = switched.capabilities;
+        *prev.run.lock().unwrap() = Run::default();
+        let skip_tail = driver.policy().dormant_preview && has_transcript;
+        let (state_res, msgs_res) = thread::scope(|scope| {
+            // A cached dormant-preview view refreshes its live page by the new key after activation.
+            let msgs_handle =
+                (file.is_some() && !skip_tail).then(|| scope.spawn(|| self.live_tail(prev)));
+            let state_res = prev.state();
+            let msgs_res = msgs_handle.and_then(|h| h.join().ok()).and_then(Result::ok);
+            (state_res, msgs_res)
+        });
+        let Ok(state) = state_res else {
+            return None;
+        };
+        let transcript = msgs_res;
 
         let new_key = next_id();
         let is_stale;
@@ -146,7 +131,7 @@ impl Agents {
 
     pub fn restart_agent(self: &Arc<Self>, key: &str) -> Result<Value> {
         self.restart_agent_with(key, |harness, cwd, file| {
-            self.prepare_acp_agent(key.to_owned(), harness, cwd, file)
+            self.prepare_agent(key.to_owned(), harness, cwd, file, true, None)
         })
     }
 
@@ -169,7 +154,8 @@ impl Agents {
             None
         };
         let mut file = old.file();
-        let next = if old.harness == crate::harness::HarnessId::Pi {
+        let driver = crate::kernel::registry().get(old.harness);
+        let next = if driver.policy().dormant_preview {
             // pi reserves a filename before saving the first message. Only a blank
             // session can safely start without an existing file.
             if let Some(path) = &file {
@@ -187,7 +173,14 @@ impl Agents {
             }
             // Resolve the CLI and project trust again before retiring the old child.
             // The key stays with this session, including its draft and split pane.
-            self.prepare_agent(key.to_owned(), &old.cwd, file.as_deref(), true, None)?
+            self.prepare_agent(
+                key.to_owned(),
+                old.harness,
+                &old.cwd,
+                file.as_deref(),
+                true,
+                None,
+            )?
         } else {
             if state.as_ref().is_some_and(|s| s["messageCount"] == 0) {
                 file = None;
@@ -203,7 +196,7 @@ impl Agents {
             .list
             .insert(key.to_owned(), next.clone());
         Ok(self.boot(&next).unwrap_or_else(|error| {
-            if next.harness != crate::harness::HarnessId::Pi {
+            if !driver.policy().dormant_preview {
                 let mut book = self.book.lock().unwrap();
                 book.list.remove(key);
                 if book.active == key {

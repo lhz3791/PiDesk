@@ -142,3 +142,66 @@ fn remember_workspace_deduplicates_caps_and_preserves_open_order() {
         Some(&json!(["/w1", "/w2", "/w3", "/w9"]))
     );
 }
+
+#[test]
+fn startup_prewarm_target_selects_only_opencode_or_grok_with_existing_dir() {
+    let dir = tempdir().unwrap();
+    let ws = dir.path().join("workspace");
+    fs::create_dir(&ws).unwrap();
+    let ws_str = ws.to_string_lossy().into_owned();
+
+    // Missing or Pi/Codex default harness returns None.
+    assert!(startup_prewarm_target(dir.path()).is_none());
+    for h in ["pi", "codex"] {
+        fs::write(
+            settings_path(dir.path()),
+            serde_json::to_vec(&json!({"defaultHarness": h, "activeWorkspace": &ws_str})).unwrap(),
+        )
+        .unwrap();
+        assert!(startup_prewarm_target(dir.path()).is_none());
+    }
+
+    // Non-existent directory returns None.
+    fs::write(
+        settings_path(dir.path()),
+        serde_json::to_vec(&json!({
+            "defaultHarness": "opencode",
+            "activeWorkspace": "/nonexistent/pidesk/workspace"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(startup_prewarm_target(dir.path()).is_none());
+
+    // OpenCode via activeWorkspace and Grok via openWorkspaces / lastCwd.
+    fs::write(
+        settings_path(dir.path()),
+        serde_json::to_vec(&json!({"defaultHarness": "opencode", "activeWorkspace": &ws_str}))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        startup_prewarm_target(dir.path()),
+        Some((crate::harness::HarnessId::OpenCode, ws_str.clone()))
+    );
+
+    fs::write(
+        settings_path(dir.path()),
+        serde_json::to_vec(&json!({"defaultHarness": "grok", "openWorkspaces": [&ws_str]})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        startup_prewarm_target(dir.path()),
+        Some((crate::harness::HarnessId::Grok, ws_str.clone()))
+    );
+
+    fs::write(
+        settings_path(dir.path()),
+        serde_json::to_vec(&json!({"defaultHarness": "grok", "lastCwd": &ws_str})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        startup_prewarm_target(dir.path()),
+        Some((crate::harness::HarnessId::Grok, ws_str))
+    );
+}

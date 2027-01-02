@@ -2,7 +2,11 @@ use super::*;
 
 const STEER: &str = "_session/steering";
 
-pub(super) fn supports_steering(harness: HarnessId, init: &Value, rpc: &AcpRpc) -> bool {
+pub(super) fn supports_steering(
+    dialect: &dyn dialect::AcpDialect,
+    init: &Value,
+    rpc: &AcpRpc,
+) -> bool {
     for source in [init, &init["agentCapabilities"]] {
         if let Some(supported) = source["_meta"]["steering"]["supported"].as_bool() {
             return supported;
@@ -11,7 +15,7 @@ pub(super) fn supports_steering(harness: HarnessId, init: &Value, rpc: &AcpRpc) 
     // Some handshakes omit extension metadata. Before opening any session,
     // distinguish invalid parameters (-32602) from an unknown method (-32601).
     // No session, message or content is sent by this capability check.
-    harness == HarnessId::OpenCode
+    dialect.probes_unadvertised_steering()
         && rpc
             .request(STEER, json!({}), Some(Duration::from_millis(500)))
             .is_err_and(|err| {

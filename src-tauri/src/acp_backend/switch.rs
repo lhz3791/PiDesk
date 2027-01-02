@@ -15,13 +15,13 @@ pub(super) fn patch_option_value(mut opts: Value, option_id: &str, value: &str) 
 pub(super) fn open_session(
     rpc: &AcpRpc,
     projector: &Mutex<AcpProjector>,
-    harness: HarnessId,
+    dialect: &'static dyn dialect::AcpDialect,
     executable: &Path,
     cwd: &str,
     existing_session_id: Option<&str>,
     caps: &mut Value,
 ) -> Result<(String, Value, Option<opencode::OpenCode>)> {
-    let probe = if harness == HarnessId::OpenCode {
+    let probe = if dialect.uses_opencode_api() {
         caps["fork"] = json!(false);
         caps["revert"] = json!(false);
         opencode::SchemaProbe::start(executable, cwd, existing_session_id)
@@ -45,12 +45,7 @@ pub(super) fn open_session(
     };
 
     let api = probe.and_then(|p| p.bind(cwd, &sid, caps));
-    let permissions = if harness == HarnessId::Grok {
-        Some(grok::permission_option("ask"))
-    } else {
-        api.as_ref().and_then(opencode::OpenCode::permissions)
-    };
-    projector.lock().unwrap().session_permissions = permissions;
+    projector.lock().unwrap().session_permissions = dialect.initial_permissions();
     Ok((sid, init_result, api))
 }
 
@@ -112,6 +107,7 @@ pub(super) fn switch_session(
     }
     backend.rpc.flush_updates();
     backend.pending_permissions.lock().unwrap().clear();
+    backend.opencode.lock().unwrap().take();
     let (prev_config_options, prev_model_meta) = {
         let mut p = backend.projector.lock().unwrap();
         let opts = std::mem::take(&mut p.config_options);
@@ -125,7 +121,7 @@ pub(super) fn switch_session(
     let (next_sid, init_result, next_opencode) = open_session(
         &backend.rpc,
         &backend.projector,
-        backend.harness,
+        backend.dialect,
         &backend.executable,
         &backend.cwd,
         existing_session_id,
@@ -164,6 +160,7 @@ pub(super) fn switch_session(
     if existing_session_id.is_none() {
         *backend.blank_id.lock().unwrap() = Some(next_sid.clone());
     }
+    backend.load_session_permissions();
     *backend.created_at.lock().unwrap() = now_iso();
     backend.sync_index(IndexUpdate::Replay);
 

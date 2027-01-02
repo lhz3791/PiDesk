@@ -170,7 +170,8 @@ fn read_version(bin: &Path) -> Option<(String, bool)> {
         }
         buf
     });
-    let deadline = Instant::now() + PROBE_TIMEOUT;
+    let started = Instant::now();
+    let deadline = started + PROBE_TIMEOUT;
     let success = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status.success(),
@@ -180,7 +181,14 @@ fn read_version(bin: &Path) -> Option<(String, bool)> {
                     let _ = child.wait();
                     return None;
                 }
-                thread::sleep(Duration::from_millis(25));
+                // Most native version commands finish in a few milliseconds.
+                // Back off for slow wrappers without rounding every probe to 25 ms.
+                let delay = if started.elapsed() < Duration::from_millis(100) {
+                    2
+                } else {
+                    25
+                };
+                thread::sleep(Duration::from_millis(delay));
             }
             Err(_) => return None,
         }

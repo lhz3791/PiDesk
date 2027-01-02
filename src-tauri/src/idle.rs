@@ -240,6 +240,8 @@ mod tests {
             process::Stdio,
         };
         let mut cmd = crate::child("node");
+        let cache = tempfile::tempdir()?;
+        cmd.env("PIDESK_COMPILE_CACHE", cache.path());
         let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("linux/idle.cjs");
         let Some(hint) = IdleHint::attach(&mut cmd, &helper) else {
             assert_eq!(std::env::var("PIDESK_IDLE_GC").as_deref(), Ok("0"));
@@ -253,6 +255,10 @@ const assert = require('node:assert/strict');
 assert.equal(process.env.PIDESK_IDLE_FD, undefined);
 assert.equal(process.env.PIDESK_IDLE_PORT, undefined);
 assert.equal(process.env.PIDESK_IDLE_TOKEN, undefined);
+assert.equal(process.env.PIDESK_COMPILE_CACHE, undefined);
+const modules = require('node:module');
+if (modules.enableCompileCache && !process.env.NODE_DISABLE_COMPILE_CACHE && !process.env.NODE_COMPILE_CACHE)
+  assert.ok(modules.getCompileCacheDir());
 assert.equal(globalThis.__pideskIdleGC, undefined);
 assert.ok(!process.execArgv.some(a => a.replace(/\\/g, '/').endsWith('/idle.cjs')));
 const {PerformanceObserver, constants} = require('node:perf_hooks');

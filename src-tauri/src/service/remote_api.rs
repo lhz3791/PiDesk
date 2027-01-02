@@ -245,6 +245,7 @@ impl Service {
             obj.remove("defer");
         }
         let cwd = self.root(dir)?;
+        let _opening = self.listings.opening();
         let mut reply = self.agents.open(&cwd, &opts, true)?;
         if let Some(key) = reply["sessionKey"].as_str() {
             self.agents.pin_remote(conn_id, key);

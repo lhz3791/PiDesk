@@ -64,9 +64,10 @@ impl Agents {
         } = target;
         let is_stale = |s: Option<u64>| s.is_some_and(|n| self.open_seq.load(SeqCst) != n);
         let ready = a.ready.load(SeqCst);
+        let driver = crate::kernel::registry().get(a.harness);
         let mut reply = if ready {
             a.describe()?
-        } else if a.harness == HarnessId::Pi && defer && !background && !a.has_backend() {
+        } else if driver.policy().dormant_preview && defer && !background && !a.has_backend() {
             let mut v = a.describe()?;
             if let Some(path) = file {
                 if let Ok(messages) = self.stored_messages(path) {
@@ -105,7 +106,7 @@ impl Agents {
 
     pub fn open(self: &Arc<Self>, cwd: &str, options: &Value, background: bool) -> Result<Value> {
         self.open_with(cwd, options, background, |key, harness, cwd, file| {
-            self.prepare_acp_agent(key, harness, cwd, file)
+            self.prepare_agent(key, harness, cwd, file, true, None)
         })
     }
 
@@ -129,8 +130,9 @@ impl Agents {
         } else {
             HarnessId::Pi
         };
+        let requested_driver = crate::kernel::registry().get(requested_harness);
         if let Some(path) = file {
-            if requested_harness == HarnessId::Pi {
+            if requested_driver.policy().dormant_preview {
                 self.sessions.check(path, Some(cwd))?;
             } else if let Some(owner_cwd) = self.acp_sessions.cwd_of(path) {
                 ensure!(owner_cwd == cwd, "Session belongs to another workspace");
@@ -265,7 +267,7 @@ impl Agents {
                     }
                 }
                 let guard = SwitchGuard(&cand.switching);
-                if requested_harness == HarnessId::Codex {
+                if requested_driver.policy().exclusive_session_lock {
                     if let Some(path) = file {
                         released_internal_lock |= self.wait_for_stopping(path);
                         ensure!(!is_stale(seq), "Session switch superseded");
@@ -317,7 +319,7 @@ impl Agents {
         // Phase 2: prepare and boot the new agent without holding `self.switch`.
         ensure!(!self.draining.load(SeqCst), "agent is stopping");
         ensure!(!is_stale(seq), "Session switch superseded");
-        if requested_harness == HarnessId::Codex {
+        if requested_driver.policy().exclusive_session_lock {
             if let Some(path) = file {
                 released_internal_lock |= self.wait_for_stopping(path);
                 ensure!(!is_stale(seq), "Session switch superseded");
@@ -333,12 +335,19 @@ impl Agents {
         }
         let key = next_key();
         let a = if requested_harness == HarnessId::Pi {
-            self.prepare_agent(key, cwd, file, options["approveProject"] != false, cached_runtime)?
+            self.prepare_agent(
+                key,
+                HarnessId::Pi,
+                cwd,
+                file,
+                options["approveProject"] != false,
+                cached_runtime,
+            )?
         } else {
             prepare_acp(key, requested_harness, cwd, file)?
         };
         let result = (|| -> Result<Value> {
-            if a.harness == HarnessId::Pi
+            if requested_driver.policy().dormant_preview
                 && options["defer"] == true
                 && !background
                 && !a.has_backend()
@@ -406,12 +415,12 @@ impl Agents {
         let needs_transcript = if background {
             !has_transcript
         } else {
-            file.is_some() && !(requested_harness == HarnessId::Pi && has_transcript)
+            file.is_some() && !(requested_driver.policy().dormant_preview && has_transcript)
         };
         if needs_transcript && committed.ready.load(SeqCst) {
             let expected_key = committed.key();
             if let Ok(messages) = self.live_tail(&committed) {
-                if committed.harness != HarnessId::Pi || committed.key() == expected_key {
+                if !requested_driver.policy().dormant_preview || committed.key() == expected_key {
                     crate::transcript::attach_page(&mut reply, messages);
                 }
             }

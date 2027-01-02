@@ -6,6 +6,18 @@ const token = process.env.PIDESK_IDLE_TOKEN;
 delete process.env.PIDESK_IDLE_FD;
 delete process.env.PIDESK_IDLE_PORT;
 delete process.env.PIDESK_IDLE_TOKEN;
+// Cache compiled modules only in this process. NODE_COMPILE_CACHE would also
+// affect every Node tool launched by the agent.
+const cache = process.env.PIDESK_COMPILE_CACHE;
+delete process.env.PIDESK_COMPILE_CACHE;
+if (cache && !process.env.NODE_DISABLE_COMPILE_CACHE && !process.env.NODE_COMPILE_CACHE) {
+	try {
+		const modules = require("node:module");
+		if (!modules.getCompileCacheDir?.()) modules.enableCompileCache?.(cache);
+	} catch {
+		// A read-only profile or an older Node must not prevent startup.
+	}
+}
 const collect = globalThis.__pideskIdleGC;
 if (typeof collect === "function") globalThis.__pideskIdleGC = undefined;
 

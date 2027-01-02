@@ -190,6 +190,9 @@ impl Rpc {
         } else {
             None
         };
+        if idle_hint.is_some() && std::env::var_os("NODE_COMPILE_CACHE").is_none() {
+            cmd.env("PIDESK_COMPILE_CACHE", tools.profile.join("node-compile-cache"));
+        }
         cmd.arg(string(&runtime["cliPath"])?)
             .args(["--mode", "rpc"])
             .current_dir(cwd)

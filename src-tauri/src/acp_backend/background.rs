@@ -31,7 +31,8 @@ const DEFAULT_POLL: PollConfig = PollConfig {
 
 #[derive(Clone)]
 pub(super) struct TurnContext {
-    pub rpc: Arc<AcpRpc>,
+    // The bridge waits for EOF. It must not keep a failed startup alive.
+    pub rpc: std::sync::Weak<AcpRpc>,
     pub projector: Arc<Mutex<AcpProjector>>,
     pub streaming: Arc<AtomicBool>,
     pub active_turn: Arc<Mutex<Option<ActiveTurn>>>,
@@ -49,7 +50,7 @@ pub(super) struct TurnContext {
 
 impl TurnContext {
     pub(super) fn new(
-        rpc: Arc<AcpRpc>,
+        rpc: &Arc<AcpRpc>,
         harness: HarnessId,
         cwd: String,
         existing_session_id: Option<&str>,
@@ -57,7 +58,7 @@ impl TurnContext {
         event_tx: mpsc::SyncSender<BridgeItem>,
     ) -> Self {
         Self {
-            rpc,
+            rpc: Arc::downgrade(rpc),
             projector: Arc::new(Mutex::new(AcpProjector::new(harness))),
             streaming: Arc::new(AtomicBool::new(false)),
             active_turn: Arc::new(Mutex::new(None)),
@@ -78,7 +79,7 @@ impl TurnContext {
 
     pub(super) fn from_backend(b: &AcpBackend) -> Self {
         Self {
-            rpc: b.rpc.clone(),
+            rpc: Arc::downgrade(&b.rpc),
             projector: b.projector.clone(),
             streaming: b.streaming.clone(),
             active_turn: b.active_turn.clone(),
@@ -152,7 +153,7 @@ fn spawn_watcher(
 ) {
     thread::spawn(move || {
         let is_current = || {
-            !ctx.rpc.ended()
+            ctx.rpc.upgrade().is_some_and(|rpc| !rpc.ended())
                 && ctx
                     .active_turn
                     .lock()
@@ -201,7 +202,9 @@ fn spawn_watcher(
                 poll_interval = config.min_poll;
                 continue;
             }
-            ctx.rpc.flush_updates();
+            let Some(rpc) = ctx.rpc.upgrade() else { return };
+            rpc.flush_updates();
+            drop(rpc);
             if ctx.last_activity.load(Ordering::Acquire) > check_at {
                 poll_interval = config.min_poll;
                 continue;

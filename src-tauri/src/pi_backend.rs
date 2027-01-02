@@ -1,5 +1,9 @@
 //! Native `pi --mode rpc` implementation of `SessionBackend`.
-use crate::{backend::SessionBackend, harness::pi_capabilities, rpc::Rpc};
+use crate::{
+    backend::{SessionBackend, SwitchedSession},
+    harness::pi_capabilities,
+    rpc::Rpc,
+};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -65,8 +69,41 @@ impl SessionBackend for PiBackend {
         self.rpc.request(json!({"type": "get_messages"}))
     }
 
+    fn fork_messages(&self) -> Result<Value> {
+        Ok(self
+            .rpc
+            .request(json!({"type": "get_fork_messages"}))?["messages"]
+            .take())
+    }
+
+    fn fork(&self, id: &str) -> Result<Value> {
+        self.rpc.request(json!({"type": "fork", "entryId": id}))
+    }
+
     fn get_models(&self) -> Result<Value> {
         Ok(self.rpc.request(json!({"type": "get_available_models"}))?["models"].take())
+    }
+
+    fn get_stats(&self) -> Result<Value> {
+        self.rpc.request(json!({"type": "get_session_stats"}))
+    }
+
+    fn compact(&self, instructions: Option<&str>) -> Result<Value> {
+        let mut cmd = json!({"type": "compact"});
+        if let Some(text) = instructions {
+            cmd["customInstructions"] = Value::String(text.to_owned());
+        }
+        self.rpc.request(cmd).map(|_| json!({"ok": true}))
+    }
+
+    fn emits_compaction_events(&self) -> bool {
+        true
+    }
+
+    fn rename_remote(&self, name: &str) -> Result<()> {
+        self.rpc
+            .request(json!({"type": "set_session_name", "name": name}))?;
+        Ok(())
     }
 
     fn set_model(&self, provider: &Value, model_id: &Value) -> Result<Value> {
@@ -106,6 +143,21 @@ impl SessionBackend for PiBackend {
 
     fn stderr_tail(&self) -> String {
         self.rpc.stderr_tail()
+    }
+
+    fn switch_session(&self, existing_id: Option<&str>) -> Result<Option<SwitchedSession>> {
+        let cmd = match existing_id {
+            Some(path) => json!({"type": "switch_session", "sessionPath": path}),
+            None => json!({"type": "new_session"}),
+        };
+        let answer = self.rpc.request(cmd)?;
+        if answer["cancelled"] == true {
+            return Ok(None);
+        }
+        Ok(Some(SwitchedSession {
+            session_ref: existing_id.unwrap_or_default().to_owned(),
+            capabilities: self.capabilities(),
+        }))
     }
 
     fn pi_rpc(&self) -> Option<&Arc<Rpc>> {

@@ -423,6 +423,13 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
       [{status:"completed",items:[{type:"agentMessage",text:"saved reply"}]}] : [];
     result = {thread:{id:params.threadId || "blank",turns}, model:"test",
       modelProvider:mode === "custom" ? "custom" : "openai"};
+  } else if (method === "accountSession/list") {
+    require("node:assert/strict").equal(params.refreshWorkspaceMetadata, false);
+    fs.appendFileSync("local", mode + "\n");
+    if (mode === "unsupported")
+      return console.log(JSON.stringify({id,error:{code:-32601,message:"Unknown method"}}));
+    if (mode === "active" || mode === "signed-in")
+      result = {activeSessionId:"a",sessions:[{sessionId:mode === "active" ? "a" : "b",isActive:true}]};
   } else if (method === "account/read") {
     fs.appendFileSync("checks", mode + ":" + params.refreshToken + "\n");
     if (mode === "unsupported")
@@ -459,11 +466,15 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
     assert!(!dir.path().join("sent").exists());
     assert_eq!(fs::read_to_string(dir.path().join("deleted"))?, "blank\n");
 
-    for mode in ["custom", "signed-in", "optional", "partial", "unsupported"] {
+    for mode in ["custom", "active", "signed-in", "optional", "partial", "unsupported"] {
         let (backend, _events) = spawn(mode, None)?;
         assert!(backend.state()?.get("loginRequired").is_none(), "{mode}");
         backend.stop();
     }
+    assert_eq!(
+        fs::read_to_string(dir.path().join("local"))?,
+        "missing\nmissing\nactive\nsigned-in\noptional\npartial\nunsupported\n"
+    );
     assert_eq!(
         fs::read_to_string(dir.path().join("checks"))?,
         "missing:false\nmissing:false\nsigned-in:false\noptional:false\npartial:false\nunsupported:false\n"

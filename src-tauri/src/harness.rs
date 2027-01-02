@@ -38,6 +38,7 @@ pub enum HarnessId {
 }
 
 impl HarnessId {
+    #[cfg(test)]
     pub const VISIBLE: [HarnessId; 4] = [
         HarnessId::Pi,
         HarnessId::OpenCode,
@@ -376,11 +377,16 @@ pub fn probe_one(id: HarnessId, pi_runtime: Option<&Value>) -> ProbedHarness {
     }
 }
 
+#[cfg(test)]
 pub fn probe_all(pi_runtime: Option<&Value>) -> Vec<Value> {
-    HarnessId::VISIBLE
-        .into_iter()
-        .map(|id| probe_one(id, pi_runtime).to_json())
-        .collect()
+    // Probe independent CLIs concurrently, preserving the picker order.
+    std::thread::scope(|scope| {
+        let probes = HarnessId::VISIBLE.map(|id| scope.spawn(move || probe_one(id, pi_runtime)));
+        probes
+            .into_iter()
+            .map(|probe| probe.join().unwrap().to_json())
+            .collect()
+    })
 }
 
 #[cfg(test)]

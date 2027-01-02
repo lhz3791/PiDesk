@@ -222,6 +222,12 @@ impl Agents {
         let path = a.file();
         let mut out = Vec::with_capacity(records.len());
         for mut v in records {
+            // A metadata read can finish just before this child is reassigned.
+            if v["type"] == "config_options_changed"
+                && v["sessionPath"].as_str().is_some_and(|source| Some(source) != path.as_deref())
+            {
+                continue;
+            }
             Agent::tag_with(&mut v, &key, path.as_deref());
             // Alerts can outlive the process and its workspace listing.
             if matches!(

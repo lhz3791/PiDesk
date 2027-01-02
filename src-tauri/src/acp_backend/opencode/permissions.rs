@@ -66,6 +66,44 @@ impl OpenCode {
 }
 
 impl AcpBackend {
+    // OpenCode enforces its own policy. Leave the picker absent until its
+    // separate session.get returns, without delaying a usable ACP session.
+    pub(in crate::acp_backend) fn load_session_permissions(&self) {
+        let Some(api) = self
+            .opencode
+            .lock()
+            .unwrap()
+            .clone()
+            .filter(|api| api.session_permissions)
+        else {
+            return;
+        };
+        let current = Arc::downgrade(&self.opencode);
+        let projector = Arc::downgrade(&self.projector);
+        let events = self.event_tx.clone();
+        let path = self.session_ref();
+        thread::spawn(move || {
+            let Some(policy) = api.permissions() else {
+                return;
+            };
+            let (Some(current), Some(projector)) = (current.upgrade(), projector.upgrade()) else {
+                return;
+            };
+            let guard = current.lock().unwrap();
+            if !guard.as_ref().is_some_and(|now| now.session == api.session) {
+                return;
+            }
+            let mut p = projector.lock().unwrap();
+            if p.session_permissions.is_some() {
+                return;
+            }
+            p.session_permissions = Some(policy);
+            let _ = events.try_send(BridgeItem::Event(json!({
+                "type":"config_options_changed", "configOptions":p.visible_options(), "sessionPath":path,
+            })));
+        });
+    }
+
     pub(in crate::acp_backend) fn set_session_permissions(&self, value: &str) -> Result<Value> {
         let rules = preset(value).context("Unsupported OpenCode session policy")?;
         let guard = self.opencode.lock().unwrap();
@@ -154,6 +192,88 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn opencode_session_is_ready_before_policy_and_reports_the_matching_session() -> Result<()> {
+        use crate::{backend::SessionBackend, rpc::Incoming, session_index::SessionIndex};
+        use std::{fs, os::unix::fs::symlink};
+
+        for existing in [None, Some("ses_saved")] {
+            let dir = tempfile::tempdir()?;
+            let cwd = dir.path();
+            let cli = cwd.join("opencode");
+            symlink("/bin/sh", &cli)?;
+            let expected_id = existing.unwrap_or("ses_blank");
+            fs::write(
+                cwd.join("acp"),
+                format!(
+                    r#"exec node -e '
+require("node:readline").createInterface({{input:process.stdin}}).on("line", line => {{
+  const {{id,method}} = JSON.parse(line);
+  const result = method === "initialize"
+    ? {{agentCapabilities:{{loadSession:true}},_meta:{{steering:{{supported:true}}}}}}
+    : {{sessionId:"{expected_id}"}};
+  console.log(JSON.stringify({{id,result}}));
+}});'
+"#
+                ),
+            )?;
+            fs::write(
+                cwd.join("api"),
+                format!(
+                    r#"
+if [ "$2" = "session.get" ]; then
+  while [ ! -f ready ]; do sleep 0.01; done
+  echo '{{"data":{{"id":"{expected_id}","permissions":[{{"action":"*","resource":"*","effect":"ask"}}]}}}}'
+else
+  cat <<'SCHEMA'
+{{"paths":{{
+  "/api/session/{{sessionID}}/message":{{"get":{{"operationId":"session.message.list"}}}},
+  "/api/session/{{sessionID}}":{{"get":{{"operationId":"session.get"}},"patch":{{"operationId":"session.update",
+    "requestBody":{{"content":{{"application/json":{{"schema":{{"properties":{{"permissions":{{}}}}}}}}}}}}}}}}
+}},"components":{{"schemas":{{
+  "Session.Info":{{"properties":{{"permissions":{{}}}}}},"Permission.Ruleset":{{"type":"array"}},
+  "Permission.Rule":{{"properties":{{"resource":{{}}}}}},"Permission.Effect":{{"enum":["ask","allow","deny"]}}
+}}}}}}
+SCHEMA
+fi
+"#
+                ),
+            )?;
+            let index = Arc::new(SessionIndex::load(cwd.join("index.json")));
+            let (backend, rx) = AcpBackend::spawn(
+                HarnessId::OpenCode,
+                &cli,
+                cwd.to_str().unwrap(),
+                existing,
+                index,
+                None,
+            )?;
+            assert!(backend
+                .projector
+                .lock()
+                .unwrap()
+                .session_permissions
+                .is_none());
+            fs::write(cwd.join("ready"), "")?;
+            let policy_event = loop {
+                let Incoming::Batch(events) = rx.recv_timeout(Duration::from_secs(4))? else {
+                    continue;
+                };
+                if let Some(ev) = events
+                    .into_iter()
+                    .find(|e| e["type"] == "config_options_changed")
+                {
+                    break ev;
+                }
+            };
+            assert_eq!(policy_event["sessionPath"], backend.session_ref());
+            assert_eq!(policy_event["configOptions"][0]["currentValue"], "ask");
+            backend.stop();
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
     #[ignore = "requires local OpenCode with session permissions"]
     fn live_opencode_session_permissions() -> Result<()> {
         use crate::{backend::SessionBackend, session_index::SessionIndex};
@@ -180,18 +300,23 @@ exec opencode "$@"
             )
         };
         let current = |backend: &AcpBackend| -> Result<String> {
-            let state = backend.state()?;
-            let opt = state["configOptions"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|it| it["id"] == OPTION)
-                .context("missing policy")?;
-            Ok(opt["currentValue"].as_str().unwrap().to_owned())
+            let deadline = Instant::now() + Duration::from_secs(4);
+            loop {
+                let state = backend.state()?;
+                if let Some(opt) = state["configOptions"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["id"] == OPTION)
+                {
+                    return Ok(opt["currentValue"].as_str().unwrap().to_owned());
+                }
+                ensure!(Instant::now() < deadline, "missing policy");
+                thread::sleep(Duration::from_millis(20));
+            }
         };
         let (backend, _rx) = open(None)?;
         assert_eq!(current(&backend)?, "default");
-        let sid = backend.session_id();
         let api = backend.opencode.lock().unwrap().clone().unwrap();
         for effect in ["deny", "allow", "ask"] {
             backend.set_config_option(OPTION, effect)?;
@@ -202,11 +327,18 @@ exec opencode "$@"
             )?;
             assert_eq!(reply["data"]["effect"], effect);
         }
-        // Preserve the intentionally empty fixture on shutdown to exercise session/load.
-        backend.blank_id.lock().unwrap().take();
+        // Recent ACP versions delete unprompted sessions on close. Use the
+        // native API to persist the same policy without sending a prompt.
+        let saved = api.run(&[
+            "session.create",
+            "--data",
+            &json!({"permissions": api.session_info().unwrap()["permissions"]}).to_string(),
+        ])?;
+        let sid = saved["data"]["id"].as_str().context("missing saved id")?;
         backend.stop();
-        let (resumed, _rx) = open(Some(&sid))?;
+        let (resumed, _rx) = open(Some(sid))?;
         assert_eq!(current(&resumed)?, "ask");
+        let api = resumed.opencode.lock().unwrap().clone().unwrap();
         resumed.set_config_option(OPTION, "default")?;
         assert_eq!(current(&resumed)?, "default");
         let scoped = json!([{"action":"shell","resource":"*","effect":"deny"}]);

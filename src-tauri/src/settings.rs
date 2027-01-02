@@ -250,6 +250,36 @@ pub fn get_ui_settings(profile: &Path) -> Value {
     ui_from_map(&read_settings(profile))
 }
 
+/// Returns the saved default OpenCode/Grok harness and active workspace so
+/// startup can prewarm it in parallel with WebView and helper initialization.
+pub fn startup_prewarm_target(profile: &Path) -> Option<(crate::harness::HarnessId, String)> {
+    let map = read_settings(profile);
+    let harness = map
+        .get("defaultHarness")
+        .and_then(Value::as_str)
+        .and_then(crate::harness::HarnessId::parse)
+        .filter(|h| {
+            let policy = crate::kernel::registry().get(*h).policy();
+            policy.supports_standby && !policy.dormant_preview
+        })?;
+    let candidate = map
+        .get("activeWorkspace")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            map.get("openWorkspaces")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.iter().find_map(|v| v.as_str().filter(|s| !s.is_empty())))
+        })
+        .or_else(|| {
+            map.get("lastCwd")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })?;
+    let path = Path::new(candidate);
+    (path.is_absolute() && path.is_dir()).then(|| (harness, candidate.to_owned()))
+}
+
 pub fn patch_ui_settings(profile: &Path, patch: &Value) -> Value {
     let mut stored = read_settings(profile);
     let current = ui_from_map(&stored);

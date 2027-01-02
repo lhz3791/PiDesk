@@ -91,6 +91,9 @@ impl Drop for RelayClient {
     }
 }
 
+// Intentionally pin rustls to the `ring` feature configured in Cargo.toml
+// to avoid pulling in CMake/aws-lc-rs build dependencies.
+#[allow(deprecated)]
 fn build_tls_config() -> anyhow::Result<Arc<rustls::ClientConfig>> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut roots = rustls::RootCertStore::empty();

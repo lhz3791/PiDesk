@@ -1,6 +1,7 @@
 //! Native desktop router. Calls use the original renderer request ids; private
 //! helper commands and agent stdin are never exposed to the WebView.
 mod kernels;
+mod listing;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod notifications;
 mod preview;
@@ -61,6 +62,7 @@ pub struct Service {
     pub(crate) agents: Arc<Agents>,
     pub(crate) events: Events,
     roots: Mutex<Vec<String>>,
+    listings: listing::Listings,
     active: Mutex<String>,
     workspaces: Mutex<()>,
     kernels: kernels::Updates,
@@ -99,6 +101,7 @@ impl Service {
             agents,
             events,
             roots: Mutex::default(),
+            listings: listing::Listings::default(),
             active: Mutex::default(),
             workspaces: Mutex::new(()),
             kernels: kernels::Updates::default(),
@@ -110,6 +113,7 @@ impl Service {
             pending_update: Mutex::new(None),
         });
         service.remote.attach_and_start(&service);
+        listing::Listings::prewarm_startup(&service.agents, &service.profile);
         Ok(service)
     }
     pub fn keep_alive_for_remote(&self) -> bool {
@@ -148,6 +152,7 @@ impl Service {
             .filter_map(|row| row["cwd"].as_str().map(str::to_owned))
             .collect::<Vec<_>>();
         ensure!(!roots.is_empty(), "No open workspaces");
+        self.listings.retain(&roots);
         *self.roots.lock().unwrap() = roots;
         Ok(())
     }
@@ -166,37 +171,9 @@ impl Service {
                 .unwrap_or_default()
                 .cmp(a["modified"].as_str().unwrap_or_default())
         });
-        self.spawn_acp_sync(cwd);
+        let foreground = *self.active.lock().unwrap() == cwd;
+        self.listings.schedule(&self.agents, cwd, foreground);
         Value::Array(rows)
-    }
-    fn spawn_acp_sync(&self, cwd: &str) {
-        for id in crate::harness::HarnessId::VISIBLE {
-            if id == crate::harness::HarnessId::Pi {
-                continue;
-            }
-            if !self.agents.acp_sessions.mark_synced(id, cwd) {
-                continue;
-            }
-            let standby = self.agents.reserve_opencode(id, cwd);
-            let index = self.agents.acp_sessions.clone();
-            let events = self.events.clone();
-            let target_cwd = cwd.to_owned();
-            thread::spawn(move || {
-                let probed = crate::harness::probe_one(id, None);
-                let Some(exe) = probed.executable.filter(|_| probed.available) else {
-                    return;
-                };
-                let protocol = probed.protocol;
-                let synced = if protocol == crate::harness::HarnessProtocol::CodexAppServer {
-                    crate::codex_backend::sync_remote_sessions(&exe, &target_cwd, &index)
-                } else {
-                    crate::acp_backend::sync_remote_sessions(id, &exe, &target_cwd, &index, standby)
-                };
-                if let Ok(true) = synced {
-                    events.emit("pi:sessions-changed", json!({"cwd": target_cwd}));
-                }
-            });
-        }
     }
     fn open(&self, channel: &str, args: &Value) -> Result<Value> {
         let background = channel == "pi:open-background";
@@ -215,6 +192,7 @@ impl Service {
             ),
         };
         let cwd = self.root(dir)?;
+        let _opening = self.listings.opening();
         let mut result = self.agents.open(&cwd, &opts, background)?;
         if result["status"] == "ready" && opts["sessionPath"].is_string() {
             let agent = self
@@ -223,7 +201,18 @@ impl Service {
             self.agents.attach_open_view(&agent, &mut result, false)?;
         }
         if !background && result["status"] != "error" {
-            *self.active.lock().unwrap() = cwd;
+            let changed = {
+                let mut active = self.active.lock().unwrap();
+                if *active != cwd {
+                    *active = cwd.clone();
+                    true
+                } else {
+                    false
+                }
+            };
+            if changed {
+                self.listings.warm_foreground(&self.agents, &cwd);
+            }
         }
         Ok(result)
     }
@@ -311,7 +300,9 @@ impl Service {
             "pi:get-project-trust" => Ok(crate::settings::get_project_trust(&self.root(first)?)),
             "pi:set-project-trust" => {
                 let _guard = self.tools.lock_writes();
-                crate::settings::set_project_trust(&self.root(first)?, &args[1])
+                let res = crate::settings::set_project_trust(&self.root(first)?, &args[1])?;
+                self.agents.standby.invalidate_harness(crate::harness::HarnessId::Pi);
+                Ok(res)
             }
             "pi:browse-workspace" | "pi:resolve-workspace" => self.tools.run(channel, args.clone()),
             "pi:list-sessions" => Ok(self.list_all_sessions(&self.root(first)?)),
@@ -367,7 +358,19 @@ impl Service {
                         }
                     }
                 }
-                self.tools.execute(call)
+                let result = self.tools.execute(call)?;
+                if matches!(
+                    name,
+                    "pi:mcp-save"
+                        | "pi:mcp-delete"
+                        | "pi:mcp-set-enabled"
+                        | "pi:model-provider-save"
+                        | "pi:model-provider-delete"
+                        | "pi:model-provider-default"
+                ) {
+                    self.agents.standby.invalidate_harness(harness);
+                }
+                Ok(result)
             }
             "pi:app-update-check" => self
                 .tools

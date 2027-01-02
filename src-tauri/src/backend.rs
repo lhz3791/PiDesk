@@ -36,6 +36,10 @@ pub trait SessionBackend: Send + Sync {
     fn compact(&self, _instructions: Option<&str>) -> Result<Value> {
         anyhow::bail!("Compaction is not supported for this harness")
     }
+    /// True when the backend emits its own `compaction_start`/`compaction_end` events.
+    fn emits_compaction_events(&self) -> bool {
+        false
+    }
     fn set_model(&self, provider: &Value, model_id: &Value) -> Result<Value>;
     fn set_config_option(&self, option_id: &str, value: &str) -> Result<Value>;
     fn reply_dialog(&self, response: Value) -> Result<()>;

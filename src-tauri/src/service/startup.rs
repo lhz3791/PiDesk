@@ -62,13 +62,14 @@ impl Service {
 
     pub(super) fn bootstrap(&self, include_active: bool) -> Result<Value> {
         let _guard = self.workspaces.lock().unwrap();
+        let _opening = self.listings.opening();
         let mut v = self.tools.run("pi:get-bootstrap", json!([]))?;
         v["appVersion"] = json!(env!("CARGO_PKG_VERSION"));
         self.set_roots(&v["workspaces"])?;
         let cwd = string(&v["cwd"])?.to_owned();
+        *self.active.lock().unwrap() = cwd.clone();
         v["sessions"] = self.list_all_sessions(&cwd);
         v["archivedSessions"] = self.agents.sessions.list(&cwd, true);
-        *self.active.lock().unwrap() = cwd.clone();
         if v["runtime"].is_object() {
             self.agents
                 .runtimes
@@ -76,7 +77,7 @@ impl Service {
                 .unwrap()
                 .insert(cwd.clone(), v["runtime"].clone());
         }
-        v["harnesses"] = json!(crate::harness::probe_all(
+        v["harnesses"] = json!(crate::kernel::registry().probe_all(
             v.get("runtime").filter(|r| r.is_object())
         ));
         let ui = crate::settings::get_ui_settings(&self.profile);

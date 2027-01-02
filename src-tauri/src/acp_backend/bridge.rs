@@ -21,12 +21,11 @@ pub(super) fn start(
     // into canonical PiDesk events and dialogs on `ctx.event_tx`.
     let proj_reader = ctx.projector.clone();
     let perms_reader = ctx.pending_permissions.clone();
-    // Keep only a weak handle so a failed startup/resume still drops AcpRpc and stops the child.
-    let rpc_reader = Arc::downgrade(&ctx.rpc);
     let streaming_reader = ctx.streaming.clone();
     let reader_turn = ctx.active_turn.clone();
     let session_reader = ctx.session_slot.clone();
     let tx_reader = ctx.event_tx.clone();
+    let reader_dialect = dialect::dialect_for(proj_reader.lock().unwrap().harness());
     thread::spawn(move || {
         let mut next_perm: u64 = 1;
         let finish_on_close = || {
@@ -49,8 +48,9 @@ pub(super) fn start(
         for item in acp_rx {
             match item {
                 AcpIncoming::Notification { method, params } => {
-                    let is_grok_note = method == "_x.ai/session_notification";
-                    if method != "session/update" && !is_grok_note {
+                    let is_extra_note =
+                        reader_dialect.extra_notification_method() == Some(method.as_str());
+                    if method != "session/update" && !is_extra_note {
                         continue;
                     }
                     if let Some(sid) = params["sessionId"].as_str() {
@@ -59,30 +59,26 @@ pub(super) fn start(
                             continue;
                         }
                     }
-                    if !is_grok_note && !ctx.streaming.load(SeqCst) {
+                    if !is_extra_note && !ctx.streaming.load(SeqCst) {
                         let replaying = proj_reader.lock().unwrap().replaying;
                         if !replaying {
                             background::maybe_start(&ctx, &params);
                         }
                     }
                     let mut p = proj_reader.lock().unwrap();
-                    if !is_grok_note && !p.replaying && p.is_live_activity(&params) {
+                    if !is_extra_note && !p.replaying && p.is_live_activity(&params) {
                         ctx.last_activity
                             .store(background::now_ms_u64(), Ordering::Release);
                     }
-                    let mut events = if is_grok_note {
-                        if p.harness() == HarnessId::Grok {
-                            p.handle_grok_notification(&params)
-                        } else {
-                            Vec::new()
-                        }
+                    let mut events = if is_extra_note {
+                        p.handle_grok_notification(&params)
                     } else {
                         p.handle_update(&params)
                     };
                     let emit_stats = !p.replaying
                         && ((method == "session/update"
                             && params["update"]["sessionUpdate"] == "usage_update")
-                            || (is_grok_note
+                            || (is_extra_note
                                 && params["update"]["sessionUpdate"] == "auto_compact_completed"));
                     if emit_stats {
                         let sid = session_reader.lock().unwrap();
@@ -130,7 +126,7 @@ pub(super) fn start(
                         if tx_reader.send(BridgeItem::Dialog(req)).is_err() {
                             return;
                         }
-                    } else if let Some(rpc_live) = rpc_reader.upgrade() {
+                    } else if let Some(rpc_live) = ctx.rpc.upgrade() {
                         // Reply immediately to unsupported reverse RPCs (e.g., fs/*, terminal/*)
                         // so the agent can fall back or fail gracefully instead of hanging.
                         let _ = rpc_live.respond_error(
@@ -306,7 +302,7 @@ pub(super) fn spawn_prompt(job: PromptJob) {
                 p.note_context_used(used);
             }
             let mut evs = p.finish_turn(aborted, err_msg.as_deref(), usage.as_ref());
-            if job.harness == HarnessId::Grok {
+            if dialect::dialect_for(job.harness).emits_stats_on_turn_end() {
                 let stats = p.build_stats(&job.sid, &job.session_ref);
                 let pos = evs.len().saturating_sub(1);
                 evs.insert(pos, json!({"type": "session_stats", "stats": stats}));

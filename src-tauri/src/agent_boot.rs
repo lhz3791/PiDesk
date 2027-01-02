@@ -1,15 +1,12 @@
-//! Backend boot, startup repair, and agent preparation helpers for `Agents`.
+//! Backend boot, startup repair, and agent preparation driven by `kernel::registry()`.
 use crate::{
     agent::{Agent, Agents},
-    backend::SessionBackend,
-    harness::{capabilities_for, capabilities_for_protocol, HarnessId, SessionRef},
-    pi_backend::PiBackend,
-    rpc::Rpc,
+    kernel::{self, BootContext},
+    harness::HarnessId,
 };
-use anyhow::{ensure, Context, Result};
-use serde_json::{json, Value};
+use anyhow::{ensure, Result};
+use serde_json::Value;
 use std::{
-    path::Path,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
         Arc, Mutex,
@@ -19,26 +16,45 @@ use std::{
 };
 
 impl Agents {
-    pub(crate) fn reserve_opencode(
+    pub(crate) fn reserve_standby(
         &self,
         harness: HarnessId,
         cwd: &str,
-    ) -> Option<crate::acp_backend::Reservation> {
-        if !cfg!(windows) || harness != HarnessId::OpenCode {
+    ) -> Option<kernel::Reservation> {
+        if !kernel::registry().get(harness).policy().supports_standby {
             return None;
         }
-        let ticket = self.standby.reserve();
+        let ticket = self.standby.reserve(harness);
         let book = self.book.lock().unwrap();
         if self.draining.load(SeqCst)
             || book.list.len() >= 6
             || book
                 .list
                 .values()
-                .any(|a| a.cwd == cwd && a.harness == harness)
+                .any(|a| a.cwd == cwd && a.harness == harness && a.has_backend())
         {
             return None;
         }
         Some(ticket)
+    }
+
+    pub(crate) fn needs_standby(&self, harness: HarnessId, cwd: &str) -> bool {
+        if !kernel::registry().get(harness).policy().supports_standby
+            || self.draining.load(SeqCst)
+        {
+            return false;
+        }
+        let book = self.book.lock().unwrap();
+        if book.list.len() >= 6
+            || book
+                .list
+                .values()
+                .any(|a| a.cwd == cwd && a.harness == harness && a.has_backend())
+        {
+            return false;
+        }
+        drop(book);
+        !self.standby.has_cwd(harness, cwd)
     }
 
     pub fn boot(self: &Arc<Self>, a: &Arc<Agent>) -> Result<Value> {
@@ -47,47 +63,26 @@ impl Agents {
             "agent is stopping"
         );
         let generation = a.generation.fetch_add(1, SeqCst) + 1;
-        let (backend, rx): (Arc<dyn SessionBackend>, _) = if a.harness == HarnessId::Pi {
-            let (rpc, rx) = Rpc::spawn(
-                Path::new(&a.cwd),
-                &a.runtime,
-                a.approve,
-                a.file().as_deref(),
-                &self.tools,
-            )?;
-            (Arc::new(PiBackend::new(rpc)), rx)
-        } else {
-            let exe = a.runtime["executable"]
-                .as_str()
-                .with_context(|| format!("{} executable missing", a.harness.display_name()))?;
-            let existing = match a.file() {
-                Some(raw) => Some(SessionRef::parse(&raw)?.native_id),
-                None => None,
-            };
-            if a.runtime["protocol"] == "codex-app-server" {
-                let (backend, rx) = crate::codex_backend::CodexBackend::spawn(
-                    Path::new(exe),
-                    &a.cwd,
-                    existing.as_deref(),
-                    self.acp_sessions.clone(),
-                )?;
-                *a.path.lock().unwrap() = Some(backend.session_ref());
-                *a.capabilities.lock().unwrap() = backend.capabilities();
-                (Arc::new(backend), rx)
-            } else {
-                let (backend, rx) = crate::acp_backend::AcpBackend::spawn(
-                    a.harness,
-                    Path::new(exe),
-                    &a.cwd,
-                    existing.as_deref(),
-                    self.acp_sessions.clone(),
-                    Some(&self.standby),
-                )?;
-                *a.path.lock().unwrap() = Some(backend.session_ref());
-                *a.capabilities.lock().unwrap() = backend.capabilities();
-                (Arc::new(backend), rx)
-            }
-        };
+        let session_path = a.file();
+        let started = Instant::now();
+        let booted = kernel::registry().get(a.harness).boot(BootContext {
+            cwd: &a.cwd,
+            runtime: &a.runtime,
+            approve: a.approve,
+            session_path: session_path.as_deref(),
+            tools: &self.tools,
+            acp_sessions: &self.acp_sessions,
+            standby: &self.standby,
+        })?;
+        let boot_ms = started.elapsed().as_millis();
+        let from_standby = booted.from_standby;
+        if let Some(session_ref) = booted.session_ref {
+            *a.path.lock().unwrap() = Some(session_ref);
+        }
+        if let Some(capabilities) = booted.capabilities {
+            *a.capabilities.lock().unwrap() = capabilities;
+        }
+        let backend = booted.backend;
         // Re-check shutdown after a potentially slow child handshake so no new
         // backend or reader thread escapes `shutdown()`.
         if a.closed.load(SeqCst) || self.draining.load(SeqCst) {
@@ -97,7 +92,9 @@ impl Agents {
         *a.backend.lock().unwrap() = Some(backend);
         let agent = a.clone();
         let host = self.clone();
+        let rx = booted.rx;
         thread::spawn(move || host.receive(agent, generation, rx));
+        let state_started = Instant::now();
         let state = match a.state() {
             Ok(state) => state,
             Err(e) => {
@@ -109,6 +106,16 @@ impl Agents {
                 return Err(e);
             }
         };
+        if std::env::var_os("PIDESK_TRACE_BOOT").is_some() {
+            eprintln!(
+                "[pidesk:boot] harness={} mode={} boot_ms={} state_ms={} total_ms={}",
+                a.harness.as_str(),
+                if from_standby { "warm" } else { "cold" },
+                boot_ms,
+                state_started.elapsed().as_millis(),
+                started.elapsed().as_millis(),
+            );
+        }
         *a.last_stderr.lock().unwrap() = String::new();
         a.ready.store(true, SeqCst);
         a.touch();
@@ -124,7 +131,8 @@ impl Agents {
         match self.boot(a) {
             Ok(v) => Ok(v),
             Err(e) => {
-                if a.harness != HarnessId::Pi {
+                let driver = kernel::registry().get(a.harness);
+                if !driver.policy().supports_repair {
                     return Err(e);
                 }
                 let Some(file) = a.file() else { return Err(e) };
@@ -134,15 +142,11 @@ impl Agents {
                     .ok()
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| a.last_stderr.lock().unwrap().clone());
-                let reason = format!("{e}\n{stderr}").to_lowercase();
-                if !(reason.contains("not a valid") && reason.contains("session")) {
+                if !driver.try_repair(&a.cwd, &file, &e, &stderr, &self.tools)? {
                     return Err(e);
                 }
                 if let Ok(backend) = a.backend() {
-                    backend.stop()
-                }
-                if self.tools.run("repair", json!([file, a.cwd]))?["repaired"] != true {
-                    return Err(e);
+                    backend.stop();
                 }
                 self.boot(a)
             }
@@ -152,84 +156,27 @@ impl Agents {
     pub(crate) fn prepare_agent(
         &self,
         key: String,
+        harness: HarnessId,
         cwd: &str,
         file: Option<&str>,
         allow_approval: bool,
         runtime: Option<Value>,
     ) -> Result<Arc<Agent>> {
-        let (runtime, approve) = if let Some(rt) = runtime {
-            // Skip spawning the Node `config.cjs` helper when the workspace runtime
-            // is already cached; check saved project trust directly in Rust.
-            let trusted = crate::settings::get_project_trust(cwd)["saved"] != Value::Bool(false);
-            (rt, trusted && allow_approval)
-        } else {
-            let info = self
-                .tools
-                .execute(json!({"channel":"prepare","args":[cwd],"runtime":Value::Null}))?;
-            let rt = info["runtime"].clone();
-            self.runtimes
-                .lock()
-                .unwrap()
-                .insert(cwd.to_owned(), rt.clone());
-            (rt, info["approve"] == true && allow_approval)
-        };
-        Ok(Arc::new(Agent {
-            key: Mutex::new(key),
-            harness: HarnessId::Pi,
-            capabilities: Mutex::new(capabilities_for(HarnessId::Pi)),
-            cwd: cwd.to_owned(),
+        let prepared = kernel::registry().get(harness).prepare(
+            cwd,
+            allow_approval,
             runtime,
-            approve,
-            path: Mutex::new(file.map(str::to_owned)),
-            backend: Mutex::new(None),
-            last_stderr: Mutex::default(),
-            run: Mutex::default(),
-            ready: AtomicBool::new(false),
-            closed: AtomicBool::new(false),
-            switching: AtomicBool::new(false),
-            known_message_count: AtomicU64::new(0),
-            generation: AtomicU64::new(0),
-            touched: Mutex::new(Instant::now()),
-        }))
-    }
-
-    pub(crate) fn prepare_acp_agent(
-        &self,
-        key: String,
-        harness: HarnessId,
-        cwd: &str,
-        session_ref: Option<&str>,
-    ) -> Result<Arc<Agent>> {
-        let probed = crate::harness::probe_one(harness, None);
-        let Some(exe) = probed.executable.filter(|_| probed.available) else {
-            let reason = if probed.missing_reason.as_deref() == Some("desktop-binary-only") {
-                format!(
-                    "{} desktop GUI binary was found, but its CLI is missing.",
-                    harness.display_name()
-                )
-            } else {
-                format!(
-                    "{} CLI is not installed on this machine.",
-                    harness.display_name().trim_end_matches(" CLI")
-                )
-            };
-            anyhow::bail!(reason);
-        };
-        let mut runtime = json!({
-            "executable": exe.to_string_lossy(),
-            "protocol": probed.protocol.as_str(),
-        });
-        if let Some(version) = probed.version {
-            runtime["version"] = Value::String(version);
-        }
+            &self.tools,
+            &self.runtimes,
+        )?;
         Ok(Arc::new(Agent {
             key: Mutex::new(key),
             harness,
-            capabilities: Mutex::new(capabilities_for_protocol(harness, probed.protocol)),
+            capabilities: Mutex::new(prepared.capabilities),
             cwd: cwd.to_owned(),
-            runtime,
-            approve: true,
-            path: Mutex::new(session_ref.map(str::to_owned)),
+            runtime: prepared.runtime,
+            approve: prepared.approve,
+            path: Mutex::new(file.map(str::to_owned)),
             backend: Mutex::new(None),
             last_stderr: Mutex::default(),
             run: Mutex::default(),

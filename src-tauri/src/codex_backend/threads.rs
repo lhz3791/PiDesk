@@ -40,10 +40,32 @@ pub(crate) fn is_writer_lock_error(err: &anyhow::Error) -> bool {
 
 pub(super) const AUTH_REQUIRED: &str = "Authentication required";
 
+// A local account selection can be read without waiting for remote workspace
+// metadata. An absent selection says nothing about API keys or legacy servers.
+fn active_login(reply: &Value) -> bool {
+    let Some(id) = reply["activeSessionId"].as_str().filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    reply["sessions"].as_array().is_some_and(|rows| {
+        rows.iter()
+            .any(|row| row["isActive"] == true && row["sessionId"] == id)
+    })
+}
+
 fn needs_login(rpc: &AcpRpc, opened: &Value) -> bool {
     // A custom provider can work without an OpenAI account. Older servers may
     // omit account/read or individual fields, so require an explicit negative.
     if opened["modelProvider"] != "openai" {
+        return false;
+    }
+    if rpc
+        .request(
+            "accountSession/list",
+            json!({"refreshWorkspaceMetadata": false}),
+            Some(Duration::from_millis(150)),
+        )
+        .is_ok_and(|reply| active_login(&reply))
+    {
         return false;
     }
     rpc.request(
